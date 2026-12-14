@@ -64,7 +64,7 @@ Using **MSYS2 CLANG64** (recommended for fastest OpenMP/AVX2 performance):
 
 ```powershell
 # Inside MSYS2 CLANG64 terminal:
-pacman -S --needed mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-cmake mingw-w64-clang-x86_64-ninja mingw-w64-clang-x86_64-eigen3 mingw-w64-clang-x86_64-openmp
+pacman -S --needed mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-cmake mingw-w64-clang-x86_64-ninja mingw-w64-clang-x86_64-eigen3 mingw-w64-clang-x86_64-llvm-openmp
 
 # Back in Windows PowerShell (with your Python venv active):
 git clone https://github.com/louco999/crystra.git

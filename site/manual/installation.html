@@ -82,7 +82,7 @@ crystra info</pre></div>
 
 <h3>Option D — Compile C++20 Native Kernels from Source on Windows</h3>
 <p>Install <a href="https://www.msys2.org/" target="_blank" rel="noopener">MSYS2</a> and open the <strong>MSYS2 CLANG64</strong> shell to install the Clang/Eigen/OpenMP toolchain:</p>
-<div class="code-wrap"><pre>pacman -S --needed mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-cmake mingw-w64-clang-x86_64-ninja mingw-w64-clang-x86_64-eigen3 mingw-w64-clang-x86_64-openmp</pre></div>
+<div class="code-wrap"><pre>pacman -S --needed mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-cmake mingw-w64-clang-x86_64-ninja mingw-w64-clang-x86_64-eigen3 mingw-w64-clang-x86_64-llvm-openmp</pre></div>
 <p>Then in Windows PowerShell inside your activated virtual environment:</p>
 <div class="code-wrap"><pre>git clone https://github.com/louco999/crystra.git
 cd crystra

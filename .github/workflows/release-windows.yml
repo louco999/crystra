@@ -35,7 +35,7 @@ jobs:
             mingw-w64-clang-x86_64-cmake
             mingw-w64-clang-x86_64-ninja
             mingw-w64-clang-x86_64-eigen3
-            mingw-w64-clang-x86_64-openmp
+            mingw-w64-clang-x86_64-llvm-openmp
 
       - name: Install Crystra, build native C++20 kernels & run pytest
         shell: pwsh

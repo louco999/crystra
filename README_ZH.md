@@ -54,19 +54,24 @@ Crystra 支持 **Windows**、**macOS（Apple Silicon M 系列与 Intel）** 和 
 
 ### Windows（10 / 11 x64）
 
-**方式一：直接安装预编译 C++20 原生 Wheel（推荐，Python 3.12 x64，免装编译器）**
+**方式一：图形化一键安装包（最推荐 — 无需 Python、无需命令行，双击即用）**
+1. 前往 [GitHub Releases](https://github.com/louco999/crystra/releases/tag/v0.1.0) 下载 **[`Crystra-0.1.0-Windows-x64-Setup.exe`](https://github.com/louco999/crystra/releases/download/v0.1.0/Crystra-0.1.0-Windows-x64-Setup.exe)**。
+2. 双击按向导一路下一步即可安装（默认当前用户安装，无需管理员权限），自动创建**桌面与开始菜单快捷方式**、关联 `.inp` 文件，并完整内置 PyQt6 + OpenGL 桌面端、C++20 / OpenMP 原生加速引擎与内置示例（打开软件后点击 **`File -> Open Example`** 即可一键运行精修）。
+3. 如偏好免安装绿色版，也可下载 **[`Crystra-0.1.0-Windows-x64-Portable.zip`](https://github.com/louco999/crystra/releases/download/v0.1.0/Crystra-0.1.0-Windows-x64-Portable.zip)**，解压后直接双击 `Crystra.exe` 运行（同目录亦附带命令行版 `crystra-cli.exe`）。
+
+**方式二：Python 预编译 C++20 原生 Wheel（适合习惯命令行 / Python 自动化脚本的用户，Python 3.12 x64）**
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-cp312-cp312-win_amd64.whl
 ```
 
-**方式二：安装纯 Python 通用 Wheel（Python 3.11 / 3.12 / 3.13）**
+**方式三：纯 Python 通用 Wheel（Python 3.11 / 3.12 / 3.13）**
 ```powershell
 pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
 ```
 
-**方式三：源码安装并自行编译 C++20 加速内核（MSYS2 Clang64 或 MSVC）**
+**方式四：源码安装并自行编译 C++20 加速内核（MSYS2 Clang64 或 MSVC）**
 ```powershell
 git clone https://github.com/louco999/crystra.git
 cd crystra

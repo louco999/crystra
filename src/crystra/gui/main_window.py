@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import math
+import os
 from pathlib import Path
 import re
+import shutil
+import sys
 from typing import Any, Callable
 
 from PyQt6.QtCore import Qt, QTimer
@@ -64,8 +67,8 @@ class MainWindow(QMainWindow):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Crystra")
-        self.resize(1280, 840)
+        self.setWindowTitle("Crystra 0.1.0 — Crystallographic Refinement & Analysis")
+        self.resize(1360, 860)
 
         self.state = ProjectState()
         self._worker: RefinementWorker | None = None
@@ -388,6 +391,24 @@ class MainWindow(QMainWindow):
             self.action_load_scan,
         ):
             self.menu_file.addAction(act)
+
+        # Quick-start bundled examples submenu (ideal for zero-CLI desktop users)
+        self.menu_examples = self.menu_file.addMenu("Open Example")
+        for idx, (label, rel_path) in enumerate(
+            (
+                ("Multi-Phase QPA (Al2O3 + TiO2 + ZrSiO4)", "multiphase_qpa/multiphase_quant.inp"),
+                ("Corundum FPA Rietveld (Al2O3)", "corundum_fpa/corundum_fpa.inp"),
+                ("Pawley Decomposition (Al2O3)", "pawley_decomposition/corundum_pawley.inp"),
+                ("Powder Indexing (Silicon)", "powder_indexing/silicon_indexing.inp"),
+            )
+        ):
+            ex_act = self._make_action(
+                label,
+                lambda _chk=False, rp=rel_path: self._open_bundled_example(rp),
+                object_name=f"action_example_{idx}",
+            )
+            self.menu_examples.addAction(ex_act)
+
         self.menu_file.addSeparator()
         for act in (
             self.action_export_svg,
@@ -1461,12 +1482,56 @@ class MainWindow(QMainWindow):
             self._cif_dialog = CifImportDialog(self)
         self._show_modeless_dialog(self._cif_dialog)
 
+    @staticmethod
+    def _find_examples_dir() -> Path | None:
+        candidates: list[Path] = []
+        meipass = getattr(sys, "_MEIPASS", None)
+        if meipass:
+            candidates.append(Path(meipass) / "examples")
+        if getattr(sys, "frozen", False):
+            candidates.append(Path(sys.executable).resolve().parent / "examples")
+        pkg_root = Path(__file__).resolve().parents[3]
+        candidates.append(pkg_root / "examples")
+        candidates.append(Path.cwd() / "examples")
+        for cand in candidates:
+            if cand.is_dir():
+                return cand
+        return None
+
+    def _open_bundled_example(self, rel_inp: str) -> None:
+        ex_root = self._find_examples_dir()
+        if ex_root is None:
+            self.append_log("[WARN] Bundled examples folder was not found.")
+            return
+        src_inp = ex_root / rel_inp
+        if not src_inp.is_file():
+            self.append_log(f"[WARN] Example file not found: {src_inp}")
+            return
+        src_dir = src_inp.parent
+        # Copy into a user-writable workspace if install directory is read-only
+        target_inp = src_inp
+        try:
+            probe = src_dir / ".crystra_write_test"
+            probe.write_text("", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+        except OSError:
+            user_dir = Path.home() / "Documents" / "Crystra Examples" / src_dir.name
+            user_dir.mkdir(parents=True, exist_ok=True)
+            for item in src_dir.iterdir():
+                if item.is_file():
+                    dst = user_dir / item.name
+                    if not dst.exists():
+                        shutil.copy2(item, dst)
+            target_inp = user_dir / src_inp.name
+        self.load_inp(target_inp)
+        self.append_log(f"Loaded example: {target_inp.name} (click 'Send & Run' to refine)")
+
     def _on_open_inp(self, _checked: bool = False) -> None:
         fname, _ = QFileDialog.getOpenFileName(
             self,
             "Open INP File",
             "",
-            "TOPAS Input (*.inp *.out);;All Files (*)",
+            "Crystra Input (*.inp *.out);;All Files (*)",
         )
         if fname:
             self.load_inp(fname)
@@ -1479,7 +1544,7 @@ class MainWindow(QMainWindow):
             self,
             "Save INP File",
             "",
-            "TOPAS Input (*.inp);;All Files (*)",
+            "Crystra Input (*.inp);;All Files (*)",
         )
         if fname:
             self.save_inp(fname)

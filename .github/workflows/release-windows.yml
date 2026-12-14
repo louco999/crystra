@@ -1,0 +1,127 @@
+name: Build Windows Installer
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional GitHub Release tag to attach installers to (e.g. v0.1.0)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-x64:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up MSYS2 CLANG64 toolchain (C++20 / Eigen / OpenMP)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: CLANG64
+          update: false
+          install: >-
+            mingw-w64-clang-x86_64-clang
+            mingw-w64-clang-x86_64-cmake
+            mingw-w64-clang-x86_64-ninja
+            mingw-w64-clang-x86_64-eigen3
+            mingw-w64-clang-x86_64-openmp
+
+      - name: Install Crystra, build native C++20 kernels & run pytest
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[dev,native]" pyinstaller
+          $clangBin = @(
+            "$env:RUNNER_TEMP\msys64\clang64\bin",
+            "C:\msys64\clang64\bin",
+            "D:\a\_temp\msys64\clang64\bin"
+          ) | Where-Object { Test-Path (Join-Path $_ "clang++.exe") } | Select-Object -First 1
+          if (-not $clangBin) { throw "MSYS2 CLANG64 clang++.exe not found!" }
+          Write-Host "Using MSYS2 CLANG64 bin: $clangBin"
+          $env:PATH = "$clangBin;$env:PATH"
+          python tools/build_native.py --no-avx2 --verify
+          $env:QT_QPA_PLATFORM = "offscreen"
+          crystra info
+          pytest -v
+
+      - name: Build standalone Crystra.exe + crystra-cli.exe with PyInstaller
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm --clean packaging/windows/crystra.spec
+          Get-ChildItem dist\Crystra
+
+      - name: Smoke-test standalone frozen crystra-cli.exe (no system Python)
+        shell: pwsh
+        run: |
+          .\dist\Crystra\crystra-cli.exe --version
+          .\dist\Crystra\crystra-cli.exe info
+          $tmp = Join-Path $env:RUNNER_TEMP "frozen_smoke"
+          Copy-Item -Recurse -Force ".\dist\Crystra\_internal\examples\corundum_fpa" $tmp
+          .\dist\Crystra\crystra-cli.exe run (Join-Path $tmp "corundum_fpa.inp")
+          if (-not (Test-Path (Join-Path $tmp "corundum_fpa.out"))) {
+            throw "Expected corundum_fpa.out from frozen crystra-cli.exe"
+          }
+
+      - name: Package Portable ZIP and Inno Setup Windows Installer (.exe)
+        shell: pwsh
+        run: |
+          $ver = python -c "import crystra; print(crystra.__version__)"
+          New-Item -ItemType Directory -Force -Path dist_installer | Out-Null
+
+          $zipPath = "dist_installer\Crystra-$ver-Windows-x64-Portable.zip"
+          Compress-Archive -Path "dist\Crystra" -DestinationPath $zipPath -Force
+
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) {
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "Inno Setup ISCC.exe not found on runner"
+          }
+          & $iscc "/DMyAppVersion=$ver" "packaging\windows\crystra_setup.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          Get-ChildItem dist_installer | Format-Table Name, Length
+
+      - name: Verify silent install and installed binary execution
+        shell: pwsh
+        run: |
+          $ver = python -c "import crystra; print(crystra.__version__)"
+          $setup = (Resolve-Path "dist_installer\Crystra-$ver-Windows-x64-Setup.exe").Path
+          $installDir = Join-Path $env:RUNNER_TEMP "CrystraInstalled"
+          Start-Process -FilePath $setup -ArgumentList "/VERYSILENT", "/NORESTART", "/CURRENTUSER", "/DIR=$installDir" -Wait
+          & (Join-Path $installDir "crystra-cli.exe") info
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $uninst = Join-Path $installDir "unins000.exe"
+          if (Test-Path $uninst) {
+            Start-Process -FilePath $uninst -ArgumentList "/VERYSILENT", "/NORESTART" -Wait
+          }
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: crystra-windows-x64-installers
+          path: dist_installer/*
+
+      - name: Attach Windows installers to GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != ''
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ inputs.release_tag }}"
+          if (-not $tag) {
+            $tag = $env:GITHUB_REF_NAME
+          }
+          gh release upload $tag dist_installer/* --clobber

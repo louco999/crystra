@@ -57,9 +57,9 @@
             Crystra unites a declarative .inp scripting engine, symbolic automatic differentiation, optional C++20/OpenMP kernels, and an interactive PyQt6 + OpenGL desktop workbench across Windows, macOS, and Linux.
           </p>
           <div class="cta-row">
-            <a class="btn btn-primary" href="#install" data-en="Install v0.1.0" data-zh="安装 v0.1.0">Install v0.1.0</a>
-            <a class="btn btn-secondary" href="manual/" data-en="Read User Manual (EN)" data-zh="阅读英文说明书">Read User Manual (EN)</a>
-            <a class="btn btn-secondary" href="https://github.com/louco999/crystra/releases/tag/v0.1.0" target="_blank" rel="noopener" data-en="Download Release" data-zh="下载发布包">Download Release</a>
+            <a class="btn btn-primary" href="https://github.com/louco999/crystra/releases/download/v0.1.0/Crystra-0.1.0-Windows-x64-Setup.exe" data-en="Download Windows Installer (.exe)" data-zh="下载 Windows 一键安装包 (.exe)">Download Windows Installer (.exe)</a>
+            <a class="btn btn-secondary" href="#install" data-en="Mac / Linux / Pip Install" data-zh="Mac / Linux / 命令行安装">Mac / Linux / Pip Install</a>
+            <a class="btn btn-secondary" href="manual/" data-en="User Manual (EN)" data-zh="英文说明书">User Manual (EN)</a>
           </div>
           <div class="hero-metrics">
             <div class="metric-item">
@@ -76,12 +76,12 @@
             </div>
           </div>
         </div>
-        <div class="hero-shot" data-zoom data-zoom-cap="Crystra PyQt6 + PyOpenGL Desktop Workbench — Live Rietveld Fit, Parameter Tree, .inp Editor &amp; 3D Structure">
+        <div class="hero-shot" data-zoom data-zoom-cap="Crystra PyQt6 + PyOpenGL Desktop Workbench — 3-Phase FPA QPA Refinement (Rwp = 3.83%, GoF = 1.003)">
           <div class="hero-shot-bar">
             <span class="dot dot-r"></span>
             <span class="dot dot-y"></span>
             <span class="dot dot-g"></span>
-            <span style="margin-left:8px;">crystra-gui — multiphase_quant.inp</span>
+            <span style="margin-left:8px;">Crystra 0.1.0 — multiphase_quant.inp (Rwp = 3.83%, GoF = 1.003)</span>
           </div>
           <img src="assets/images/workbench.png" alt="Crystra PyQt6 + OpenGL Desktop Workbench" />
         </div>
@@ -172,9 +172,22 @@
         </div>
 
         <div id="os-win" class="tab-panel active">
-          <h3 data-en="Option 1: Prebuilt Native C++20 Wheel (Recommended — Python 3.12 x64, no compiler needed)"
-              data-zh="方式一：预编译 C++20 原生 Wheel（推荐 — Python 3.12 x64，免装编译器）">
-            Option 1: Prebuilt Native C++20 Wheel (Recommended — Python 3.12 x64, no compiler needed)
+          <h3 data-en="Option 1: One-Click Windows Installer (Recommended — No Python / No Command Line Needed)"
+              data-zh="方式一：Windows 图形化一键安装包（最推荐 — 无需 Python、无需命令行，双击即用）">
+            Option 1: One-Click Windows Installer (Recommended — No Python / No Command Line Needed)
+          </h3>
+          <p data-en="Download the standalone installer, double-click Next &rarr; Install (no Admin rights required), and launch Crystra from your Desktop or Start Menu. Includes the full PyQt6 + OpenGL GUI, precompiled C++20/OpenMP engine, .inp file association, and built-in tutorials under File &rarr; Open Example."
+             data-zh="直接下载独立安装包，双击一路下一步即可完成安装（无需管理员权限），自动创建桌面与开始菜单快捷方式并关联 .inp 文件。完整内置 PyQt6 + OpenGL 桌面端、C++20 / OpenMP 原生加速内核与示例文件（打开软件后点击 File &rarr; Open Example 即可一键体验）。">
+            Download the standalone installer, double-click Next &rarr; Install (no Admin rights required), and launch Crystra from your Desktop or Start Menu. Includes the full PyQt6 + OpenGL GUI, precompiled C++20/OpenMP engine, .inp file association, and built-in tutorials under File &rarr; Open Example.
+          </p>
+          <div style="display:flex; flex-wrap:wrap; gap:12px; margin:14px 0 22px;">
+            <a class="btn btn-primary" href="https://github.com/louco999/crystra/releases/download/v0.1.0/Crystra-0.1.0-Windows-x64-Setup.exe" data-en="Download Crystra-0.1.0-Windows-x64-Setup.exe" data-zh="下载一键安装包 Setup.exe（推荐）">Download Crystra-0.1.0-Windows-x64-Setup.exe</a>
+            <a class="btn" style="background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1;" href="https://github.com/louco999/crystra/releases/download/v0.1.0/Crystra-0.1.0-Windows-x64-Portable.zip" data-en="Download Portable ZIP (No Install)" data-zh="下载免安装绿色版 (.zip)">Download Portable ZIP (No Install)</a>
+          </div>
+
+          <h3 data-en="Option 2: Prebuilt Native C++20 Python Wheel (For CLI / Python Scripting — Python 3.12 x64)"
+              data-zh="方式二：预编译 C++20 原生 Wheel（适合命令行 / Python 脚本用户，Python 3.12 x64）">
+            Option 2: Prebuilt Native C++20 Python Wheel (For CLI / Python Scripting — Python 3.12 x64)
           </h3>
           <div class="code-wrap"><pre>python -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -182,9 +195,9 @@ pip install --upgrade pip
 pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-cp312-cp312-win_amd64.whl
 crystra info</pre></div>
 
-          <h3 data-en="Option 2: Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13)"
-              data-zh="方式二：通用纯 Python Wheel（兼容 Python 3.11 / 3.12 / 3.13）">
-            Option 2: Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13)
+          <h3 data-en="Option 3: Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13)"
+              data-zh="方式三：通用纯 Python Wheel（兼容 Python 3.11 / 3.12 / 3.13）">
+            Option 3: Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13)
           </h3>
           <div class="code-wrap"><pre>pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
 crystra-gui</pre></div>

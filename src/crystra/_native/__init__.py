@@ -39,7 +39,7 @@ def _get_disable_native_raw() -> str | None:
 
 
 def is_disabled_by_env() -> bool:
-    """Return True if ``NEWTOPAS_DISABLE_NATIVE`` is set to a truthy flag."""
+    """Return True if ``CRYSTRA_DISABLE_NATIVE`` is set to a truthy flag."""
     raw = _get_disable_native_raw()
     if not raw:
         return False
@@ -58,10 +58,19 @@ def _ensure_loaded() -> ModuleType | None:
             if (
                 sys.platform == "win32"
                 and hasattr(os, "add_dll_directory")
-                and _NATIVE_DIR.is_dir()
                 and not _DLL_DIR_HANDLES
             ):
-                _DLL_DIR_HANDLES.append(os.add_dll_directory(str(_NATIVE_DIR)))
+                dll_candidates: list[Path] = [_NATIVE_DIR]
+                meipass = getattr(sys, "_MEIPASS", None)
+                if meipass:
+                    mp = Path(meipass)
+                    dll_candidates.extend([mp / "crystra" / "_native", mp])
+                seen_dirs: set[str] = set()
+                for cand in dll_candidates:
+                    key = str(cand).lower()
+                    if cand.is_dir() and key not in seen_dirs:
+                        seen_dirs.add(key)
+                        _DLL_DIR_HANDLES.append(os.add_dll_directory(str(cand)))
 
             _CORE_MOD = importlib.import_module("crystra._native._core")
             _LOAD_ERROR = None

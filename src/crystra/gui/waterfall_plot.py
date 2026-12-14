@@ -88,7 +88,13 @@ class WaterfallPlotWidget(QWidget):
         self.waterfall_plot.showGrid(x=True, y=True, alpha=0.25)
         self.waterfall_plot.setLabel("bottom", "2theta (deg)")
         self.waterfall_plot.setLabel("left", "Intensity + Offset")
-        self.waterfall_plot.addLegend(offset=(10, 10))
+        legend = self.waterfall_plot.addLegend(
+            offset=(-14, 12),
+            brush=pg.mkBrush(255, 255, 255, 225),
+            pen=pg.mkPen("#cbd5e1", width=1.0),
+        )
+        if legend is not None:
+            legend.anchor(itemPos=(1.0, 0.0), parentPos=(1.0, 0.0), offset=(-14, 12))
         self.tabs.addTab(self.waterfall_plot, "2D-Offset")
 
         self.planview_image = pg.ImageView(self.tabs)

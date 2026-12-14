@@ -1,13 +1,22 @@
-' Crystra v0.1.0 Example — Pawley Whole-Pattern Decomposition (Corundum)
-iters 30
-xdd "corundum_fpa.xye"
-    CuKa5(0.001)
-    bkg @ 30 0 0 0
-    Zero_Error(@, 0.0)
-    hkl_Is
-        phase_name "Corundum_Pawley"
-        space_group "R-3c"
-        a @ 4.760
-        c @ 12.992
-        al 90 be 90 ga 120
-        TCHZ_Peak_Type(@, 0.01, @, -0.005, @, 0.02, , 0, @, 0.01, , 0)
+/*
+   Crystra 0.1.0 - Pawley Whole-Pattern Decomposition Demo (TCHZ Profile)
+   Phase: Alpha-Al2O3 (Corundum, Space Group R-3c)
+*/
+r_wp 0.0
+do_errors
+
+xdd corundum_fpa.xye
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.001)
+   Radius(173)
+   LP_Factor(17)
+   One_on_X(@, 1500.0)
+
+   bkg @ 200.0 0.0 0.0 0.0 0.0
+   ZE(@, 0.0)
+   Simple_Axial_Model(@, 4.0)
+
+   hkl_Is
+      space_group R_-3_c
+      Hexagonal(@ 4.756, @ 12.988)
+      TCHZ_Peak_Type(@, 0.005, @, -0.002, @, 0.008, , 0, @, 0.015, , 0)

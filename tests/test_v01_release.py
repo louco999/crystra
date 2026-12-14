@@ -29,7 +29,7 @@ def test_corundum_fpa_rietveld(tmp_path: Path) -> None:
     work = tmp_path / "corundum"
     shutil.copytree(EXAMPLES_DIR / "corundum_fpa", work)
     res = run_inp(work / "corundum_fpa.inp", write_outputs=True)
-    assert res.r_wp < 15.0
+    assert res.r_wp < 8.0
     assert (work / "corundum_fpa.out").is_file()
 
 
@@ -40,7 +40,7 @@ def test_multiphase_qpa(tmp_path: Path) -> None:
     shutil.copytree(EXAMPLES_DIR / "multiphase_qpa", work)
     res = run_inp(work / "multiphase_quant.inp", write_outputs=True)
     assert res.converged
-    assert res.r_wp < 30.0
+    assert res.r_wp < 8.0
     assert (work / "multiphase_quant.out").is_file()
 
 
@@ -50,7 +50,7 @@ def test_pawley_decomposition(tmp_path: Path) -> None:
     work = tmp_path / "pawley"
     shutil.copytree(EXAMPLES_DIR / "pawley_decomposition", work)
     res = run_inp(work / "corundum_pawley.inp", write_outputs=False)
-    assert res.r_wp < 15.0
+    assert res.r_wp < 8.0
 
 
 def test_powder_indexing(tmp_path: Path) -> None:

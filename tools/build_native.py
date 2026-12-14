@@ -27,6 +27,17 @@ MSYS2_EIGEN3_DIR = Path(r"C:\msys64\clang64\share\eigen3\cmake")
 MSYS2_RUNTIME_DLLS = ("libc++.dll", "libomp.dll", "libunwind.dll")
 
 
+def _find_msys2_clang64_bin() -> Path | None:
+    which_cxx = shutil.which("clang++")
+    if which_cxx:
+        cand = Path(which_cxx).resolve().parent
+        if cand.name.lower() == "bin" and cand.parent.name.lower() == "clang64":
+            return cand
+    if MSYS2_CLANG64_BIN.is_dir() and (MSYS2_CLANG64_BIN / "clang++.exe").is_file():
+        return MSYS2_CLANG64_BIN
+    return None
+
+
 def _run(cmd: list[str], env: dict[str, str] | None = None, cwd: Path | None = None) -> None:
     print("+", " ".join(cmd), flush=True)
     proc = subprocess.run(cmd, env=env, cwd=cwd, check=False)
@@ -67,8 +78,9 @@ def _detect_cmake_args(args: argparse.Namespace) -> tuple[list[str], dict[str, s
     if system == "Windows":
         if args.eigen_dir:
             cmake_args.append(f"-DEigen3_DIR={args.eigen_dir}")
-        elif MSYS2_CLANG64_BIN.is_dir() and (MSYS2_CLANG64_BIN / "clang++.exe").is_file() and not args.msvc:
-            msys_bin = MSYS2_CLANG64_BIN
+        detected_msys = None if args.msvc else _find_msys2_clang64_bin()
+        if detected_msys is not None:
+            msys_bin = detected_msys
             env["PATH"] = f"{msys_bin}{os.pathsep}{env.get('PATH', '')}"
             cmake_args.extend([
                 "-G", "Ninja",
@@ -76,8 +88,9 @@ def _detect_cmake_args(args: argparse.Namespace) -> tuple[list[str], dict[str, s
                 f"-DCMAKE_C_COMPILER={msys_bin / 'clang.exe'}",
                 f"-DCMAKE_CXX_COMPILER={msys_bin / 'clang++.exe'}",
             ])
-            if MSYS2_EIGEN3_DIR.is_dir():
-                cmake_args.append(f"-DEigen3_DIR={MSYS2_EIGEN3_DIR}")
+            eigen_cand = msys_bin.parent / "share" / "eigen3" / "cmake"
+            if not args.eigen_dir and eigen_cand.is_dir():
+                cmake_args.append(f"-DEigen3_DIR={eigen_cand}")
     else:
         if shutil.which("ninja"):
             cmake_args.extend(["-G", "Ninja"])

@@ -85,7 +85,52 @@ _CONV_PARAM_KEYWORDS = frozenset(
 # ---------------------------------------------------------------------------
 
 
-def _lazy_njit(*njit_args: Any, **njit_kwargs: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+def _direct_convolve_1d_numpy(y: np.ndarray, w: np.ndarray, origin_idx: int) -> np.ndarray:
+    n = y.shape[0]
+    m = w.shape[0]
+    if n == 0 or m == 0:
+        return np.zeros(n, dtype=np.float64)
+    full = np.convolve(y, w, mode="full")
+    start = int(origin_idx)
+    if 0 <= start and start + n <= full.shape[0]:
+        return np.ascontiguousarray(full[start : start + n], dtype=np.float64)
+    out = np.zeros(n, dtype=np.float64)
+    src_lo = max(0, start)
+    src_hi = min(full.shape[0], start + n)
+    if src_hi > src_lo:
+        out[src_lo - start : src_hi - start] = full[src_lo:src_hi]
+    return out
+
+
+def _bin_scatter_linear_numpy(
+    eps_deg: np.ndarray,
+    weights: np.ndarray,
+    eps_min: float,
+    dx: float,
+    out: np.ndarray,
+) -> None:
+    mask = weights > 0.0
+    if not np.any(mask):
+        return
+    pos = (eps_deg[mask] - eps_min) / dx
+    w = weights[mask]
+    i0 = np.floor(pos).astype(np.int64)
+    frac = pos - i0
+    n_out = out.shape[0]
+    m0 = (i0 >= 0) & (i0 < n_out)
+    if np.any(m0):
+        np.add.at(out, i0[m0], w[m0] * (1.0 - frac[m0]))
+    i1 = i0 + 1
+    m1 = (i1 >= 0) & (i1 < n_out)
+    if np.any(m1):
+        np.add.at(out, i1[m1], w[m1] * frac[m1])
+
+
+def _lazy_njit(
+    *njit_args: Any,
+    py_fallback: Callable[..., Any] | None = None,
+    **njit_kwargs: Any,
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     def _decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
         compiled: Any = None
 
@@ -98,7 +143,7 @@ def _lazy_njit(*njit_args: Any, **njit_kwargs: Any) -> Callable[[Callable[..., A
 
                     compiled = njit(*njit_args, **njit_kwargs)(fn)
                 except ImportError:
-                    compiled = fn
+                    compiled = py_fallback if py_fallback is not None else fn
                 globals()[fn.__name__] = compiled
             return compiled(*args, **kwargs)
 
@@ -108,7 +153,7 @@ def _lazy_njit(*njit_args: Any, **njit_kwargs: Any) -> Callable[[Callable[..., A
     return _decorator
 
 
-@_lazy_njit(cache=True)
+@_lazy_njit(cache=True, py_fallback=_direct_convolve_1d_numpy)
 def _direct_convolve_1d_njit(y: np.ndarray, w: np.ndarray, origin_idx: int) -> np.ndarray:
     n = y.shape[0]
     m = w.shape[0]
@@ -123,7 +168,7 @@ def _direct_convolve_1d_njit(y: np.ndarray, w: np.ndarray, origin_idx: int) -> n
     return out
 
 
-@_lazy_njit(cache=True)
+@_lazy_njit(cache=True, py_fallback=_bin_scatter_linear_numpy)
 def _bin_scatter_linear_njit(
     eps_deg: np.ndarray,
     weights: np.ndarray,

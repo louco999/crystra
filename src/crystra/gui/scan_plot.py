@@ -232,7 +232,13 @@ class ScanPlotWidget(QWidget):
         self.scan_plot.showGrid(x=True, y=True, alpha=0.25)
         self.scan_plot.setLabel("bottom", "2theta (deg)")
         self.scan_plot.setLabel("left", "Intensity")
-        self.scan_plot.addLegend(offset=(10, 10))
+        legend = self.scan_plot.addLegend(
+            offset=(-14, 12),
+            brush=pg.mkBrush(255, 255, 255, 225),
+            pen=pg.mkPen("#cbd5e1", width=1.0),
+        )
+        if legend is not None:
+            legend.anchor(itemPos=(1.0, 0.0), parentPos=(1.0, 0.0), offset=(-14, 12))
         self.scan_plot.sigXRangeChanged.connect(self._on_main_x_range_changed)
 
         self.yobs_item = pg.PlotDataItem(
@@ -1040,7 +1046,6 @@ class ScanPlotWidget(QWidget):
                     pen=pg.mkPen(color, width=1.6),
                     brush=pg.mkBrush(color),
                     hoverable=True,
-                    name="hkl_ticks" if row_i == 0 else f"hkl_ticks_{p_idx}",
                 )
                 tick_item._phase_idx = p_idx  # type: ignore[attr-defined]
                 tick_item.sigClicked.connect(self._on_hkl_scatter_clicked)

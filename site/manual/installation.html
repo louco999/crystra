@@ -58,7 +58,15 @@
 </div>
 
 <h2>1. Windows (10 / 11 x64)</h2>
-<h3>Option A — Prebuilt Native C++20 Wheel (Recommended, Python 3.12 x64)</h3>
+<h3>Option A — Standalone Windows Desktop Installer (Recommended — No Python / No Command Line)</h3>
+<p>Designed for lab users who prefer point-and-click installation without touching a terminal:</p>
+<ol>
+  <li>Download <a href="https://github.com/louco999/crystra/releases/download/v0.1.0/Crystra-0.1.0-Windows-x64-Setup.exe"><strong>Crystra-0.1.0-Windows-x64-Setup.exe</strong></a> from <a href="https://github.com/louco999/crystra/releases/tag/v0.1.0" target="_blank" rel="noopener">GitHub Releases</a>.</li>
+  <li>Double-click the installer and follow the setup wizard (per-user install by default; no Administrator rights required). It creates Desktop and Start Menu shortcuts, registers <code>.inp</code> file associations, and bundles the PyQt6 + OpenGL workbench, precompiled C++20/OpenMP native kernels, and built-in examples (<strong>File &rarr; Open Example</strong>).</li>
+  <li>Prefer a portable folder with zero installation? Download <a href="https://github.com/louco999/crystra/releases/download/v0.1.0/Crystra-0.1.0-Windows-x64-Portable.zip"><strong>Crystra-0.1.0-Windows-x64-Portable.zip</strong></a>, extract it anywhere, and double-click <code>Crystra.exe</code> (the standalone CLI <code>crystra-cli.exe</code> is bundled alongside it).</li>
+</ol>
+
+<h3>Option B — Prebuilt Native C++20 Python Wheel (Python 3.12 x64)</h3>
 <p>Zero compiler installation required. Bundles compiled <code>_core.cp312-win_amd64.pyd</code> and OpenMP runtime DLLs:</p>
 <div class="code-wrap"><pre>python -m venv .venv
 .\.venv\Scripts\Activate.ps1
@@ -66,13 +74,13 @@ pip install --upgrade pip
 pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-cp312-cp312-win_amd64.whl
 crystra info</pre></div>
 
-<h3>Option B — Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13)</h3>
+<h3>Option C — Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13)</h3>
 <div class="code-wrap"><pre>python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
 crystra info</pre></div>
 
-<h3>Option C — Compile C++20 Native Kernels from Source on Windows</h3>
+<h3>Option D — Compile C++20 Native Kernels from Source on Windows</h3>
 <p>Install <a href="https://www.msys2.org/" target="_blank" rel="noopener">MSYS2</a> and open the <strong>MSYS2 CLANG64</strong> shell to install the Clang/Eigen/OpenMP toolchain:</p>
 <div class="code-wrap"><pre>pacman -S --needed mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-cmake mingw-w64-clang-x86_64-ninja mingw-w64-clang-x86_64-eigen3 mingw-w64-clang-x86_64-openmp</pre></div>
 <p>Then in Windows PowerShell inside your activated virtual environment:</p>

@@ -1,8 +1,8 @@
 /*
-   Crystra V1.0 — Multi-Phase Quantitative Rietveld Refinement Demo
-   Phases: Corundum (Al2O3), Magnetite (Fe3O4), Zircon (ZrSiO4)
+   Crystra 0.1.0 - Multi-Phase Quantitative Rietveld Refinement Demo
+   Phases: Corundum (Al2O3), Rutile (TiO2), Zircon (ZrSiO4)
 */
-r_wp  24.2307801
+r_wp 0.0
 do_errors
 
 xdd multiphase_quant.xy
@@ -10,44 +10,35 @@ xdd multiphase_quant.xy
    CuKa2(0.001)
    Radius(173)
    LP_Factor(27)
-
    Full_Axial_Model(12, 20, 12, 2.3, 2.3)
    Divergence(1)
-   Slit_Width(.3)
-   One_on_X(@, 897.11696`_49.58599)
+   Slit_Width(.2)
+   One_on_X(@, 1800.0)
 
-   bkg @ 4.60356861`_1.66832221 17.2011731`_2.2736842 -5.18926616`_1.45066211 1.48850305`_1.01502978 -2.75255421`_0.574489234 -3.45618303`_0.441151254
-   ZE(@, -0.02135`_0.00073)
-
-   macro packing_density { .5 }
+   bkg @ 190.0 -40.0 15.0 -5.0 2.0
+   ZE(@, -0.012)
 
    STR(R_-3_c, Corundum)
-      Hexagonal(@ 4.758368`_0.000064, @ 12.989564`_0.000281)
-      site Al  z  0.35218  occ Al+3  1.00000  beq  0.28500
-      site O   x  0.30644  z  0.25000  occ O-2  1.00000  beq  0.65880
-      scale @ 0.000597598725`_3.93887632e-06
-      CS_L(@, 182.62131`_4.08768)
-      MVW(611.768, 254.707`_0.008, 49.171`_0.771)
-      Apply_Brindley_Spherical_R_PD(0.005, packing_density)
+      Hexagonal(@ 4.7575, @ 12.989)
+      site Al  z 0.35218  occ Al+3 1.0  beq 0.28
+      site O   x 0.30644  z 0.25000  occ O-2 1.0  beq 0.38
+      scale @ 0.00205
+      CS_L(@, 195.0)
+      MVW(611.768, 254.73, 0.0)
 
-   STR(F_D_-3_M_Z, Magnetite)
-      Cubic(@ 8.394311`_0.000217)
-      site Fe1  x = 1/8;  y = 1/8;  z = 1/8;  occ Fe+2 1.00000  beq @ -0.15203`_0.14874
-      site Fe2  x 0.50000     y 0.50000     z 0.50000     occ Fe+3 1.00000  beq @ -0.01703`_0.11881
-      site O    x 0.25530  y 0.25530  z 0.25530  occ O-2  1.00000  beq @ -0.07522`_0.28064
-      scale @ 8.12161288e-06`_2.5087384e-07
-      CS_L(@, 116.58337`_15.22519)
-      Strain_L(@, 0.00010`_0.01769_LIMIT_MIN_0.0001)
-      MVW(1852.261, 591.501`_0.046, 19.287`_0.919)
-      Apply_Brindley_Spherical_R_PD(0.036, packing_density)
+   STR(P_42/M_N_M, Rutile)
+      Tetragonal(@ 4.5925, @ 2.9575)
+      site Ti  x 0.00000  y 0.00000  z 0.00000  occ Ti+4 1.0  beq 0.42
+      site O   x 0.30480  y 0.30480  z 0.00000  occ O-2  1.0  beq 0.55
+      scale @ 0.02150
+      CS_L(@, 145.0)
+      MVW(159.732, 62.43, 0.0)
 
    STR(I_41/A_M_D:2, Zircon)
-      Tetragonal(@ 6.606240`_0.000135, @ 5.992467`_0.000282)
-      site Zr  x 0.00000  y = 3/4;   z = 1/8;   occ Zr 1.00000  beq 1.00000
-      site Si  x 0.00000  y = 1/4;   z = 3/8;   occ Si 1.00000  beq 1.00000
-      site O   x 0.00000  y 0.06600    z 0.19510   occ O  1.00000  beq 2.00000
-      scale @ 0.000156470429`_1.44431692e-06
-      CS_L(@, 120.96422`_2.23374)
-      MVW(733.228, 261.526`_0.014, 31.541`_1.683)
-      Apply_Brindley_Spherical_R_PD(0.021, packing_density)
-      PO_Spherical_Harmonics(sh2, 8)
+      Tetragonal(@ 6.6055, @ 5.9805)
+      site Zr  x 0.00000  y = 3/4;   z = 1/8;   occ Zr+4 1.0  beq 0.35
+      site Si  x 0.00000  y = 1/4;   z = 3/8;   occ Si+4 1.0  beq 0.40
+      site O   x 0.00000  y 0.06610  z 0.19530  occ O-2  1.0  beq 0.60
+      scale @ 0.00070
+      CS_L(@, 175.0)
+      MVW(733.224, 260.86, 0.0)

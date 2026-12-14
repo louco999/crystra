@@ -56,19 +56,24 @@ Crystra supports **Windows**, **macOS (Apple Silicon & Intel)**, and **Linux** o
 
 ### Windows (10 / 11 x64)
 
-**Option A — Prebuilt Native C++20 Wheel (Recommended, Python 3.12 x64, zero compiler needed):**
+**Option A — One-Click Desktop Installer (Recommended — No Python / No Command Line Needed):**
+1. Download **[`Crystra-0.1.0-Windows-x64-Setup.exe`](https://github.com/louco999/crystra/releases/download/v0.1.0/Crystra-0.1.0-Windows-x64-Setup.exe)** from [GitHub Releases](https://github.com/louco999/crystra/releases/tag/v0.1.0).
+2. Double-click to install — no Administrator rights required; creates Desktop & Start Menu shortcuts, associates `.inp` files, and bundles the PyQt6 + OpenGL GUI, C++20/OpenMP native engine, and ready-to-run examples (`File -> Open Example`).
+3. Prefer a no-install portable folder? Download **[`Crystra-0.1.0-Windows-x64-Portable.zip`](https://github.com/louco999/crystra/releases/download/v0.1.0/Crystra-0.1.0-Windows-x64-Portable.zip)**, unzip anywhere, and double-click `Crystra.exe` (also includes `crystra-cli.exe`).
+
+**Option B — Prebuilt Native C++20 Python Wheel (Python 3.12 x64, zero compiler needed):**
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-cp312-cp312-win_amd64.whl
 ```
 
-**Option B — Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13):**
+**Option C — Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13):**
 ```powershell
 pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
 ```
 
-**Option C — From Source (with optional C++20 Native Build via MSYS2 Clang64 or MSVC):**
+**Option D — From Source (with optional C++20 Native Build via MSYS2 Clang64 or MSVC):**
 ```powershell
 git clone https://github.com/louco999/crystra.git
 cd crystra
@@ -139,7 +144,7 @@ crystra check examples/corundum_fpa/corundum_fpa.inp
 # Run Rietveld refinement (writes corundum_fpa.out)
 crystra run examples/corundum_fpa/corundum_fpa.inp
 
-# Run 3-phase Quantitative Phase Analysis (Corundum + Magnetite + Zircon)
+# Run 3-phase Quantitative Phase Analysis (Corundum + Rutile + Zircon, Rwp ~ 3.83%, GoF ~ 1.00)
 crystra run examples/multiphase_qpa/multiphase_quant.inp
 
 # Launch the interactive desktop workbench

@@ -36,7 +36,12 @@ Crystra supports **Python 3.11, 3.12, and 3.13** across **Windows**, **macOS (Ap
 
 ### 2.1 Windows (10 / 11 x64)
 
-#### Option A — Prebuilt Native C++20 Wheel (Recommended, Python 3.12 x64)
+#### Option A — Standalone Windows Desktop Installer (Recommended — No Python / No Command Line Needed)
+1. Download **`Crystra-0.1.0-Windows-x64-Setup.exe`** from the [GitHub Release page](https://github.com/louco999/crystra/releases/tag/v0.1.0).
+2. Double-click the installer and follow the setup wizard (per-user install by default, no Administrator privileges required). It creates Desktop and Start Menu shortcuts, registers `.inp` file associations, and bundles the complete PyQt6 + OpenGL desktop workbench, precompiled C++20/OpenMP native kernels, and ready-to-run tutorials (`File -> Open Example`).
+3. Prefer a portable ZIP with no installer? Download **`Crystra-0.1.0-Windows-x64-Portable.zip`**, extract it anywhere, and double-click `Crystra.exe` (the standalone CLI `crystra-cli.exe` is included in the same folder).
+
+#### Option B — Prebuilt Native C++20 Python Wheel (Python 3.12 x64)
 Includes precompiled C++20/OpenMP binaries (`_core.cp312-win_amd64.pyd`, `libc++.dll`, `libomp.dll`, `libunwind.dll`) — **no C++ compiler required**:
 
 ```powershell
@@ -47,14 +52,14 @@ pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra
 crystra info
 ```
 
-#### Option B — Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13)
+#### Option C — Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13)
 Works out-of-the-box on any Python 3.11–3.13 environment using the pure-Python/NumPy/SciPy engine:
 
 ```powershell
 pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
 ```
 
-#### Option C — Build C++20 Native Extension from Source on Windows
+#### Option D — Build C++20 Native Extension from Source on Windows
 Using **MSYS2 CLANG64** (recommended for fastest OpenMP/AVX2 performance):
 
 ```powershell
@@ -172,7 +177,7 @@ crystra check examples/corundum_fpa/corundum_fpa.inp
 # 2. Run Fundamental Parameters Approach (FPA) Rietveld refinement on Corundum
 crystra run examples/corundum_fpa/corundum_fpa.inp
 
-# 3. Run 3-phase Quantitative Phase Analysis (Corundum + Magnetite + Zircon)
+# 3. Run 3-phase Quantitative Phase Analysis (Corundum + Rutile + Zircon)
 crystra run examples/multiphase_qpa/multiphase_quant.inp
 
 # 4. Launch the interactive PyQt6 + OpenGL desktop workbench
@@ -309,7 +314,7 @@ Refines $\alpha\text{-}\mathrm{Al}_2\mathrm{O}_3$ ($R\bar{3}c$) using physical F
 ```bash
 crystra run examples/multiphase_qpa/multiphase_quant.inp
 ```
-Simultaneously refines Corundum ($\alpha\text{-}\mathrm{Al}_2\mathrm{O}_3$), Magnetite ($\mathrm{Fe}_3\mathrm{O}_4$), and Zircon ($\mathrm{ZrSiO}_4$), computing Hill–Howard weight fractions (`weight_percent`), elemental composition, and mixture attenuation metrics. Open the same `.inp` in `crystra-gui` to inspect the **Weight-% Pie Chart** and **3D OpenGL Structure Viewer**.
+Simultaneously refines Corundum ($\alpha\text{-}\mathrm{Al}_2\mathrm{O}_3$), Rutile ($\mathrm{TiO}_2$), and Zircon ($\mathrm{ZrSiO}_4$), converging to $R_\mathrm{wp} = 3.83\%$, $\mathrm{GoF} = 1.003$, and computing Hill–Howard weight fractions (`weight_percent`), elemental composition, and mixture attenuation metrics. Open the same `.inp` in `crystra-gui` (or via **File → Open Example**) to inspect the **Weight-% Pie Chart** and **3D OpenGL Structure Viewer**.
 
 ### Tutorial 3 — Pawley Whole-Pattern Decomposition (`examples/pawley_decomposition/`)
 ```bash

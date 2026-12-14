@@ -62,7 +62,7 @@ crystra run examples/corundum_fpa/corundum_fpa.inp</pre></div>
 
 <h2>Tutorial 2 — Multi-Phase Quantitative Phase Analysis (QPA)</h2>
 <p><strong>Files:</strong> <code>examples/multiphase_qpa/multiphase_quant.inp</code>, <code>multiphase_quant.xy</code></p>
-<p>Simultaneously refines a three-phase mixture of <strong>Corundum</strong> (&alpha;-Al<sub>2</sub>O<sub>3</sub>), <strong>Magnetite</strong> (Fe<sub>3</sub>O<sub>4</sub>), and <strong>Zircon</strong> (ZrSiO<sub>4</sub>), automatically deriving Hill–Howard phase weight fractions and elemental mass percentages:</p>
+<p>Simultaneously refines a three-phase mixture of <strong>Corundum</strong> (&alpha;-Al<sub>2</sub>O<sub>3</sub>, 48.0 wt%), <strong>Rutile</strong> (TiO<sub>2</sub>, 32.0 wt%), and <strong>Zircon</strong> (ZrSiO<sub>4</sub>, 20.0 wt%), converging cleanly to <em>R</em><sub>wp</sub> = 3.83%, GoF = 1.003 while deriving Hill&ndash;Howard phase weight fractions and elemental mass percentages:</p>
 <div class="code-wrap"><pre># Headless CLI run
 crystra run examples/multiphase_qpa/multiphase_quant.inp
 
@@ -71,7 +71,7 @@ crystra-gui examples/multiphase_qpa/multiphase_quant.inp</pre></div>
 <p>In <code>crystra-gui</code>, click <strong>Send &amp; Run</strong> (<code>F5</code>) with <strong>Animate</strong> checked to watch the calculated pattern converge in real time, then inspect the <strong>Weight-% Pie Chart</strong> and <strong>3D OpenGL Structure Viewer</strong>.</p>
 
 <figure class="docs-figure">
-  <img src="../assets/images/mdi_workspace.png" alt="Multi-phase QPA MDI workspace" data-zoom data-zoom-cap="Tiled MDI workspace after 3-phase QPA refinement of Corundum + Magnetite + Zircon"/>
+  <img src="../assets/images/mdi_workspace.png" alt="Multi-phase QPA MDI workspace" data-zoom data-zoom-cap="Tiled MDI workspace after 3-phase QPA refinement of Corundum + Rutile + Zircon (Rwp = 3.83%, GoF = 1.003)"/>
   <figcaption>Figure 7. Multi-phase QPA refinement workspace displaying scan fit, parameter grid, QPA pie chart, and 3D crystal structure side by side.</figcaption>
 </figure>
 

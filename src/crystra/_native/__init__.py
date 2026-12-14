@@ -34,9 +34,6 @@ _ENV_DATA: dict[str, str] | None = getattr(os.environ, "_data", None)
 
 
 def _get_disable_native_raw() -> str | None:
-    if _ENV_DATA is not None:
-        val = _ENV_DATA.get(_DISABLE_ENV_VAR)
-        return val if val is not None else _ENV_DATA.get(_LEGACY_DISABLE_ENV_VAR)
     val = os.environ.get(_DISABLE_ENV_VAR)
     return val if val is not None else os.environ.get(_LEGACY_DISABLE_ENV_VAR)
 

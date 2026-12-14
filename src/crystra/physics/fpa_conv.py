@@ -93,9 +93,12 @@ def _lazy_njit(*njit_args: Any, **njit_kwargs: Any) -> Callable[[Callable[..., A
         def _wrapper(*args: Any, **kwargs: Any) -> Any:
             nonlocal compiled
             if compiled is None:
-                from numba import njit  # type: ignore[import-untyped]
+                try:
+                    from numba import njit  # type: ignore[import-untyped]
 
-                compiled = njit(*njit_args, **njit_kwargs)(fn)
+                    compiled = njit(*njit_args, **njit_kwargs)(fn)
+                except ImportError:
+                    compiled = fn
                 globals()[fn.__name__] = compiled
             return compiled(*args, **kwargs)
 

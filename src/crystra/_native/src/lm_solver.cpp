@@ -192,10 +192,18 @@ inline Eigen::VectorXd solve_dense_impl(
         return sol_ls;
     };
     if (p > 32) {
+#if EIGEN_VERSION_AT_LEAST(5, 0, 0)
         Eigen::BDCSVD<Eigen::MatrixXd, Eigen::ComputeThinU | Eigen::ComputeThinV> svd(sys_eq);
+#else
+        Eigen::BDCSVD<Eigen::MatrixXd> svd(sys_eq, Eigen::ComputeThinU | Eigen::ComputeThinV);
+#endif
         return solve_from_svd(svd);
     }
+#if EIGEN_VERSION_AT_LEAST(5, 0, 0)
     Eigen::JacobiSVD<Eigen::MatrixXd, Eigen::ComputeThinU | Eigen::ComputeThinV> svd(sys_eq);
+#else
+    Eigen::JacobiSVD<Eigen::MatrixXd> svd(sys_eq, Eigen::ComputeThinU | Eigen::ComputeThinV);
+#endif
     return solve_from_svd(svd);
 }
 

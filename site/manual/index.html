@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Overview & Quick Start — Crystra v0.1.0 User Manual</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="../">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="#38bdf8" stroke-width="2" fill="rgba(56,189,248,0.16)"/>
+          <polyline points="3,7 12,12 21,7" stroke="#7dd3fc" stroke-width="1.6"/>
+          <line x1="12" y1="12" x2="12" y2="22" stroke="#7dd3fc" stroke-width="1.6"/>
+        </svg>
+        <span>Crystra</span>
+        <span class="brand-badge">Manual (EN)</span>
+      </a>
+      <nav class="nav-links">
+        <a href="../">Home (EN / 中文)</a>
+        <a href="index.html" class="active">User Manual</a>
+        <a href="installation.html">Install</a>
+        <a href="tutorials.html">Tutorials</a>
+        <a href="roadmap.html">Roadmap</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn-gh" href="https://github.com/louco999/crystra" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-sidebar" aria-label="Manual navigation">
+      <div class="docs-sidebar-title">User Manual · v0.1.0</div>
+      <ul class="docs-nav">
+          <li><a href="index.html" class="active">1. Overview & Quick Start</a></li>
+          <li><a href="installation.html">2. Installation (Win / Mac / Linux)</a></li>
+          <li><a href="gui.html">3. Desktop Workbench (GUI)</a></li>
+          <li><a href="cli.html">4. CLI & Python API</a></li>
+          <li><a href="inp-reference.html">5. .inp Script & Macro Reference</a></li>
+          <li><a href="tutorials.html">6. Worked Tutorials</a></li>
+          <li><a href="roadmap.html">7. Scope, Roadmap & FAQ</a></li>
+      </ul>
+      <div style="margin-top:18px; padding:12px 10px 0; border-top:1px solid #e2e8f0; font-size:0.82rem; color:#64748b;">
+        <a href="../">&larr; Back to Bilingual Home</a><br/>
+        <a href="https://github.com/louco999/crystra/releases/tag/v0.1.0" target="_blank" rel="noopener">Download v0.1.0 Wheels</a>
+      </div>
+    </aside>
+
+    <article class="docs-content">
+      <h1>Crystra v0.1.0 User Manual</h1>
+<p>Welcome to the official English user manual for <strong>Crystra</strong> (<em>Crystallographic Refinement &amp; Analysis</em>) — an open-source, cross-platform diffraction refinement engine and interactive PyQt6 + OpenGL desktop workbench released under the <strong>Apache-2.0 License</strong>.</p>
+
+<div class="callout">
+  <strong>Release Scope Note (<code>v0.1.0</code>):</strong> This inaugural public release ships Crystra's rock-solid core refinement suite (Rietveld with FPA/TCHZ/PV, Pawley, Le Bail, QPA, Microstructure, Powder Indexing, Single-Crystal, Rigid Bodies/Restraints, Fourier Density Maps, and Desktop Workbench). Advanced modalities still finishing full-corpus validation (Stacking Faults, PDF <em>G</em>(<em>r</em>), Charge Flipping / Simulated Annealing, WPPM, Magnetic Structures, TOF/Laue/EDXRD, and &gt;50-phase 3D surfaces) are scheduled for <code>v0.2.0</code>. See <a href="roadmap.html">Section 7: Scope &amp; Roadmap</a>.
+</div>
+
+<h2>Architecture at a Glance</h2>
+<ul>
+  <li><strong>Declarative <code>.inp</code> Frontend:</strong> Two-phase macro preprocessor, scoped AST parser, symbolic CAS expression compiler, and lossless span-mapped <code>.out</code> writer.</li>
+  <li><strong>Unified Solver Backend:</strong> Damped Levenberg–Marquardt least squares with exact forward-mode bytecode automatic differentiation, sparse normal-equation assembly, dynamic parameter bounds, and ESD/correlation propagation.</li>
+  <li><strong>Dual Execution Path:</strong> Compiled <strong>C++20 / Eigen / OpenMP</strong> native kernels (<code>crystra._native</code>) for 2.3&times;–50.4&times; throughput, paired with an automatic <strong>pure-Python / NumPy / SciPy</strong> fallback when no compiled binary is present.</li>
+  <li><strong>Identical Scripts Everywhere:</strong> Run the exact same <code>.inp</code> file from the CLI (<code>crystra run</code>), Python API (<code>run_inp</code>), or interactive desktop workbench (<code>crystra-gui</code>).</li>
+</ul>
+
+<h2>5-Minute Quick Start</h2>
+<h3>Step 1 — Verify Your Installation</h3>
+<div class="code-wrap"><pre>crystra info</pre></div>
+<p><code>crystra info</code> prints the installed version, Python interpreter, OS/architecture, whether C++20 native acceleration or pure-Python fallback is active, and active OpenMP thread limits.</p>
+
+<h3>Step 2 — Run Your First FPA Rietveld Refinement</h3>
+<div class="code-wrap"><pre>git clone https://github.com/louco999/crystra.git
+cd crystra
+
+# Syntax &amp; data validation only
+crystra check examples/corundum_fpa/corundum_fpa.inp
+
+# Run refinement (writes examples/corundum_fpa/corundum_fpa.out)
+crystra run examples/corundum_fpa/corundum_fpa.inp</pre></div>
+
+<h3>Step 3 — Launch the Interactive Desktop Workbench</h3>
+<div class="code-wrap"><pre>crystra-gui examples/multiphase_qpa/multiphase_quant.inp</pre></div>
+
+<figure class="docs-figure">
+  <img src="../assets/images/workbench.png" alt="Crystra Main Workbench" data-zoom data-zoom-cap="Crystra PyQt6 + PyOpenGL Desktop Workbench on 3-phase QPA refinement"/>
+  <figcaption>Figure 1. Crystra interactive desktop workbench showing synchronized live Rietveld fit plot, parameter tree, syntax-highlighted <code>.inp</code> editor, and 3D OpenGL crystal structure viewer.</figcaption>
+</figure>
+      <div class="docs-pager">
+        <a href="../">&larr; Bilingual Home (EN / 中文)</a>
+        <a href="installation.html">2. Installation (Win / Mac / Linux) &rarr;</a>
+      </div>
+    </article>
+  </div>
+
+  <footer>
+    <div class="container footer-inner">
+      <div><strong>Crystra v0.1.0 User Manual (English)</strong> · Apache-2.0 License</div>
+      <div style="display:flex; gap:18px; flex-wrap:wrap;">
+        <a href="../">Bilingual Home</a>
+        <a href="installation.html">Installation</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="https://github.com/louco999/crystra" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

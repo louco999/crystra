@@ -1,0 +1,429 @@
+{
+  "meta": {
+    "schema_version": 1,
+    "unit": "Angstrom",
+    "count": 105
+  },
+  "entries": {
+    "H": {
+      "atomic": 0.79,
+      "covalent": 0.32
+    },
+    "D": {
+      "atomic": 0.79,
+      "covalent": 0.32
+    },
+    "He": {
+      "atomic": 0.49,
+      "covalent": 0.93
+    },
+    "Li": {
+      "atomic": 2.05,
+      "covalent": 1.23
+    },
+    "Be": {
+      "atomic": 1.4,
+      "covalent": 0.9
+    },
+    "B": {
+      "atomic": 1.17,
+      "covalent": 0.82
+    },
+    "C": {
+      "atomic": 0.91,
+      "covalent": 0.77
+    },
+    "N": {
+      "atomic": 0.75,
+      "covalent": 0.75
+    },
+    "O": {
+      "atomic": 0.65,
+      "covalent": 0.73
+    },
+    "F": {
+      "atomic": 0.57,
+      "covalent": 0.72
+    },
+    "Ne": {
+      "atomic": 0.51,
+      "covalent": 0.71
+    },
+    "Na": {
+      "atomic": 2.23,
+      "covalent": 1.54
+    },
+    "Mg": {
+      "atomic": 1.72,
+      "covalent": 1.36
+    },
+    "Al": {
+      "atomic": 1.82,
+      "covalent": 1.18
+    },
+    "Si": {
+      "atomic": 1.46,
+      "covalent": 1.11
+    },
+    "P": {
+      "atomic": 1.23,
+      "covalent": 1.06
+    },
+    "S": {
+      "atomic": 1.09,
+      "covalent": 1.02
+    },
+    "Cl": {
+      "atomic": 0.97,
+      "covalent": 0.99
+    },
+    "Ar": {
+      "atomic": 0.88,
+      "covalent": 0.98
+    },
+    "K": {
+      "atomic": 2.77,
+      "covalent": 2.03
+    },
+    "Ca": {
+      "atomic": 2.23,
+      "covalent": 1.91
+    },
+    "Sc": {
+      "atomic": 2.09,
+      "covalent": 1.62
+    },
+    "Ti": {
+      "atomic": 2.0,
+      "covalent": 1.45
+    },
+    "V": {
+      "atomic": 1.92,
+      "covalent": 1.34
+    },
+    "Cr": {
+      "atomic": 1.85,
+      "covalent": 1.18
+    },
+    "Mn": {
+      "atomic": 1.79,
+      "covalent": 1.17
+    },
+    "Fe": {
+      "atomic": 1.72,
+      "covalent": 1.17
+    },
+    "Co": {
+      "atomic": 1.67,
+      "covalent": 1.16
+    },
+    "Ni": {
+      "atomic": 1.62,
+      "covalent": 1.15
+    },
+    "Cu": {
+      "atomic": 1.57,
+      "covalent": 1.17
+    },
+    "Zn": {
+      "atomic": 1.53,
+      "covalent": 1.25
+    },
+    "Ga": {
+      "atomic": 1.81,
+      "covalent": 1.26
+    },
+    "Ge": {
+      "atomic": 1.52,
+      "covalent": 1.22
+    },
+    "As": {
+      "atomic": 1.33,
+      "covalent": 1.2
+    },
+    "Se": {
+      "atomic": 1.22,
+      "covalent": 1.16
+    },
+    "Br": {
+      "atomic": 1.12,
+      "covalent": 1.14
+    },
+    "Kr": {
+      "atomic": 1.03,
+      "covalent": 1.12
+    },
+    "Rb": {
+      "atomic": 2.98,
+      "covalent": 2.16
+    },
+    "Sr": {
+      "atomic": 2.45,
+      "covalent": 1.91
+    },
+    "Y": {
+      "atomic": 2.27,
+      "covalent": 1.62
+    },
+    "Zr": {
+      "atomic": 2.16,
+      "covalent": 1.45
+    },
+    "Nb": {
+      "atomic": 2.09,
+      "covalent": 1.34
+    },
+    "Mo": {
+      "atomic": 2.01,
+      "covalent": 1.3
+    },
+    "Tc": {
+      "atomic": 1.95,
+      "covalent": 1.27
+    },
+    "Ru": {
+      "atomic": 1.89,
+      "covalent": 1.25
+    },
+    "Rh": {
+      "atomic": 1.83,
+      "covalent": 1.25
+    },
+    "Pd": {
+      "atomic": 1.79,
+      "covalent": 1.28
+    },
+    "Ag": {
+      "atomic": 1.75,
+      "covalent": 1.34
+    },
+    "Cd": {
+      "atomic": 1.71,
+      "covalent": 1.48
+    },
+    "In": {
+      "atomic": 2.0,
+      "covalent": 1.44
+    },
+    "Sn": {
+      "atomic": 1.72,
+      "covalent": 1.41
+    },
+    "Sb": {
+      "atomic": 1.53,
+      "covalent": 1.4
+    },
+    "Te": {
+      "atomic": 1.42,
+      "covalent": 1.36
+    },
+    "I": {
+      "atomic": 1.32,
+      "covalent": 1.33
+    },
+    "Xe": {
+      "atomic": 1.24,
+      "covalent": 1.31
+    },
+    "Cs": {
+      "atomic": 3.34,
+      "covalent": 2.35
+    },
+    "Ba": {
+      "atomic": 2.78,
+      "covalent": 1.98
+    },
+    "La": {
+      "atomic": 2.74,
+      "covalent": 1.69
+    },
+    "Hf": {
+      "atomic": 2.16,
+      "covalent": 1.44
+    },
+    "Ta": {
+      "atomic": 2.09,
+      "covalent": 1.34
+    },
+    "W": {
+      "atomic": 2.02,
+      "covalent": 1.3
+    },
+    "Re": {
+      "atomic": 1.97,
+      "covalent": 1.28
+    },
+    "Os": {
+      "atomic": 1.92,
+      "covalent": 1.26
+    },
+    "Ir": {
+      "atomic": 1.87,
+      "covalent": 1.27
+    },
+    "Pt": {
+      "atomic": 1.83,
+      "covalent": 1.3
+    },
+    "Au": {
+      "atomic": 1.79,
+      "covalent": 1.34
+    },
+    "Hg": {
+      "atomic": 1.76,
+      "covalent": 1.49
+    },
+    "Tl": {
+      "atomic": 2.08,
+      "covalent": 1.48
+    },
+    "Pb": {
+      "atomic": 1.81,
+      "covalent": 1.47
+    },
+    "Bi": {
+      "atomic": 1.63,
+      "covalent": 1.46
+    },
+    "Po": {
+      "atomic": 1.53,
+      "covalent": 1.46
+    },
+    "At": {
+      "atomic": 1.43,
+      "covalent": 1.45
+    },
+    "Rn": {
+      "atomic": 1.34,
+      "covalent": 1.43
+    },
+    "Fr": {
+      "atomic": 3.5,
+      "covalent": 2.5
+    },
+    "Ra": {
+      "atomic": 3.0,
+      "covalent": 2.4
+    },
+    "Ac": {
+      "atomic": 3.2,
+      "covalent": 2.2
+    },
+    "Ce": {
+      "atomic": 2.7,
+      "covalent": 1.65
+    },
+    "Pr": {
+      "atomic": 2.67,
+      "covalent": 1.65
+    },
+    "Nd": {
+      "atomic": 2.64,
+      "covalent": 1.64
+    },
+    "Pm": {
+      "atomic": 2.62,
+      "covalent": 1.63
+    },
+    "Sm": {
+      "atomic": 2.59,
+      "covalent": 1.62
+    },
+    "Eu": {
+      "atomic": 2.56,
+      "covalent": 1.85
+    },
+    "Gd": {
+      "atomic": 2.54,
+      "covalent": 1.61
+    },
+    "Tb": {
+      "atomic": 2.51,
+      "covalent": 1.59
+    },
+    "Dy": {
+      "atomic": 2.49,
+      "covalent": 1.59
+    },
+    "Ho": {
+      "atomic": 2.47,
+      "covalent": 1.58
+    },
+    "Er": {
+      "atomic": 2.45,
+      "covalent": 1.57
+    },
+    "Tm": {
+      "atomic": 2.42,
+      "covalent": 1.56
+    },
+    "Yb": {
+      "atomic": 2.4,
+      "covalent": 1.74
+    },
+    "Lu": {
+      "atomic": 2.25,
+      "covalent": 1.56
+    },
+    "Th": {
+      "atomic": 3.16,
+      "covalent": 1.65
+    },
+    "Pa": {
+      "atomic": 3.14,
+      "covalent": null
+    },
+    "U": {
+      "atomic": 3.11,
+      "covalent": 1.42
+    },
+    "Np": {
+      "atomic": 3.08,
+      "covalent": null
+    },
+    "Pu": {
+      "atomic": 3.05,
+      "covalent": null
+    },
+    "Am": {
+      "atomic": 3.02,
+      "covalent": null
+    },
+    "Cm": {
+      "atomic": 2.99,
+      "covalent": null
+    },
+    "Bk": {
+      "atomic": 2.97,
+      "covalent": null
+    },
+    "Cf": {
+      "atomic": 2.95,
+      "covalent": null
+    },
+    "Es": {
+      "atomic": 2.92,
+      "covalent": null
+    },
+    "Fm": {
+      "atomic": 2.9,
+      "covalent": null
+    },
+    "Md": {
+      "atomic": 2.87,
+      "covalent": null
+    },
+    "No": {
+      "atomic": 2.85,
+      "covalent": null
+    },
+    "Lr": {
+      "atomic": 2.82,
+      "covalent": null
+    },
+    "SH": {
+      "atomic": 0.1,
+      "covalent": 0.1
+    }
+  }
+}

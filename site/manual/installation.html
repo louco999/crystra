@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Cross-Platform Installation — Crystra v0.1.0 User Manual</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="../">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="#38bdf8" stroke-width="2" fill="rgba(56,189,248,0.16)"/>
+          <polyline points="3,7 12,12 21,7" stroke="#7dd3fc" stroke-width="1.6"/>
+          <line x1="12" y1="12" x2="12" y2="22" stroke="#7dd3fc" stroke-width="1.6"/>
+        </svg>
+        <span>Crystra</span>
+        <span class="brand-badge">Manual (EN)</span>
+      </a>
+      <nav class="nav-links">
+        <a href="../">Home (EN / 中文)</a>
+        <a href="index.html" class="active">User Manual</a>
+        <a href="installation.html">Install</a>
+        <a href="tutorials.html">Tutorials</a>
+        <a href="roadmap.html">Roadmap</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn-gh" href="https://github.com/louco999/crystra" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-sidebar" aria-label="Manual navigation">
+      <div class="docs-sidebar-title">User Manual · v0.1.0</div>
+      <ul class="docs-nav">
+          <li><a href="index.html">1. Overview & Quick Start</a></li>
+          <li><a href="installation.html" class="active">2. Installation (Win / Mac / Linux)</a></li>
+          <li><a href="gui.html">3. Desktop Workbench (GUI)</a></li>
+          <li><a href="cli.html">4. CLI & Python API</a></li>
+          <li><a href="inp-reference.html">5. .inp Script & Macro Reference</a></li>
+          <li><a href="tutorials.html">6. Worked Tutorials</a></li>
+          <li><a href="roadmap.html">7. Scope, Roadmap & FAQ</a></li>
+      </ul>
+      <div style="margin-top:18px; padding:12px 10px 0; border-top:1px solid #e2e8f0; font-size:0.82rem; color:#64748b;">
+        <a href="../">&larr; Back to Bilingual Home</a><br/>
+        <a href="https://github.com/louco999/crystra/releases/tag/v0.1.0" target="_blank" rel="noopener">Download v0.1.0 Wheels</a>
+      </div>
+    </aside>
+
+    <article class="docs-content">
+      <h1>Cross-Platform Installation Guide</h1>
+<p>Crystra supports <strong>Python 3.11, 3.12, and 3.13</strong> across <strong>Windows 10/11</strong>, <strong>macOS (Apple Silicon &amp; Intel)</strong>, and <strong>Linux (Ubuntu, Debian, Fedora, Arch, HPC clusters)</strong>.</p>
+
+<div class="callout">
+  <strong>Native C++20 vs. Pure-Python Mode:</strong> Crystra works out of the box everywhere using its pure-Python / NumPy / SciPy engine (universal wheel <code>py3-none-any.whl</code>). To unlock 2.3&times;–50.4&times; C++20/OpenMP speedups, either install our prebuilt Windows x64 wheel or run <code>python tools/build_native.py --verify</code> from source on Windows, macOS, or Linux.
+</div>
+
+<h2>1. Windows (10 / 11 x64)</h2>
+<h3>Option A — Prebuilt Native C++20 Wheel (Recommended, Python 3.12 x64)</h3>
+<p>Zero compiler installation required. Bundles compiled <code>_core.cp312-win_amd64.pyd</code> and OpenMP runtime DLLs:</p>
+<div class="code-wrap"><pre>python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install --upgrade pip
+pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-cp312-cp312-win_amd64.whl
+crystra info</pre></div>
+
+<h3>Option B — Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13)</h3>
+<div class="code-wrap"><pre>python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+crystra info</pre></div>
+
+<h3>Option C — Compile C++20 Native Kernels from Source on Windows</h3>
+<p>Install <a href="https://www.msys2.org/" target="_blank" rel="noopener">MSYS2</a> and open the <strong>MSYS2 CLANG64</strong> shell to install the Clang/Eigen/OpenMP toolchain:</p>
+<div class="code-wrap"><pre>pacman -S --needed mingw-w64-clang-x86_64-clang mingw-w64-clang-x86_64-cmake mingw-w64-clang-x86_64-ninja mingw-w64-clang-x86_64-eigen3 mingw-w64-clang-x86_64-openmp</pre></div>
+<p>Then in Windows PowerShell inside your activated virtual environment:</p>
+<div class="code-wrap"><pre>git clone https://github.com/louco999/crystra.git
+cd crystra
+pip install -e ".[native]"
+python tools/build_native.py --verify</pre></div>
+<p>Prefer Visual Studio Build Tools (MSVC)? Pass <code>--msvc --eigen-dir C:\path\to\eigen3\cmake</code>.</p>
+
+<h2>2. macOS (Apple Silicon M1–M4 &amp; Intel)</h2>
+<h3>Option A — Instant Install (Pure-Python Backend)</h3>
+<div class="code-wrap"><pre>python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install --upgrade pip
+pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+crystra info</pre></div>
+
+<h3>Option B — Compile C++20 / OpenMP Native Kernels via Homebrew</h3>
+<p>Crystra's <code>CMakeLists.txt</code> automatically omits x86-only <code>-mavx2</code> on Apple Silicon (<code>arm64</code>) and detects Homebrew <code>libomp</code> and <code>eigen</code>:</p>
+<div class="code-wrap"><pre>xcode-select --install
+brew install cmake ninja eigen libomp
+
+git clone https://github.com/louco999/crystra.git
+cd crystra
+python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install -e ".[native]"
+python tools/build_native.py --verify</pre></div>
+<p>To compile single-threaded without installing <code>libomp</code>, pass <code>--no-openmp</code>.</p>
+
+<h2>3. Linux (Ubuntu / Debian / Fedora / Arch / HPC)</h2>
+<h3>Step 1 — System GUI &amp; OpenGL Libraries (Desktop Machines)</h3>
+<div class="code-wrap"><pre># Ubuntu / Debian
+sudo apt update &amp;&amp; sudo apt install -y libgl1 libegl1 libxkbcommon0 libxcb-cursor0
+
+# Fedora / RHEL / Rocky Linux
+sudo dnf install -y mesa-libGL mesa-libEGL libxkbcommon xcb-util-cursor
+
+# Arch Linux
+sudo pacman -S --needed mesa libxkbcommon xcb-util-cursor</pre></div>
+
+<h3>Step 2 — Install Crystra</h3>
+<div class="code-wrap"><pre>python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install --upgrade pip
+pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+crystra info</pre></div>
+
+<h3>Step 3 — Optional C++20 / OpenMP Native Build</h3>
+<div class="code-wrap"><pre># Ubuntu / Debian
+sudo apt install -y build-essential cmake ninja-build libeigen3-dev libomp-dev
+
+# Fedora / RHEL
+sudo dnf install -y gcc-c++ cmake ninja-build eigen3-devel libomp-devel
+
+git clone https://github.com/louco999/crystra.git &amp;&amp; cd crystra
+pip install -e ".[native]"
+python tools/build_native.py --verify</pre></div>
+
+<div class="callout callout-amber">
+  <strong>HPC Clusters &amp; Portable Binaries:</strong> On heterogeneous cluster nodes where older CPUs may lack AVX2, build with <code>python tools/build_native.py --no-avx2 --verify</code>. Headless batch runs (<code>crystra run</code> / <code>crystra batch</code>) require no X11/Wayland display server.
+</div>
+
+<h2>4. Using Conda or <code>uv</code></h2>
+<div class="code-wrap"><pre># Conda / Mamba
+conda create -n crystra python=3.12 -y
+conda activate crystra
+pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+
+# Astral uv
+uv venv --python 3.12
+uv pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl</pre></div>
+
+<h2>5. Verifying Installation &amp; Controlling Threads</h2>
+<div class="code-wrap"><pre># Inspect active backend and OpenMP threads
+crystra info
+
+# Cap threads to 2 on laptops or shared servers
+OMP_NUM_THREADS=2 crystra run examples/corundum_fpa/corundum_fpa.inp
+
+# Force pure-Python reference backend (any OS)
+CRYSTRA_DISABLE_NATIVE=1 crystra run examples/corundum_fpa/corundum_fpa.inp</pre></div>
+      <div class="docs-pager">
+        <a href="index.html">&larr; 1. Overview & Quick Start</a>
+        <a href="gui.html">3. Desktop Workbench (GUI) &rarr;</a>
+      </div>
+    </article>
+  </div>
+
+  <footer>
+    <div class="container footer-inner">
+      <div><strong>Crystra v0.1.0 User Manual (English)</strong> · Apache-2.0 License</div>
+      <div style="display:flex; gap:18px; flex-wrap:wrap;">
+        <a href="../">Bilingual Home</a>
+        <a href="installation.html">Installation</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="https://github.com/louco999/crystra" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+prm r 2 min 1.8 max 2.4
+rigid
+   point_for_site Zr
+   point_for_site O1 ux = r;	
+   point_for_site O2 ux = -r;	
+   point_for_site O3 uy = r;	
+   point_for_site O4 uy = -r;	
+   point_for_site O5 uz = r;	
+   point_for_site O6 uz = -r; 
+
+

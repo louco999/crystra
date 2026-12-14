@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CLI & Python API Reference — Crystra v0.1.0 User Manual</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="../">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="#38bdf8" stroke-width="2" fill="rgba(56,189,248,0.16)"/>
+          <polyline points="3,7 12,12 21,7" stroke="#7dd3fc" stroke-width="1.6"/>
+          <line x1="12" y1="12" x2="12" y2="22" stroke="#7dd3fc" stroke-width="1.6"/>
+        </svg>
+        <span>Crystra</span>
+        <span class="brand-badge">Manual (EN)</span>
+      </a>
+      <nav class="nav-links">
+        <a href="../">Home (EN / 中文)</a>
+        <a href="index.html" class="active">User Manual</a>
+        <a href="installation.html">Install</a>
+        <a href="tutorials.html">Tutorials</a>
+        <a href="roadmap.html">Roadmap</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn-gh" href="https://github.com/louco999/crystra" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-sidebar" aria-label="Manual navigation">
+      <div class="docs-sidebar-title">User Manual · v0.1.0</div>
+      <ul class="docs-nav">
+          <li><a href="index.html">1. Overview & Quick Start</a></li>
+          <li><a href="installation.html">2. Installation (Win / Mac / Linux)</a></li>
+          <li><a href="gui.html">3. Desktop Workbench (GUI)</a></li>
+          <li><a href="cli.html" class="active">4. CLI & Python API</a></li>
+          <li><a href="inp-reference.html">5. .inp Script & Macro Reference</a></li>
+          <li><a href="tutorials.html">6. Worked Tutorials</a></li>
+          <li><a href="roadmap.html">7. Scope, Roadmap & FAQ</a></li>
+      </ul>
+      <div style="margin-top:18px; padding:12px 10px 0; border-top:1px solid #e2e8f0; font-size:0.82rem; color:#64748b;">
+        <a href="../">&larr; Back to Bilingual Home</a><br/>
+        <a href="https://github.com/louco999/crystra/releases/tag/v0.1.0" target="_blank" rel="noopener">Download v0.1.0 Wheels</a>
+      </div>
+    </aside>
+
+    <article class="docs-content">
+      <h1>CLI &amp; Python API Reference</h1>
+<p>Crystra's headless engine is designed for reproducible scripted refinements, automated pipelines, and high-throughput HPC batch processing.</p>
+
+<h2>Command-Line Executables</h2>
+<div class="table-wrap">
+  <table>
+    <thead><tr><th>Command</th><th>Description</th></tr></thead>
+    <tbody>
+      <tr><td><code>crystra --version</code></td><td>Print version string (<code>crystra 0.1.0</code>).</td></tr>
+      <tr><td><code>crystra info</code></td><td>Print version, Python/OS info, C++20 native vs. pure-Python backend status, and active OpenMP thread count.</td></tr>
+      <tr><td><code>crystra check &lt;file.inp&gt;</code></td><td>Preprocess, parse, validate equations/constraints, and check referenced scan files without running least squares.</td></tr>
+      <tr><td><code>crystra run &lt;file.inp&gt; [opts]</code></td><td>Execute refinement and write updated <code>.out</code> file.</td></tr>
+      <tr><td><code>crystra batch &lt;globs...&gt; [opts]</code></td><td>Run refinement sequentially over one or more file paths or glob patterns.</td></tr>
+      <tr><td><code>crystra-gui [file]</code></td><td>Launch the PyQt6 + OpenGL desktop workbench, optionally opening an <code>.inp</code>, <code>.cif</code>, or scan file.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h2>Options for <code>crystra run</code> &amp; <code>crystra batch</code></h2>
+<ul>
+  <li><code>--iters N</code>: Override the <code>iters</code> count specified in the <code>.inp</code> script (<code>N &gt;= 0</code>).</li>
+  <li><code>--out PATH</code> (<code>run</code> only): Write the output script to a custom path instead of <code>&lt;stem&gt;.out</code>.</li>
+  <li><code>--no-system-hooks</code>: Disable execution of <code>system_before_save_OUT</code> and <code>system_after_save_OUT</code> shell blocks (recommended when running untrusted third-party scripts).</li>
+</ul>
+
+<h2>Batch Processing Examples</h2>
+<div class="code-wrap"><pre># Run all .inp files in a folder with a 50-iteration cap and system hooks disabled
+crystra batch "in_situ_series/*.inp" --iters 50 --no-system-hooks
+
+# Override output location for a single refinement
+crystra run examples/corundum_fpa/corundum_fpa.inp --out results/corundum_refined.out</pre></div>
+
+<h2>Python API</h2>
+<p>Embed Crystra directly inside Jupyter notebooks, automated beamline pipelines, or machine-learning workflows:</p>
+<div class="code-wrap"><pre>from pathlib import Path
+from crystra.solver.runner import run_inp
+
+result = run_inp(
+    Path("examples/multiphase_qpa/multiphase_quant.inp"),
+    iters_override=30,
+    write_outputs=True,
+)
+
+print(f"Mode:      {result.mode}")
+print(f"Converged: {result.converged} ({result.stop_reason})")
+print(f"Rwp / Rp:  {result.r_wp:.4f}% / {result.r_p:.4f}%  (GoF={result.gof:.4f})")
+print(f"Iters:     {result.iters_run}")
+
+for name, pr in list(result.params.items())[:8]:
+    print(f"  {pr.name:18s} = {pr.value:12.6f}  (esd={pr.esd})")</pre></div>
+
+<h2>Checking Native Acceleration Programmatically</h2>
+<div class="code-wrap"><pre>from crystra._native import is_available, capabilities
+
+if is_available():
+    print("Native C++20 active:", capabilities())
+else:
+    print("Running pure-Python fallback.")</pre></div>
+      <div class="docs-pager">
+        <a href="gui.html">&larr; 3. Desktop Workbench (GUI)</a>
+        <a href="inp-reference.html">5. .inp Script & Macro Reference &rarr;</a>
+      </div>
+    </article>
+  </div>
+
+  <footer>
+    <div class="container footer-inner">
+      <div><strong>Crystra v0.1.0 User Manual (English)</strong> · Apache-2.0 License</div>
+      <div style="display:flex; gap:18px; flex-wrap:wrap;">
+        <a href="../">Bilingual Home</a>
+        <a href="installation.html">Installation</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="https://github.com/louco999/crystra" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

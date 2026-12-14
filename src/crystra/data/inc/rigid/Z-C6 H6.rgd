@@ -1,0 +1,18 @@
+rigid             
+   z_matrix X1
+   z_matrix X2 X1 1
+   z_matrix C1 X2 1.3 X1 90
+   z_matrix C2 X2 1.3 X1 90 C1 60
+   z_matrix C3 X2 1.3 X1 90 C1 120
+   z_matrix C4 X2 1.3 X1 90 C1 180
+   z_matrix C5 X2 1.3 X1 90 C1 240
+   z_matrix C6 X2 1.3 X1 90 C1 300
+   z_matrix X3 C1 1   X2 90 X1 0.0
+   z_matrix H1 C1 1.08 X3 90  X2 180.0
+   z_matrix H2 C2 1.08 C1 120 X2 180.0
+   z_matrix H3 C3 1.08 C2 120 X2 180.0
+   z_matrix H4 C4 1.08 C3 120 X2 180.0
+   z_matrix H5 C5 1.08 C4 120 X2 180.0
+   z_matrix H6 C6 1.08 C5 120 X2 180.0
+
+

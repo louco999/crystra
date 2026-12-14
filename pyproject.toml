@@ -1,0 +1,101 @@
+[build-system]
+requires = ["hatchling>=1.24"]
+build-backend = "hatchling.build"
+
+[project]
+name = "crystra"
+version = "0.1.0"
+description = "Open-source crystallographic refinement engine (C++20/OpenMP + Python) and PyQt6/OpenGL desktop workbench"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+authors = [
+    { name = "Louco", email = "louco999@users.noreply.github.com" },
+]
+keywords = [
+    "crystallography",
+    "rietveld-refinement",
+    "powder-diffraction",
+    "xrd",
+    "fpa",
+    "pawley",
+    "quantitative-phase-analysis",
+    "pyqt6",
+    "scientific-computing",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "License :: OSI Approved :: Apache Software License",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: C++",
+    "Topic :: Scientific/Engineering :: Chemistry",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+dependencies = [
+    "numpy>=1.26",
+    "scipy>=1.12",
+    "PyQt6>=6.6",
+    "pyqtgraph>=0.13",
+    "matplotlib>=3.8",
+    "PyOpenGL>=3.1",
+    "python-docx>=1.1",
+]
+
+[project.optional-dependencies]
+native = [
+    "nanobind>=2.0",
+]
+perf = [
+    "numba>=0.59",
+    "spglib>=2.3",
+]
+dev = [
+    "pytest>=8.0",
+    "pytest-qt>=4.4",
+    "build>=1.2",
+]
+
+[project.urls]
+Homepage = "https://louco999.github.io/crystra/"
+Documentation = "https://louco999.github.io/crystra/manual/"
+Repository = "https://github.com/louco999/crystra"
+Issues = "https://github.com/louco999/crystra/issues"
+Changelog = "https://github.com/louco999/crystra/blob/main/CHANGELOG.md"
+
+[project.scripts]
+crystra = "crystra.cli.main:app"
+crystra-gui = "crystra.gui.app:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/crystra"]
+artifacts = [
+    "src/crystra/_native/*.pyd",
+    "src/crystra/_native/*.so",
+    "src/crystra/_native/*.dll",
+    "src/crystra/_native/*.dylib",
+]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/src",
+    "/tools",
+    "/examples",
+    "/tests",
+    "/README.md",
+    "/README_ZH.md",
+    "/LICENSE",
+    "/THIRD_PARTY_NOTICES.md",
+    "/CHANGELOG.md",
+    "/pyproject.toml",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

@@ -1,0 +1,3730 @@
+{
+  "meta": {
+    "schema_version": 1,
+    "element_count": 114,
+    "isotope_count": 350
+  },
+  "elements": {
+    "H": {
+      "z": 1,
+      "symbol": "H",
+      "standard_atomic_weight": 1.00794,
+      "standard_atomic_weight_raw": "1.00794(7)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "m",
+        "r",
+        "c",
+        "w"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 1,
+          "relative_atomic_mass": 1.0078250321,
+          "mass_raw": "1.0078250321(4)",
+          "composition_percent": 99.9885,
+          "composition_raw": "99.9885(70)"
+        },
+        {
+          "mass_number": 2,
+          "relative_atomic_mass": 2.014101778,
+          "mass_raw": "2.0141017780(4)",
+          "composition_percent": 0.0115,
+          "composition_raw": "0.0115(70)"
+        },
+        {
+          "mass_number": 3,
+          "relative_atomic_mass": 3.0160492675,
+          "mass_raw": "3.0160492675(11)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "He": {
+      "z": 2,
+      "symbol": "He",
+      "standard_atomic_weight": 4.002602,
+      "standard_atomic_weight_raw": "4.002602(2)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "r",
+        "a"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 3,
+          "relative_atomic_mass": 3.0160293097,
+          "mass_raw": "3.0160293097(9)",
+          "composition_percent": 0.000137,
+          "composition_raw": "0.000137(3)"
+        },
+        {
+          "mass_number": 4,
+          "relative_atomic_mass": 4.0026032497,
+          "mass_raw": "4.0026032497(10)",
+          "composition_percent": 99.999863,
+          "composition_raw": "99.999863(3)"
+        }
+      ]
+    },
+    "Li": {
+      "z": 3,
+      "symbol": "Li",
+      "standard_atomic_weight": 6.941,
+      "standard_atomic_weight_raw": "6.941(2)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "m",
+        "r",
+        "b",
+        "d"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 6,
+          "relative_atomic_mass": 6.0151223,
+          "mass_raw": "6.0151223(5)",
+          "composition_percent": 7.59,
+          "composition_raw": "7.59(4)"
+        },
+        {
+          "mass_number": 7,
+          "relative_atomic_mass": 7.016004,
+          "mass_raw": "7.0160040(5)",
+          "composition_percent": 92.41,
+          "composition_raw": "92.41(4)"
+        }
+      ]
+    },
+    "Be": {
+      "z": 4,
+      "symbol": "Be",
+      "standard_atomic_weight": 9.012182,
+      "standard_atomic_weight_raw": "9.012182(3)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 9,
+          "relative_atomic_mass": 9.0121821,
+          "mass_raw": "9.0121821(4)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "B": {
+      "z": 5,
+      "symbol": "B",
+      "standard_atomic_weight": 10.811,
+      "standard_atomic_weight_raw": "10.811(7)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "m",
+        "r"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 10,
+          "relative_atomic_mass": 10.012937,
+          "mass_raw": "10.0129370(4)",
+          "composition_percent": 19.9,
+          "composition_raw": "19.9(7)"
+        },
+        {
+          "mass_number": 11,
+          "relative_atomic_mass": 11.0093055,
+          "mass_raw": "11.0093055(5)",
+          "composition_percent": 80.1,
+          "composition_raw": "80.1(7)"
+        }
+      ]
+    },
+    "C": {
+      "z": 6,
+      "symbol": "C",
+      "standard_atomic_weight": 12.0107,
+      "standard_atomic_weight_raw": "12.0107(8)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "r"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 12,
+          "relative_atomic_mass": 12.0,
+          "mass_raw": "12.0000000(0)",
+          "composition_percent": 98.93,
+          "composition_raw": "98.93(8)"
+        },
+        {
+          "mass_number": 13,
+          "relative_atomic_mass": 13.0033548378,
+          "mass_raw": "13.0033548378(10)",
+          "composition_percent": 1.07,
+          "composition_raw": "1.07(8)"
+        },
+        {
+          "mass_number": 14,
+          "relative_atomic_mass": 14.003241988,
+          "mass_raw": "14.003241988(4)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "N": {
+      "z": 7,
+      "symbol": "N",
+      "standard_atomic_weight": 14.0067,
+      "standard_atomic_weight_raw": "14.0067(2)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "r",
+        "e"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 14,
+          "relative_atomic_mass": 14.0030740052,
+          "mass_raw": "14.0030740052(9)",
+          "composition_percent": 99.632,
+          "composition_raw": "99.632(7)"
+        },
+        {
+          "mass_number": 15,
+          "relative_atomic_mass": 15.0001088984,
+          "mass_raw": "15.0001088984(9)",
+          "composition_percent": 0.368,
+          "composition_raw": "0.368(7)"
+        }
+      ]
+    },
+    "O": {
+      "z": 8,
+      "symbol": "O",
+      "standard_atomic_weight": 15.9994,
+      "standard_atomic_weight_raw": "15.9994(3)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "r"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 16,
+          "relative_atomic_mass": 15.9949146221,
+          "mass_raw": "15.9949146221(15)",
+          "composition_percent": 99.757,
+          "composition_raw": "99.757(16)"
+        },
+        {
+          "mass_number": 17,
+          "relative_atomic_mass": 16.9991315,
+          "mass_raw": "16.99913150(22)",
+          "composition_percent": 0.038,
+          "composition_raw": "0.038(1)"
+        },
+        {
+          "mass_number": 18,
+          "relative_atomic_mass": 17.9991604,
+          "mass_raw": "17.9991604(9)",
+          "composition_percent": 0.205,
+          "composition_raw": "0.205(14)"
+        }
+      ]
+    },
+    "F": {
+      "z": 9,
+      "symbol": "F",
+      "standard_atomic_weight": 18.9984032,
+      "standard_atomic_weight_raw": "18.9984032(5)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 19,
+          "relative_atomic_mass": 18.9984032,
+          "mass_raw": "18.99840320(7)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Ne": {
+      "z": 10,
+      "symbol": "Ne",
+      "standard_atomic_weight": 20.1797,
+      "standard_atomic_weight_raw": "20.1797(6)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "m",
+        "r",
+        "a"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 20,
+          "relative_atomic_mass": 19.9924401759,
+          "mass_raw": "19.9924401759(20)",
+          "composition_percent": 90.48,
+          "composition_raw": "90.48(3)"
+        },
+        {
+          "mass_number": 21,
+          "relative_atomic_mass": 20.99384674,
+          "mass_raw": "20.99384674(4)",
+          "composition_percent": 0.27,
+          "composition_raw": "0.27(1)"
+        },
+        {
+          "mass_number": 22,
+          "relative_atomic_mass": 21.99138551,
+          "mass_raw": "21.99138551(23)",
+          "composition_percent": 9.25,
+          "composition_raw": "9.25(3)"
+        }
+      ]
+    },
+    "Na": {
+      "z": 11,
+      "symbol": "Na",
+      "standard_atomic_weight": 22.98977,
+      "standard_atomic_weight_raw": "22.989770(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 23,
+          "relative_atomic_mass": 22.98976967,
+          "mass_raw": "22.98976967(23)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Mg": {
+      "z": 12,
+      "symbol": "Mg",
+      "standard_atomic_weight": 24.305,
+      "standard_atomic_weight_raw": "24.3050(6)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 24,
+          "relative_atomic_mass": 23.9850419,
+          "mass_raw": "23.98504190(20)",
+          "composition_percent": 78.99,
+          "composition_raw": "78.99(4)"
+        },
+        {
+          "mass_number": 25,
+          "relative_atomic_mass": 24.98583702,
+          "mass_raw": "24.98583702(20)",
+          "composition_percent": 10.0,
+          "composition_raw": "10.00(1)"
+        },
+        {
+          "mass_number": 26,
+          "relative_atomic_mass": 25.98259304,
+          "mass_raw": "25.98259304(21)",
+          "composition_percent": 11.01,
+          "composition_raw": "11.01(3)"
+        }
+      ]
+    },
+    "Al": {
+      "z": 13,
+      "symbol": "Al",
+      "standard_atomic_weight": 26.981538,
+      "standard_atomic_weight_raw": "26.981538(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 27,
+          "relative_atomic_mass": 26.98153844,
+          "mass_raw": "26.98153844(14)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Si": {
+      "z": 14,
+      "symbol": "Si",
+      "standard_atomic_weight": 28.0855,
+      "standard_atomic_weight_raw": "28.0855(3)",
+      "is_mass_number_only": false,
+      "notes": [
+        "r"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 28,
+          "relative_atomic_mass": 27.9769265327,
+          "mass_raw": "27.9769265327(20)",
+          "composition_percent": 92.2297,
+          "composition_raw": "92.2297(7)"
+        },
+        {
+          "mass_number": 29,
+          "relative_atomic_mass": 28.97649472,
+          "mass_raw": "28.97649472(3)",
+          "composition_percent": 4.6832,
+          "composition_raw": "4.6832(5)"
+        },
+        {
+          "mass_number": 30,
+          "relative_atomic_mass": 29.97377022,
+          "mass_raw": "29.97377022(5)",
+          "composition_percent": 3.0872,
+          "composition_raw": "3.0872(5)"
+        }
+      ]
+    },
+    "P": {
+      "z": 15,
+      "symbol": "P",
+      "standard_atomic_weight": 30.973761,
+      "standard_atomic_weight_raw": "30.973761(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 31,
+          "relative_atomic_mass": 30.97376151,
+          "mass_raw": "30.97376151(20)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "S": {
+      "z": 16,
+      "symbol": "S",
+      "standard_atomic_weight": 32.065,
+      "standard_atomic_weight_raw": "32.065(5)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "r"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 32,
+          "relative_atomic_mass": 31.97207069,
+          "mass_raw": "31.97207069(12)",
+          "composition_percent": 94.93,
+          "composition_raw": "94.93(31)"
+        },
+        {
+          "mass_number": 33,
+          "relative_atomic_mass": 32.9714585,
+          "mass_raw": "32.97145850(12)",
+          "composition_percent": 0.76,
+          "composition_raw": "0.76(2)"
+        },
+        {
+          "mass_number": 34,
+          "relative_atomic_mass": 33.96786683,
+          "mass_raw": "33.96786683(11)",
+          "composition_percent": 4.29,
+          "composition_raw": "4.29(28)"
+        },
+        {
+          "mass_number": 36,
+          "relative_atomic_mass": 35.96708088,
+          "mass_raw": "35.96708088(25)",
+          "composition_percent": 0.02,
+          "composition_raw": "0.02(1)"
+        }
+      ]
+    },
+    "Cl": {
+      "z": 17,
+      "symbol": "Cl",
+      "standard_atomic_weight": 35.453,
+      "standard_atomic_weight_raw": "35.453(2)",
+      "is_mass_number_only": false,
+      "notes": [
+        "m"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 35,
+          "relative_atomic_mass": 34.96885271,
+          "mass_raw": "34.96885271(4)",
+          "composition_percent": 75.78,
+          "composition_raw": "75.78(4)"
+        },
+        {
+          "mass_number": 37,
+          "relative_atomic_mass": 36.9659026,
+          "mass_raw": "36.96590260(5)",
+          "composition_percent": 24.22,
+          "composition_raw": "24.22(4)"
+        }
+      ]
+    },
+    "Ar": {
+      "z": 18,
+      "symbol": "Ar",
+      "standard_atomic_weight": 39.948,
+      "standard_atomic_weight_raw": "39.948(1)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "r",
+        "a"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 36,
+          "relative_atomic_mass": 35.96754628,
+          "mass_raw": "35.96754628(27)",
+          "composition_percent": 0.3365,
+          "composition_raw": "0.3365(30)"
+        },
+        {
+          "mass_number": 38,
+          "relative_atomic_mass": 37.9627322,
+          "mass_raw": "37.9627322(5)",
+          "composition_percent": 0.0632,
+          "composition_raw": "0.0632(5)"
+        },
+        {
+          "mass_number": 40,
+          "relative_atomic_mass": 39.962383123,
+          "mass_raw": "39.962383123(3)",
+          "composition_percent": 99.6003,
+          "composition_raw": "99.6003(30)"
+        }
+      ]
+    },
+    "K": {
+      "z": 19,
+      "symbol": "K",
+      "standard_atomic_weight": 39.0983,
+      "standard_atomic_weight_raw": "39.0983(1)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 39,
+          "relative_atomic_mass": 38.9637069,
+          "mass_raw": "38.9637069(3)",
+          "composition_percent": 93.2581,
+          "composition_raw": "93.2581(44)"
+        },
+        {
+          "mass_number": 40,
+          "relative_atomic_mass": 39.96399867,
+          "mass_raw": "39.96399867(29)",
+          "composition_percent": 0.0117,
+          "composition_raw": "0.0117(1)"
+        },
+        {
+          "mass_number": 41,
+          "relative_atomic_mass": 40.96182597,
+          "mass_raw": "40.96182597(28)",
+          "composition_percent": 6.7302,
+          "composition_raw": "6.7302(44)"
+        }
+      ]
+    },
+    "Ca": {
+      "z": 20,
+      "symbol": "Ca",
+      "standard_atomic_weight": 40.078,
+      "standard_atomic_weight_raw": "40.078(4)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "r",
+        "f"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 40,
+          "relative_atomic_mass": 39.9625912,
+          "mass_raw": "39.9625912(3)",
+          "composition_percent": 96.941,
+          "composition_raw": "96.941(156)"
+        },
+        {
+          "mass_number": 42,
+          "relative_atomic_mass": 41.9586183,
+          "mass_raw": "41.9586183(4)",
+          "composition_percent": 0.647,
+          "composition_raw": "0.647(23)"
+        },
+        {
+          "mass_number": 43,
+          "relative_atomic_mass": 42.9587668,
+          "mass_raw": "42.9587668(5)",
+          "composition_percent": 0.135,
+          "composition_raw": "0.135(10)"
+        },
+        {
+          "mass_number": 44,
+          "relative_atomic_mass": 43.9554811,
+          "mass_raw": "43.9554811(9)",
+          "composition_percent": 2.086,
+          "composition_raw": "2.086(110)"
+        },
+        {
+          "mass_number": 46,
+          "relative_atomic_mass": 45.9536928,
+          "mass_raw": "45.9536928(25)",
+          "composition_percent": 0.004,
+          "composition_raw": "0.004(3)"
+        },
+        {
+          "mass_number": 48,
+          "relative_atomic_mass": 47.952534,
+          "mass_raw": "47.952534(4)",
+          "composition_percent": 0.187,
+          "composition_raw": "0.187(21)"
+        }
+      ]
+    },
+    "Sc": {
+      "z": 21,
+      "symbol": "Sc",
+      "standard_atomic_weight": 44.95591,
+      "standard_atomic_weight_raw": "44.955910(8)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 45,
+          "relative_atomic_mass": 44.9559102,
+          "mass_raw": "44.9559102(12)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Ti": {
+      "z": 22,
+      "symbol": "Ti",
+      "standard_atomic_weight": 47.867,
+      "standard_atomic_weight_raw": "47.867(1)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 46,
+          "relative_atomic_mass": 45.9526295,
+          "mass_raw": "45.9526295(12)",
+          "composition_percent": 8.25,
+          "composition_raw": "8.25(3)"
+        },
+        {
+          "mass_number": 47,
+          "relative_atomic_mass": 46.9517638,
+          "mass_raw": "46.9517638(10)",
+          "composition_percent": 7.44,
+          "composition_raw": "7.44(2)"
+        },
+        {
+          "mass_number": 48,
+          "relative_atomic_mass": 47.9479471,
+          "mass_raw": "47.9479471(10)",
+          "composition_percent": 73.72,
+          "composition_raw": "73.72(3)"
+        },
+        {
+          "mass_number": 49,
+          "relative_atomic_mass": 48.9478708,
+          "mass_raw": "48.9478708(10)",
+          "composition_percent": 5.41,
+          "composition_raw": "5.41(2)"
+        },
+        {
+          "mass_number": 50,
+          "relative_atomic_mass": 49.9447921,
+          "mass_raw": "49.9447921(11)",
+          "composition_percent": 5.18,
+          "composition_raw": "5.18(2)"
+        }
+      ]
+    },
+    "V": {
+      "z": 23,
+      "symbol": "V",
+      "standard_atomic_weight": 50.9415,
+      "standard_atomic_weight_raw": "50.9415(1)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 50,
+          "relative_atomic_mass": 49.9471628,
+          "mass_raw": "49.9471628(14)",
+          "composition_percent": 0.25,
+          "composition_raw": "0.250(4)"
+        },
+        {
+          "mass_number": 51,
+          "relative_atomic_mass": 50.9439637,
+          "mass_raw": "50.9439637(14)",
+          "composition_percent": 99.75,
+          "composition_raw": "99.750(4)"
+        }
+      ]
+    },
+    "Cr": {
+      "z": 24,
+      "symbol": "Cr",
+      "standard_atomic_weight": 51.9961,
+      "standard_atomic_weight_raw": "51.9961(6)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 50,
+          "relative_atomic_mass": 49.9460496,
+          "mass_raw": "49.9460496(14)",
+          "composition_percent": 4.345,
+          "composition_raw": "4.345(13)"
+        },
+        {
+          "mass_number": 52,
+          "relative_atomic_mass": 51.9405119,
+          "mass_raw": "51.9405119(15)",
+          "composition_percent": 83.789,
+          "composition_raw": "83.789(18)"
+        },
+        {
+          "mass_number": 53,
+          "relative_atomic_mass": 52.9406538,
+          "mass_raw": "52.9406538(15)",
+          "composition_percent": 9.501,
+          "composition_raw": "9.501(17)"
+        },
+        {
+          "mass_number": 54,
+          "relative_atomic_mass": 53.9388849,
+          "mass_raw": "53.9388849(15)",
+          "composition_percent": 2.365,
+          "composition_raw": "2.365(7)"
+        }
+      ]
+    },
+    "Mn": {
+      "z": 25,
+      "symbol": "Mn",
+      "standard_atomic_weight": 54.938049,
+      "standard_atomic_weight_raw": "54.938049(9)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 55,
+          "relative_atomic_mass": 54.9380496,
+          "mass_raw": "54.9380496(14)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Fe": {
+      "z": 26,
+      "symbol": "Fe",
+      "standard_atomic_weight": 55.845,
+      "standard_atomic_weight_raw": "55.845(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 54,
+          "relative_atomic_mass": 53.9396148,
+          "mass_raw": "53.9396148(14)",
+          "composition_percent": 5.845,
+          "composition_raw": "5.845(35)"
+        },
+        {
+          "mass_number": 56,
+          "relative_atomic_mass": 55.9349421,
+          "mass_raw": "55.9349421(15)",
+          "composition_percent": 91.754,
+          "composition_raw": "91.754(36)"
+        },
+        {
+          "mass_number": 57,
+          "relative_atomic_mass": 56.9353987,
+          "mass_raw": "56.9353987(15)",
+          "composition_percent": 2.119,
+          "composition_raw": "2.119(10)"
+        },
+        {
+          "mass_number": 58,
+          "relative_atomic_mass": 57.9332805,
+          "mass_raw": "57.9332805(15)",
+          "composition_percent": 0.282,
+          "composition_raw": "0.282(4)"
+        }
+      ]
+    },
+    "Co": {
+      "z": 27,
+      "symbol": "Co",
+      "standard_atomic_weight": 58.9332,
+      "standard_atomic_weight_raw": "58.933200(9)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 59,
+          "relative_atomic_mass": 58.9332002,
+          "mass_raw": "58.9332002(15)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Ni": {
+      "z": 28,
+      "symbol": "Ni",
+      "standard_atomic_weight": 58.6934,
+      "standard_atomic_weight_raw": "58.6934(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 58,
+          "relative_atomic_mass": 57.9353479,
+          "mass_raw": "57.9353479(15)",
+          "composition_percent": 68.0769,
+          "composition_raw": "68.0769(89)"
+        },
+        {
+          "mass_number": 60,
+          "relative_atomic_mass": 59.9307906,
+          "mass_raw": "59.9307906(15)",
+          "composition_percent": 26.2231,
+          "composition_raw": "26.2231(77)"
+        },
+        {
+          "mass_number": 61,
+          "relative_atomic_mass": 60.9310604,
+          "mass_raw": "60.9310604(15)",
+          "composition_percent": 1.1399,
+          "composition_raw": "1.1399(6)"
+        },
+        {
+          "mass_number": 62,
+          "relative_atomic_mass": 61.9283488,
+          "mass_raw": "61.9283488(15)",
+          "composition_percent": 3.6345,
+          "composition_raw": "3.6345(17)"
+        },
+        {
+          "mass_number": 64,
+          "relative_atomic_mass": 63.9279696,
+          "mass_raw": "63.9279696(16)",
+          "composition_percent": 0.9256,
+          "composition_raw": "0.9256(9)"
+        }
+      ]
+    },
+    "Cu": {
+      "z": 29,
+      "symbol": "Cu",
+      "standard_atomic_weight": 63.546,
+      "standard_atomic_weight_raw": "63.546(3)",
+      "is_mass_number_only": false,
+      "notes": [
+        "r"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 63,
+          "relative_atomic_mass": 62.9296011,
+          "mass_raw": "62.9296011(15)",
+          "composition_percent": 69.17,
+          "composition_raw": "69.17(3)"
+        },
+        {
+          "mass_number": 65,
+          "relative_atomic_mass": 64.9277937,
+          "mass_raw": "64.9277937(19)",
+          "composition_percent": 30.83,
+          "composition_raw": "30.83(3)"
+        }
+      ]
+    },
+    "Zn": {
+      "z": 30,
+      "symbol": "Zn",
+      "standard_atomic_weight": 65.409,
+      "standard_atomic_weight_raw": "65.409(4)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 64,
+          "relative_atomic_mass": 63.9291466,
+          "mass_raw": "63.9291466(18)",
+          "composition_percent": 48.63,
+          "composition_raw": "48.63(60)"
+        },
+        {
+          "mass_number": 66,
+          "relative_atomic_mass": 65.9260368,
+          "mass_raw": "65.9260368(16)",
+          "composition_percent": 27.9,
+          "composition_raw": "27.90(27)"
+        },
+        {
+          "mass_number": 67,
+          "relative_atomic_mass": 66.9271309,
+          "mass_raw": "66.9271309(17)",
+          "composition_percent": 4.1,
+          "composition_raw": "4.10(13)"
+        },
+        {
+          "mass_number": 68,
+          "relative_atomic_mass": 67.9248476,
+          "mass_raw": "67.9248476(17)",
+          "composition_percent": 18.75,
+          "composition_raw": "18.75(51)"
+        },
+        {
+          "mass_number": 70,
+          "relative_atomic_mass": 69.925325,
+          "mass_raw": "69.925325(4)",
+          "composition_percent": 0.62,
+          "composition_raw": "0.62(3)"
+        }
+      ]
+    },
+    "Ga": {
+      "z": 31,
+      "symbol": "Ga",
+      "standard_atomic_weight": 69.723,
+      "standard_atomic_weight_raw": "69.723(1)",
+      "is_mass_number_only": false,
+      "notes": [
+        "m"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 69,
+          "relative_atomic_mass": 68.925581,
+          "mass_raw": "68.925581(3)",
+          "composition_percent": 60.108,
+          "composition_raw": "60.108(9)"
+        },
+        {
+          "mass_number": 71,
+          "relative_atomic_mass": 70.924705,
+          "mass_raw": "70.9247050(19)",
+          "composition_percent": 39.892,
+          "composition_raw": "39.892(9)"
+        }
+      ]
+    },
+    "Ge": {
+      "z": 32,
+      "symbol": "Ge",
+      "standard_atomic_weight": 72.64,
+      "standard_atomic_weight_raw": "72.64(1)",
+      "is_mass_number_only": false,
+      "notes": [
+        "h"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 70,
+          "relative_atomic_mass": 69.9242504,
+          "mass_raw": "69.9242504(19)",
+          "composition_percent": 20.84,
+          "composition_raw": "20.84(87)"
+        },
+        {
+          "mass_number": 72,
+          "relative_atomic_mass": 71.9220762,
+          "mass_raw": "71.9220762(16)",
+          "composition_percent": 27.54,
+          "composition_raw": "27.54(34)"
+        },
+        {
+          "mass_number": 73,
+          "relative_atomic_mass": 72.9234594,
+          "mass_raw": "72.9234594(16)",
+          "composition_percent": 7.73,
+          "composition_raw": "7.73(5)"
+        },
+        {
+          "mass_number": 74,
+          "relative_atomic_mass": 73.9211782,
+          "mass_raw": "73.9211782(16)",
+          "composition_percent": 36.28,
+          "composition_raw": "36.28(73)"
+        },
+        {
+          "mass_number": 76,
+          "relative_atomic_mass": 75.9214027,
+          "mass_raw": "75.9214027(16)",
+          "composition_percent": 7.61,
+          "composition_raw": "7.61(38)"
+        }
+      ]
+    },
+    "As": {
+      "z": 33,
+      "symbol": "As",
+      "standard_atomic_weight": 74.9216,
+      "standard_atomic_weight_raw": "74.92160(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 75,
+          "relative_atomic_mass": 74.9215964,
+          "mass_raw": "74.9215964(18)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Se": {
+      "z": 34,
+      "symbol": "Se",
+      "standard_atomic_weight": 78.96,
+      "standard_atomic_weight_raw": "78.96(3)",
+      "is_mass_number_only": false,
+      "notes": [
+        "r"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 74,
+          "relative_atomic_mass": 73.9224766,
+          "mass_raw": "73.9224766(16)",
+          "composition_percent": 0.89,
+          "composition_raw": "0.89(4)"
+        },
+        {
+          "mass_number": 76,
+          "relative_atomic_mass": 75.9192141,
+          "mass_raw": "75.9192141(16)",
+          "composition_percent": 9.37,
+          "composition_raw": "9.37(29)"
+        },
+        {
+          "mass_number": 77,
+          "relative_atomic_mass": 76.9199146,
+          "mass_raw": "76.9199146(16)",
+          "composition_percent": 7.63,
+          "composition_raw": "7.63(16)"
+        },
+        {
+          "mass_number": 78,
+          "relative_atomic_mass": 77.9173095,
+          "mass_raw": "77.9173095(16)",
+          "composition_percent": 23.77,
+          "composition_raw": "23.77(28)"
+        },
+        {
+          "mass_number": 80,
+          "relative_atomic_mass": 79.9165218,
+          "mass_raw": "79.9165218(20)",
+          "composition_percent": 49.61,
+          "composition_raw": "49.61(41)"
+        },
+        {
+          "mass_number": 82,
+          "relative_atomic_mass": 81.9167,
+          "mass_raw": "81.9167000(22)",
+          "composition_percent": 8.73,
+          "composition_raw": "8.73(22)"
+        }
+      ]
+    },
+    "Br": {
+      "z": 35,
+      "symbol": "Br",
+      "standard_atomic_weight": 79.904,
+      "standard_atomic_weight_raw": "79.904(1)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 79,
+          "relative_atomic_mass": 78.9183376,
+          "mass_raw": "78.9183376(20)",
+          "composition_percent": 50.69,
+          "composition_raw": "50.69(7)"
+        },
+        {
+          "mass_number": 81,
+          "relative_atomic_mass": 80.916291,
+          "mass_raw": "80.916291(3)",
+          "composition_percent": 49.31,
+          "composition_raw": "49.31(7)"
+        }
+      ]
+    },
+    "Kr": {
+      "z": 36,
+      "symbol": "Kr",
+      "standard_atomic_weight": 83.798,
+      "standard_atomic_weight_raw": "83.798(2)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "m",
+        "a"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 78,
+          "relative_atomic_mass": 77.920386,
+          "mass_raw": "77.920386(7)",
+          "composition_percent": 0.35,
+          "composition_raw": "0.35(1)"
+        },
+        {
+          "mass_number": 80,
+          "relative_atomic_mass": 79.916378,
+          "mass_raw": "79.916378(4)",
+          "composition_percent": 2.28,
+          "composition_raw": "2.28(6)"
+        },
+        {
+          "mass_number": 82,
+          "relative_atomic_mass": 81.9134846,
+          "mass_raw": "81.9134846(28)",
+          "composition_percent": 11.58,
+          "composition_raw": "11.58(14)"
+        },
+        {
+          "mass_number": 83,
+          "relative_atomic_mass": 82.914136,
+          "mass_raw": "82.914136(3)",
+          "composition_percent": 11.49,
+          "composition_raw": "11.49(6)"
+        },
+        {
+          "mass_number": 84,
+          "relative_atomic_mass": 83.911507,
+          "mass_raw": "83.911507(3)",
+          "composition_percent": 57.0,
+          "composition_raw": "57.00(4)"
+        },
+        {
+          "mass_number": 86,
+          "relative_atomic_mass": 85.9106103,
+          "mass_raw": "85.9106103(12)",
+          "composition_percent": 17.3,
+          "composition_raw": "17.30(22)"
+        }
+      ]
+    },
+    "Rb": {
+      "z": 37,
+      "symbol": "Rb",
+      "standard_atomic_weight": 85.4678,
+      "standard_atomic_weight_raw": "85.4678(3)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 85,
+          "relative_atomic_mass": 84.9117893,
+          "mass_raw": "84.9117893(25)",
+          "composition_percent": 72.17,
+          "composition_raw": "72.17(2)"
+        },
+        {
+          "mass_number": 87,
+          "relative_atomic_mass": 86.9091835,
+          "mass_raw": "86.9091835(27)",
+          "composition_percent": 27.83,
+          "composition_raw": "27.83(2)"
+        }
+      ]
+    },
+    "Sr": {
+      "z": 38,
+      "symbol": "Sr",
+      "standard_atomic_weight": 87.62,
+      "standard_atomic_weight_raw": "87.62(1)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "r",
+        "f"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 84,
+          "relative_atomic_mass": 83.913425,
+          "mass_raw": "83.913425(4)",
+          "composition_percent": 0.56,
+          "composition_raw": "0.56(1)"
+        },
+        {
+          "mass_number": 86,
+          "relative_atomic_mass": 85.9092624,
+          "mass_raw": "85.9092624(24)",
+          "composition_percent": 9.86,
+          "composition_raw": "9.86(1)"
+        },
+        {
+          "mass_number": 87,
+          "relative_atomic_mass": 86.9088793,
+          "mass_raw": "86.9088793(24)",
+          "composition_percent": 7.0,
+          "composition_raw": "7.00(1)"
+        },
+        {
+          "mass_number": 88,
+          "relative_atomic_mass": 87.9056143,
+          "mass_raw": "87.9056143(24)",
+          "composition_percent": 82.58,
+          "composition_raw": "82.58(1)"
+        }
+      ]
+    },
+    "Y": {
+      "z": 39,
+      "symbol": "Y",
+      "standard_atomic_weight": 88.90585,
+      "standard_atomic_weight_raw": "88.90585(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 89,
+          "relative_atomic_mass": 88.9058479,
+          "mass_raw": "88.9058479(25)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Zr": {
+      "z": 40,
+      "symbol": "Zr",
+      "standard_atomic_weight": 91.224,
+      "standard_atomic_weight_raw": "91.224(2)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 90,
+          "relative_atomic_mass": 89.9047037,
+          "mass_raw": "89.9047037(23)",
+          "composition_percent": 51.45,
+          "composition_raw": "51.45(40)"
+        },
+        {
+          "mass_number": 91,
+          "relative_atomic_mass": 90.905645,
+          "mass_raw": "90.9056450(23)",
+          "composition_percent": 11.22,
+          "composition_raw": "11.22(5)"
+        },
+        {
+          "mass_number": 92,
+          "relative_atomic_mass": 91.9050401,
+          "mass_raw": "91.9050401(23)",
+          "composition_percent": 17.15,
+          "composition_raw": "17.15(8)"
+        },
+        {
+          "mass_number": 94,
+          "relative_atomic_mass": 93.9063158,
+          "mass_raw": "93.9063158(25)",
+          "composition_percent": 17.38,
+          "composition_raw": "17.38(28)"
+        },
+        {
+          "mass_number": 96,
+          "relative_atomic_mass": 95.908276,
+          "mass_raw": "95.908276(3)",
+          "composition_percent": 2.8,
+          "composition_raw": "2.80(9)"
+        }
+      ]
+    },
+    "Nb": {
+      "z": 41,
+      "symbol": "Nb",
+      "standard_atomic_weight": 92.90638,
+      "standard_atomic_weight_raw": "92.90638(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 93,
+          "relative_atomic_mass": 92.9063775,
+          "mass_raw": "92.9063775(24)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Mo": {
+      "z": 42,
+      "symbol": "Mo",
+      "standard_atomic_weight": 95.94,
+      "standard_atomic_weight_raw": "95.94(2)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 92,
+          "relative_atomic_mass": 91.90681,
+          "mass_raw": "91.906810(4)",
+          "composition_percent": 14.84,
+          "composition_raw": "14.84(35)"
+        },
+        {
+          "mass_number": 94,
+          "relative_atomic_mass": 93.9050876,
+          "mass_raw": "93.9050876(20)",
+          "composition_percent": 9.25,
+          "composition_raw": "9.25(12)"
+        },
+        {
+          "mass_number": 95,
+          "relative_atomic_mass": 94.9058415,
+          "mass_raw": "94.9058415(20)",
+          "composition_percent": 15.92,
+          "composition_raw": "15.92(13)"
+        },
+        {
+          "mass_number": 96,
+          "relative_atomic_mass": 95.9046789,
+          "mass_raw": "95.9046789(20)",
+          "composition_percent": 16.68,
+          "composition_raw": "16.68(2)"
+        },
+        {
+          "mass_number": 97,
+          "relative_atomic_mass": 96.906021,
+          "mass_raw": "96.9060210(20)",
+          "composition_percent": 9.55,
+          "composition_raw": "9.55(8)"
+        },
+        {
+          "mass_number": 98,
+          "relative_atomic_mass": 97.9054078,
+          "mass_raw": "97.9054078(20)",
+          "composition_percent": 24.13,
+          "composition_raw": "24.13(31)"
+        },
+        {
+          "mass_number": 100,
+          "relative_atomic_mass": 99.907477,
+          "mass_raw": "99.907477(6)",
+          "composition_percent": 9.63,
+          "composition_raw": "9.63(23)"
+        }
+      ]
+    },
+    "Tc": {
+      "z": 43,
+      "symbol": "Tc",
+      "standard_atomic_weight": 98.0,
+      "standard_atomic_weight_raw": "[98]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 97,
+          "relative_atomic_mass": 96.906365,
+          "mass_raw": "96.906365(5)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 98,
+          "relative_atomic_mass": 97.907216,
+          "mass_raw": "97.907216(4)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 99,
+          "relative_atomic_mass": 98.9062546,
+          "mass_raw": "98.9062546(21)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Ru": {
+      "z": 44,
+      "symbol": "Ru",
+      "standard_atomic_weight": 101.07,
+      "standard_atomic_weight_raw": "101.07(2)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 96,
+          "relative_atomic_mass": 95.907598,
+          "mass_raw": "95.907598(8)",
+          "composition_percent": 5.54,
+          "composition_raw": "5.54(14)"
+        },
+        {
+          "mass_number": 98,
+          "relative_atomic_mass": 97.905287,
+          "mass_raw": "97.905287(7)",
+          "composition_percent": 1.87,
+          "composition_raw": "1.87(3)"
+        },
+        {
+          "mass_number": 99,
+          "relative_atomic_mass": 98.9059393,
+          "mass_raw": "98.9059393(21)",
+          "composition_percent": 12.76,
+          "composition_raw": "12.76(14)"
+        },
+        {
+          "mass_number": 100,
+          "relative_atomic_mass": 99.9042197,
+          "mass_raw": "99.9042197(22)",
+          "composition_percent": 12.6,
+          "composition_raw": "12.60(7)"
+        },
+        {
+          "mass_number": 101,
+          "relative_atomic_mass": 100.9055822,
+          "mass_raw": "100.9055822(22)",
+          "composition_percent": 17.06,
+          "composition_raw": "17.06(2)"
+        },
+        {
+          "mass_number": 102,
+          "relative_atomic_mass": 101.9043495,
+          "mass_raw": "101.9043495(22)",
+          "composition_percent": 31.55,
+          "composition_raw": "31.55(14)"
+        },
+        {
+          "mass_number": 104,
+          "relative_atomic_mass": 103.90543,
+          "mass_raw": "103.905430(4)",
+          "composition_percent": 18.62,
+          "composition_raw": "18.62(27)"
+        }
+      ]
+    },
+    "Rh": {
+      "z": 45,
+      "symbol": "Rh",
+      "standard_atomic_weight": 102.9055,
+      "standard_atomic_weight_raw": "102.90550(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 103,
+          "relative_atomic_mass": 102.905504,
+          "mass_raw": "102.905504(3)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Pd": {
+      "z": 46,
+      "symbol": "Pd",
+      "standard_atomic_weight": 106.42,
+      "standard_atomic_weight_raw": "106.42(1)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "r"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 102,
+          "relative_atomic_mass": 101.905608,
+          "mass_raw": "101.905608(3)",
+          "composition_percent": 1.02,
+          "composition_raw": "1.02(1)"
+        },
+        {
+          "mass_number": 104,
+          "relative_atomic_mass": 103.904035,
+          "mass_raw": "103.904035(5)",
+          "composition_percent": 11.14,
+          "composition_raw": "11.14(8)"
+        },
+        {
+          "mass_number": 105,
+          "relative_atomic_mass": 104.905084,
+          "mass_raw": "104.905084(5)",
+          "composition_percent": 22.33,
+          "composition_raw": "22.33(8)"
+        },
+        {
+          "mass_number": 106,
+          "relative_atomic_mass": 105.903483,
+          "mass_raw": "105.903483(5)",
+          "composition_percent": 27.33,
+          "composition_raw": "27.33(3)"
+        },
+        {
+          "mass_number": 108,
+          "relative_atomic_mass": 107.903894,
+          "mass_raw": "107.903894(4)",
+          "composition_percent": 26.46,
+          "composition_raw": "26.46(9)"
+        },
+        {
+          "mass_number": 110,
+          "relative_atomic_mass": 109.905152,
+          "mass_raw": "109.905152(12)",
+          "composition_percent": 11.72,
+          "composition_raw": "11.72(9)"
+        }
+      ]
+    },
+    "Ag": {
+      "z": 47,
+      "symbol": "Ag",
+      "standard_atomic_weight": 107.8682,
+      "standard_atomic_weight_raw": "107.8682(2)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 107,
+          "relative_atomic_mass": 106.905093,
+          "mass_raw": "106.905093(6)",
+          "composition_percent": 51.839,
+          "composition_raw": "51.839(8)"
+        },
+        {
+          "mass_number": 109,
+          "relative_atomic_mass": 108.904756,
+          "mass_raw": "108.904756(3)",
+          "composition_percent": 48.161,
+          "composition_raw": "48.161(8)"
+        }
+      ]
+    },
+    "Cd": {
+      "z": 48,
+      "symbol": "Cd",
+      "standard_atomic_weight": 112.411,
+      "standard_atomic_weight_raw": "112.411(8)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 106,
+          "relative_atomic_mass": 105.906458,
+          "mass_raw": "105.906458(6)",
+          "composition_percent": 1.25,
+          "composition_raw": "1.25(6)"
+        },
+        {
+          "mass_number": 108,
+          "relative_atomic_mass": 107.904183,
+          "mass_raw": "107.904183(6)",
+          "composition_percent": 0.89,
+          "composition_raw": "0.89(3)"
+        },
+        {
+          "mass_number": 110,
+          "relative_atomic_mass": 109.903006,
+          "mass_raw": "109.903006(3)",
+          "composition_percent": 12.49,
+          "composition_raw": "12.49(18)"
+        },
+        {
+          "mass_number": 111,
+          "relative_atomic_mass": 110.904182,
+          "mass_raw": "110.904182(3)",
+          "composition_percent": 12.8,
+          "composition_raw": "12.80(12)"
+        },
+        {
+          "mass_number": 112,
+          "relative_atomic_mass": 111.9027572,
+          "mass_raw": "111.9027572(30)",
+          "composition_percent": 24.13,
+          "composition_raw": "24.13(21)"
+        },
+        {
+          "mass_number": 113,
+          "relative_atomic_mass": 112.9044009,
+          "mass_raw": "112.9044009(30)",
+          "composition_percent": 12.22,
+          "composition_raw": "12.22(12)"
+        },
+        {
+          "mass_number": 114,
+          "relative_atomic_mass": 113.9033581,
+          "mass_raw": "113.9033581(30)",
+          "composition_percent": 28.73,
+          "composition_raw": "28.73(42)"
+        },
+        {
+          "mass_number": 116,
+          "relative_atomic_mass": 115.904755,
+          "mass_raw": "115.904755(3)",
+          "composition_percent": 7.49,
+          "composition_raw": "7.49(18)"
+        }
+      ]
+    },
+    "In": {
+      "z": 49,
+      "symbol": "In",
+      "standard_atomic_weight": 114.818,
+      "standard_atomic_weight_raw": "114.818(3)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 113,
+          "relative_atomic_mass": 112.904061,
+          "mass_raw": "112.904061(4)",
+          "composition_percent": 4.29,
+          "composition_raw": "4.29(5)"
+        },
+        {
+          "mass_number": 115,
+          "relative_atomic_mass": 114.903878,
+          "mass_raw": "114.903878(5)",
+          "composition_percent": 95.71,
+          "composition_raw": "95.71(5)"
+        }
+      ]
+    },
+    "Sn": {
+      "z": 50,
+      "symbol": "Sn",
+      "standard_atomic_weight": 118.71,
+      "standard_atomic_weight_raw": "118.710(7)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 112,
+          "relative_atomic_mass": 111.904821,
+          "mass_raw": "111.904821(5)",
+          "composition_percent": 0.97,
+          "composition_raw": "0.97(1)"
+        },
+        {
+          "mass_number": 114,
+          "relative_atomic_mass": 113.902782,
+          "mass_raw": "113.902782(3)",
+          "composition_percent": 0.66,
+          "composition_raw": "0.66(1)"
+        },
+        {
+          "mass_number": 115,
+          "relative_atomic_mass": 114.903346,
+          "mass_raw": "114.903346(3)",
+          "composition_percent": 0.34,
+          "composition_raw": "0.34(1)"
+        },
+        {
+          "mass_number": 116,
+          "relative_atomic_mass": 115.901744,
+          "mass_raw": "115.901744(3)",
+          "composition_percent": 14.54,
+          "composition_raw": "14.54(9)"
+        },
+        {
+          "mass_number": 117,
+          "relative_atomic_mass": 116.902954,
+          "mass_raw": "116.902954(3)",
+          "composition_percent": 7.68,
+          "composition_raw": "7.68(7)"
+        },
+        {
+          "mass_number": 118,
+          "relative_atomic_mass": 117.901606,
+          "mass_raw": "117.901606(3)",
+          "composition_percent": 24.22,
+          "composition_raw": "24.22(9)"
+        },
+        {
+          "mass_number": 119,
+          "relative_atomic_mass": 118.903309,
+          "mass_raw": "118.903309(3)",
+          "composition_percent": 8.59,
+          "composition_raw": "8.59(4)"
+        },
+        {
+          "mass_number": 120,
+          "relative_atomic_mass": 119.9021966,
+          "mass_raw": "119.9021966(27)",
+          "composition_percent": 32.58,
+          "composition_raw": "32.58(9)"
+        },
+        {
+          "mass_number": 122,
+          "relative_atomic_mass": 121.9034401,
+          "mass_raw": "121.9034401(29)",
+          "composition_percent": 4.63,
+          "composition_raw": "4.63(3)"
+        },
+        {
+          "mass_number": 124,
+          "relative_atomic_mass": 123.9052746,
+          "mass_raw": "123.9052746(15)",
+          "composition_percent": 5.79,
+          "composition_raw": "5.79(5)"
+        }
+      ]
+    },
+    "Sb": {
+      "z": 51,
+      "symbol": "Sb",
+      "standard_atomic_weight": 121.76,
+      "standard_atomic_weight_raw": "121.760(1)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 121,
+          "relative_atomic_mass": 120.903818,
+          "mass_raw": "120.9038180(24)",
+          "composition_percent": 57.21,
+          "composition_raw": "57.21(5)"
+        },
+        {
+          "mass_number": 123,
+          "relative_atomic_mass": 122.9042157,
+          "mass_raw": "122.9042157(22)",
+          "composition_percent": 42.79,
+          "composition_raw": "42.79(5)"
+        }
+      ]
+    },
+    "Te": {
+      "z": 52,
+      "symbol": "Te",
+      "standard_atomic_weight": 127.6,
+      "standard_atomic_weight_raw": "127.60(3)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "h"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 120,
+          "relative_atomic_mass": 119.90402,
+          "mass_raw": "119.904020(11)",
+          "composition_percent": 0.09,
+          "composition_raw": "0.09(1)"
+        },
+        {
+          "mass_number": 122,
+          "relative_atomic_mass": 121.9030471,
+          "mass_raw": "121.9030471(20)",
+          "composition_percent": 2.55,
+          "composition_raw": "2.55(12)"
+        },
+        {
+          "mass_number": 123,
+          "relative_atomic_mass": 122.904273,
+          "mass_raw": "122.9042730(19)",
+          "composition_percent": 0.89,
+          "composition_raw": "0.89(3)"
+        },
+        {
+          "mass_number": 124,
+          "relative_atomic_mass": 123.9028195,
+          "mass_raw": "123.9028195(16)",
+          "composition_percent": 4.74,
+          "composition_raw": "4.74(14)"
+        },
+        {
+          "mass_number": 125,
+          "relative_atomic_mass": 124.9044247,
+          "mass_raw": "124.9044247(20)",
+          "composition_percent": 7.07,
+          "composition_raw": "7.07(15)"
+        },
+        {
+          "mass_number": 126,
+          "relative_atomic_mass": 125.9033055,
+          "mass_raw": "125.9033055(20)",
+          "composition_percent": 18.84,
+          "composition_raw": "18.84(25)"
+        },
+        {
+          "mass_number": 128,
+          "relative_atomic_mass": 127.9044614,
+          "mass_raw": "127.9044614(19)",
+          "composition_percent": 31.74,
+          "composition_raw": "31.74(8)"
+        },
+        {
+          "mass_number": 130,
+          "relative_atomic_mass": 129.9062228,
+          "mass_raw": "129.9062228(21)",
+          "composition_percent": 34.08,
+          "composition_raw": "34.08(62)"
+        }
+      ]
+    },
+    "I": {
+      "z": 53,
+      "symbol": "I",
+      "standard_atomic_weight": 126.90447,
+      "standard_atomic_weight_raw": "126.90447(3)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 127,
+          "relative_atomic_mass": 126.904468,
+          "mass_raw": "126.904468(4)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Xe": {
+      "z": 54,
+      "symbol": "Xe",
+      "standard_atomic_weight": 131.293,
+      "standard_atomic_weight_raw": "131.293(6)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "m"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 124,
+          "relative_atomic_mass": 123.9058958,
+          "mass_raw": "123.9058958(21)",
+          "composition_percent": 0.09,
+          "composition_raw": "0.09(1)"
+        },
+        {
+          "mass_number": 126,
+          "relative_atomic_mass": 125.904269,
+          "mass_raw": "125.904269(7)",
+          "composition_percent": 0.09,
+          "composition_raw": "0.09(1)"
+        },
+        {
+          "mass_number": 128,
+          "relative_atomic_mass": 127.9035304,
+          "mass_raw": "127.9035304(15)",
+          "composition_percent": 1.92,
+          "composition_raw": "1.92(3)"
+        },
+        {
+          "mass_number": 129,
+          "relative_atomic_mass": 128.9047795,
+          "mass_raw": "128.9047795(9)",
+          "composition_percent": 26.44,
+          "composition_raw": "26.44(24)"
+        },
+        {
+          "mass_number": 130,
+          "relative_atomic_mass": 129.9035079,
+          "mass_raw": "129.9035079(10)",
+          "composition_percent": 4.08,
+          "composition_raw": "4.08(2)"
+        },
+        {
+          "mass_number": 131,
+          "relative_atomic_mass": 130.9050819,
+          "mass_raw": "130.9050819(10)",
+          "composition_percent": 21.18,
+          "composition_raw": "21.18(3)"
+        },
+        {
+          "mass_number": 132,
+          "relative_atomic_mass": 131.9041545,
+          "mass_raw": "131.9041545(12)",
+          "composition_percent": 26.89,
+          "composition_raw": "26.89(6)"
+        },
+        {
+          "mass_number": 134,
+          "relative_atomic_mass": 133.9053945,
+          "mass_raw": "133.9053945(9)",
+          "composition_percent": 10.44,
+          "composition_raw": "10.44(10)"
+        },
+        {
+          "mass_number": 136,
+          "relative_atomic_mass": 135.90722,
+          "mass_raw": "135.907220(8)",
+          "composition_percent": 8.87,
+          "composition_raw": "8.87(16)"
+        }
+      ]
+    },
+    "Cs": {
+      "z": 55,
+      "symbol": "Cs",
+      "standard_atomic_weight": 132.90545,
+      "standard_atomic_weight_raw": "132.90545(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 133,
+          "relative_atomic_mass": 132.905447,
+          "mass_raw": "132.905447(3)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Ba": {
+      "z": 56,
+      "symbol": "Ba",
+      "standard_atomic_weight": 137.327,
+      "standard_atomic_weight_raw": "137.327(7)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 130,
+          "relative_atomic_mass": 129.90631,
+          "mass_raw": "129.906310(7)",
+          "composition_percent": 0.106,
+          "composition_raw": "0.106(1)"
+        },
+        {
+          "mass_number": 132,
+          "relative_atomic_mass": 131.905056,
+          "mass_raw": "131.905056(3)",
+          "composition_percent": 0.101,
+          "composition_raw": "0.101(1)"
+        },
+        {
+          "mass_number": 134,
+          "relative_atomic_mass": 133.904503,
+          "mass_raw": "133.904503(3)",
+          "composition_percent": 2.417,
+          "composition_raw": "2.417(18)"
+        },
+        {
+          "mass_number": 135,
+          "relative_atomic_mass": 134.905683,
+          "mass_raw": "134.905683(3)",
+          "composition_percent": 6.592,
+          "composition_raw": "6.592(12)"
+        },
+        {
+          "mass_number": 136,
+          "relative_atomic_mass": 135.90457,
+          "mass_raw": "135.904570(3)",
+          "composition_percent": 7.854,
+          "composition_raw": "7.854(24)"
+        },
+        {
+          "mass_number": 137,
+          "relative_atomic_mass": 136.905821,
+          "mass_raw": "136.905821(3)",
+          "composition_percent": 11.232,
+          "composition_raw": "11.232(24)"
+        },
+        {
+          "mass_number": 138,
+          "relative_atomic_mass": 137.905241,
+          "mass_raw": "137.905241(3)",
+          "composition_percent": 71.698,
+          "composition_raw": "71.698(42)"
+        }
+      ]
+    },
+    "La": {
+      "z": 57,
+      "symbol": "La",
+      "standard_atomic_weight": 138.9055,
+      "standard_atomic_weight_raw": "138.9055(2)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 138,
+          "relative_atomic_mass": 137.907107,
+          "mass_raw": "137.907107(4)",
+          "composition_percent": 0.09,
+          "composition_raw": "0.090(1)"
+        },
+        {
+          "mass_number": 139,
+          "relative_atomic_mass": 138.906348,
+          "mass_raw": "138.906348(3)",
+          "composition_percent": 99.91,
+          "composition_raw": "99.910(1)"
+        }
+      ]
+    },
+    "Ce": {
+      "z": 58,
+      "symbol": "Ce",
+      "standard_atomic_weight": 140.116,
+      "standard_atomic_weight_raw": "140.116(1)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "f"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 136,
+          "relative_atomic_mass": 135.90714,
+          "mass_raw": "135.907140(50)",
+          "composition_percent": 0.185,
+          "composition_raw": "0.185(2)"
+        },
+        {
+          "mass_number": 138,
+          "relative_atomic_mass": 137.905986,
+          "mass_raw": "137.905986(11)",
+          "composition_percent": 0.251,
+          "composition_raw": "0.251(2)"
+        },
+        {
+          "mass_number": 140,
+          "relative_atomic_mass": 139.905434,
+          "mass_raw": "139.905434(3)",
+          "composition_percent": 88.45,
+          "composition_raw": "88.450(51)"
+        },
+        {
+          "mass_number": 142,
+          "relative_atomic_mass": 141.90924,
+          "mass_raw": "141.909240(4)",
+          "composition_percent": 11.114,
+          "composition_raw": "11.114(51)"
+        }
+      ]
+    },
+    "Pr": {
+      "z": 59,
+      "symbol": "Pr",
+      "standard_atomic_weight": 140.90765,
+      "standard_atomic_weight_raw": "140.90765(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 141,
+          "relative_atomic_mass": 140.907648,
+          "mass_raw": "140.907648(3)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Nd": {
+      "z": 60,
+      "symbol": "Nd",
+      "standard_atomic_weight": 144.24,
+      "standard_atomic_weight_raw": "144.24(3)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "f"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 142,
+          "relative_atomic_mass": 141.907719,
+          "mass_raw": "141.907719(3)",
+          "composition_percent": 27.2,
+          "composition_raw": "27.2(5)"
+        },
+        {
+          "mass_number": 143,
+          "relative_atomic_mass": 142.90981,
+          "mass_raw": "142.909810(3)",
+          "composition_percent": 12.2,
+          "composition_raw": "12.2(2)"
+        },
+        {
+          "mass_number": 144,
+          "relative_atomic_mass": 143.910083,
+          "mass_raw": "143.910083(3)",
+          "composition_percent": 23.8,
+          "composition_raw": "23.8(3)"
+        },
+        {
+          "mass_number": 145,
+          "relative_atomic_mass": 144.912569,
+          "mass_raw": "144.912569(3)",
+          "composition_percent": 8.3,
+          "composition_raw": "8.3(1)"
+        },
+        {
+          "mass_number": 146,
+          "relative_atomic_mass": 145.913112,
+          "mass_raw": "145.913112(3)",
+          "composition_percent": 17.2,
+          "composition_raw": "17.2(3)"
+        },
+        {
+          "mass_number": 148,
+          "relative_atomic_mass": 147.916889,
+          "mass_raw": "147.916889(3)",
+          "composition_percent": 5.7,
+          "composition_raw": "5.7(1)"
+        },
+        {
+          "mass_number": 150,
+          "relative_atomic_mass": 149.920887,
+          "mass_raw": "149.920887(4)",
+          "composition_percent": 5.6,
+          "composition_raw": "5.6(2)"
+        }
+      ]
+    },
+    "Pm": {
+      "z": 61,
+      "symbol": "Pm",
+      "standard_atomic_weight": 145.0,
+      "standard_atomic_weight_raw": "[145]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 145,
+          "relative_atomic_mass": 144.912744,
+          "mass_raw": "144.912744(4)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 147,
+          "relative_atomic_mass": 146.915134,
+          "mass_raw": "146.915134(3)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Sm": {
+      "z": 62,
+      "symbol": "Sm",
+      "standard_atomic_weight": 150.36,
+      "standard_atomic_weight_raw": "150.36(3)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 144,
+          "relative_atomic_mass": 143.911995,
+          "mass_raw": "143.911995(4)",
+          "composition_percent": 3.07,
+          "composition_raw": "3.07(7)"
+        },
+        {
+          "mass_number": 147,
+          "relative_atomic_mass": 146.914893,
+          "mass_raw": "146.914893(3)",
+          "composition_percent": 14.99,
+          "composition_raw": "14.99(18)"
+        },
+        {
+          "mass_number": 148,
+          "relative_atomic_mass": 147.914818,
+          "mass_raw": "147.914818(3)",
+          "composition_percent": 11.24,
+          "composition_raw": "11.24(10)"
+        },
+        {
+          "mass_number": 149,
+          "relative_atomic_mass": 148.91718,
+          "mass_raw": "148.917180(3)",
+          "composition_percent": 13.82,
+          "composition_raw": "13.82(7)"
+        },
+        {
+          "mass_number": 150,
+          "relative_atomic_mass": 149.917271,
+          "mass_raw": "149.917271(3)",
+          "composition_percent": 7.38,
+          "composition_raw": "7.38(1)"
+        },
+        {
+          "mass_number": 152,
+          "relative_atomic_mass": 151.919728,
+          "mass_raw": "151.919728(3)",
+          "composition_percent": 26.75,
+          "composition_raw": "26.75(16)"
+        },
+        {
+          "mass_number": 154,
+          "relative_atomic_mass": 153.922205,
+          "mass_raw": "153.922205(3)",
+          "composition_percent": 22.75,
+          "composition_raw": "22.75(29)"
+        }
+      ]
+    },
+    "Eu": {
+      "z": 63,
+      "symbol": "Eu",
+      "standard_atomic_weight": 151.964,
+      "standard_atomic_weight_raw": "151.964(1)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 151,
+          "relative_atomic_mass": 150.919846,
+          "mass_raw": "150.919846(3)",
+          "composition_percent": 47.81,
+          "composition_raw": "47.81(3)"
+        },
+        {
+          "mass_number": 153,
+          "relative_atomic_mass": 152.921226,
+          "mass_raw": "152.921226(3)",
+          "composition_percent": 52.19,
+          "composition_raw": "52.19(3)"
+        }
+      ]
+    },
+    "Gd": {
+      "z": 64,
+      "symbol": "Gd",
+      "standard_atomic_weight": 157.25,
+      "standard_atomic_weight_raw": "157.25(3)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 152,
+          "relative_atomic_mass": 151.919788,
+          "mass_raw": "151.919788(3)",
+          "composition_percent": 0.2,
+          "composition_raw": "0.20(1)"
+        },
+        {
+          "mass_number": 154,
+          "relative_atomic_mass": 153.920862,
+          "mass_raw": "153.920862(3)",
+          "composition_percent": 2.18,
+          "composition_raw": "2.18(3)"
+        },
+        {
+          "mass_number": 155,
+          "relative_atomic_mass": 154.922619,
+          "mass_raw": "154.922619(3)",
+          "composition_percent": 14.8,
+          "composition_raw": "14.80(12)"
+        },
+        {
+          "mass_number": 156,
+          "relative_atomic_mass": 155.92212,
+          "mass_raw": "155.922120(3)",
+          "composition_percent": 20.47,
+          "composition_raw": "20.47(9)"
+        },
+        {
+          "mass_number": 157,
+          "relative_atomic_mass": 156.923957,
+          "mass_raw": "156.923957(3)",
+          "composition_percent": 15.65,
+          "composition_raw": "15.65(2)"
+        },
+        {
+          "mass_number": 158,
+          "relative_atomic_mass": 157.924101,
+          "mass_raw": "157.924101(3)",
+          "composition_percent": 24.84,
+          "composition_raw": "24.84(7)"
+        },
+        {
+          "mass_number": 160,
+          "relative_atomic_mass": 159.927051,
+          "mass_raw": "159.927051(3)",
+          "composition_percent": 21.86,
+          "composition_raw": "21.86(19)"
+        }
+      ]
+    },
+    "Tb": {
+      "z": 65,
+      "symbol": "Tb",
+      "standard_atomic_weight": 158.92534,
+      "standard_atomic_weight_raw": "158.92534(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 159,
+          "relative_atomic_mass": 158.925343,
+          "mass_raw": "158.925343(3)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Dy": {
+      "z": 66,
+      "symbol": "Dy",
+      "standard_atomic_weight": 162.5,
+      "standard_atomic_weight_raw": "162.500(1)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 156,
+          "relative_atomic_mass": 155.924278,
+          "mass_raw": "155.924278(7)",
+          "composition_percent": 0.06,
+          "composition_raw": "0.06(1)"
+        },
+        {
+          "mass_number": 158,
+          "relative_atomic_mass": 157.924405,
+          "mass_raw": "157.924405(4)",
+          "composition_percent": 0.1,
+          "composition_raw": "0.10(1)"
+        },
+        {
+          "mass_number": 160,
+          "relative_atomic_mass": 159.925194,
+          "mass_raw": "159.925194(3)",
+          "composition_percent": 2.34,
+          "composition_raw": "2.34(8)"
+        },
+        {
+          "mass_number": 161,
+          "relative_atomic_mass": 160.92693,
+          "mass_raw": "160.926930(3)",
+          "composition_percent": 18.91,
+          "composition_raw": "18.91(24)"
+        },
+        {
+          "mass_number": 162,
+          "relative_atomic_mass": 161.926795,
+          "mass_raw": "161.926795(3)",
+          "composition_percent": 25.51,
+          "composition_raw": "25.51(26)"
+        },
+        {
+          "mass_number": 163,
+          "relative_atomic_mass": 162.928728,
+          "mass_raw": "162.928728(3)",
+          "composition_percent": 24.9,
+          "composition_raw": "24.90(16)"
+        },
+        {
+          "mass_number": 164,
+          "relative_atomic_mass": 163.929171,
+          "mass_raw": "163.929171(3)",
+          "composition_percent": 28.18,
+          "composition_raw": "28.18(37)"
+        }
+      ]
+    },
+    "Ho": {
+      "z": 67,
+      "symbol": "Ho",
+      "standard_atomic_weight": 164.93032,
+      "standard_atomic_weight_raw": "164.93032(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 165,
+          "relative_atomic_mass": 164.930319,
+          "mass_raw": "164.930319(3)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Er": {
+      "z": 68,
+      "symbol": "Er",
+      "standard_atomic_weight": 167.259,
+      "standard_atomic_weight_raw": "167.259(3)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 162,
+          "relative_atomic_mass": 161.928775,
+          "mass_raw": "161.928775(4)",
+          "composition_percent": 0.14,
+          "composition_raw": "0.14(1)"
+        },
+        {
+          "mass_number": 164,
+          "relative_atomic_mass": 163.929197,
+          "mass_raw": "163.929197(4)",
+          "composition_percent": 1.61,
+          "composition_raw": "1.61(3)"
+        },
+        {
+          "mass_number": 166,
+          "relative_atomic_mass": 165.93029,
+          "mass_raw": "165.930290(3)",
+          "composition_percent": 33.61,
+          "composition_raw": "33.61(35)"
+        },
+        {
+          "mass_number": 167,
+          "relative_atomic_mass": 166.932045,
+          "mass_raw": "166.932045(3)",
+          "composition_percent": 22.93,
+          "composition_raw": "22.93(17)"
+        },
+        {
+          "mass_number": 168,
+          "relative_atomic_mass": 167.932368,
+          "mass_raw": "167.932368(3)",
+          "composition_percent": 26.78,
+          "composition_raw": "26.78(26)"
+        },
+        {
+          "mass_number": 170,
+          "relative_atomic_mass": 169.93546,
+          "mass_raw": "169.935460(3)",
+          "composition_percent": 14.93,
+          "composition_raw": "14.93(27)"
+        }
+      ]
+    },
+    "Tm": {
+      "z": 69,
+      "symbol": "Tm",
+      "standard_atomic_weight": 168.93421,
+      "standard_atomic_weight_raw": "168.93421(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 169,
+          "relative_atomic_mass": 168.934211,
+          "mass_raw": "168.934211(3)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Yb": {
+      "z": 70,
+      "symbol": "Yb",
+      "standard_atomic_weight": 173.04,
+      "standard_atomic_weight_raw": "173.04(3)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 168,
+          "relative_atomic_mass": 167.933894,
+          "mass_raw": "167.933894(5)",
+          "composition_percent": 0.13,
+          "composition_raw": "0.13(1)"
+        },
+        {
+          "mass_number": 170,
+          "relative_atomic_mass": 169.934759,
+          "mass_raw": "169.934759(3)",
+          "composition_percent": 3.04,
+          "composition_raw": "3.04(15)"
+        },
+        {
+          "mass_number": 171,
+          "relative_atomic_mass": 170.936322,
+          "mass_raw": "170.936322(3)",
+          "composition_percent": 14.28,
+          "composition_raw": "14.28(57)"
+        },
+        {
+          "mass_number": 172,
+          "relative_atomic_mass": 171.9363777,
+          "mass_raw": "171.9363777(30)",
+          "composition_percent": 21.83,
+          "composition_raw": "21.83(67)"
+        },
+        {
+          "mass_number": 173,
+          "relative_atomic_mass": 172.9382068,
+          "mass_raw": "172.9382068(30)",
+          "composition_percent": 16.13,
+          "composition_raw": "16.13(27)"
+        },
+        {
+          "mass_number": 174,
+          "relative_atomic_mass": 173.9388581,
+          "mass_raw": "173.9388581(30)",
+          "composition_percent": 31.83,
+          "composition_raw": "31.83(92)"
+        },
+        {
+          "mass_number": 176,
+          "relative_atomic_mass": 175.942568,
+          "mass_raw": "175.942568(3)",
+          "composition_percent": 12.76,
+          "composition_raw": "12.76(41)"
+        }
+      ]
+    },
+    "Lu": {
+      "z": 71,
+      "symbol": "Lu",
+      "standard_atomic_weight": 174.967,
+      "standard_atomic_weight_raw": "174.967(1)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 175,
+          "relative_atomic_mass": 174.9407679,
+          "mass_raw": "174.9407679(28)",
+          "composition_percent": 97.41,
+          "composition_raw": "97.41(2)"
+        },
+        {
+          "mass_number": 176,
+          "relative_atomic_mass": 175.9426824,
+          "mass_raw": "175.9426824(28)",
+          "composition_percent": 2.59,
+          "composition_raw": "2.59(2)"
+        }
+      ]
+    },
+    "Hf": {
+      "z": 72,
+      "symbol": "Hf",
+      "standard_atomic_weight": 178.49,
+      "standard_atomic_weight_raw": "178.49(2)",
+      "is_mass_number_only": false,
+      "notes": [
+        "f"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 174,
+          "relative_atomic_mass": 173.94004,
+          "mass_raw": "173.940040(3)",
+          "composition_percent": 0.16,
+          "composition_raw": "0.16(1)"
+        },
+        {
+          "mass_number": 176,
+          "relative_atomic_mass": 175.9414018,
+          "mass_raw": "175.9414018(29)",
+          "composition_percent": 5.26,
+          "composition_raw": "5.26(7)"
+        },
+        {
+          "mass_number": 177,
+          "relative_atomic_mass": 176.94322,
+          "mass_raw": "176.9432200(27)",
+          "composition_percent": 18.6,
+          "composition_raw": "18.60(9)"
+        },
+        {
+          "mass_number": 178,
+          "relative_atomic_mass": 177.9436977,
+          "mass_raw": "177.9436977(27)",
+          "composition_percent": 27.28,
+          "composition_raw": "27.28(7)"
+        },
+        {
+          "mass_number": 179,
+          "relative_atomic_mass": 178.9458151,
+          "mass_raw": "178.9458151(27)",
+          "composition_percent": 13.62,
+          "composition_raw": "13.62(2)"
+        },
+        {
+          "mass_number": 180,
+          "relative_atomic_mass": 179.9465488,
+          "mass_raw": "179.9465488(27)",
+          "composition_percent": 35.08,
+          "composition_raw": "35.08(16)"
+        }
+      ]
+    },
+    "Ta": {
+      "z": 73,
+      "symbol": "Ta",
+      "standard_atomic_weight": 180.9479,
+      "standard_atomic_weight_raw": "180.9479(1)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 180,
+          "relative_atomic_mass": 179.947466,
+          "mass_raw": "179.947466(3)",
+          "composition_percent": 0.012,
+          "composition_raw": "0.012(2)"
+        },
+        {
+          "mass_number": 181,
+          "relative_atomic_mass": 180.947996,
+          "mass_raw": "180.947996(3)",
+          "composition_percent": 99.988,
+          "composition_raw": "99.988(2)"
+        }
+      ]
+    },
+    "W": {
+      "z": 74,
+      "symbol": "W",
+      "standard_atomic_weight": 183.84,
+      "standard_atomic_weight_raw": "183.84(1)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 180,
+          "relative_atomic_mass": 179.946706,
+          "mass_raw": "179.946706(5)",
+          "composition_percent": 0.12,
+          "composition_raw": "0.12(1)"
+        },
+        {
+          "mass_number": 182,
+          "relative_atomic_mass": 181.948206,
+          "mass_raw": "181.948206(3)",
+          "composition_percent": 26.5,
+          "composition_raw": "26.50(16)"
+        },
+        {
+          "mass_number": 183,
+          "relative_atomic_mass": 182.9502245,
+          "mass_raw": "182.9502245(29)",
+          "composition_percent": 14.31,
+          "composition_raw": "14.31(4)"
+        },
+        {
+          "mass_number": 184,
+          "relative_atomic_mass": 183.9509326,
+          "mass_raw": "183.9509326(29)",
+          "composition_percent": 30.64,
+          "composition_raw": "30.64(2)"
+        },
+        {
+          "mass_number": 186,
+          "relative_atomic_mass": 185.954362,
+          "mass_raw": "185.954362(3)",
+          "composition_percent": 28.43,
+          "composition_raw": "28.43(19)"
+        }
+      ]
+    },
+    "Re": {
+      "z": 75,
+      "symbol": "Re",
+      "standard_atomic_weight": 186.207,
+      "standard_atomic_weight_raw": "186.207(1)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 185,
+          "relative_atomic_mass": 184.9529557,
+          "mass_raw": "184.9529557(30)",
+          "composition_percent": 37.4,
+          "composition_raw": "37.40(2)"
+        },
+        {
+          "mass_number": 187,
+          "relative_atomic_mass": 186.9557508,
+          "mass_raw": "186.9557508(30)",
+          "composition_percent": 62.6,
+          "composition_raw": "62.60(2)"
+        }
+      ]
+    },
+    "Os": {
+      "z": 76,
+      "symbol": "Os",
+      "standard_atomic_weight": 190.23,
+      "standard_atomic_weight_raw": "190.23(3)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "r",
+        "f"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 184,
+          "relative_atomic_mass": 183.952491,
+          "mass_raw": "183.952491(3)",
+          "composition_percent": 0.02,
+          "composition_raw": "0.02(1)"
+        },
+        {
+          "mass_number": 186,
+          "relative_atomic_mass": 185.953838,
+          "mass_raw": "185.953838(3)",
+          "composition_percent": 1.59,
+          "composition_raw": "1.59(3)"
+        },
+        {
+          "mass_number": 187,
+          "relative_atomic_mass": 186.9557479,
+          "mass_raw": "186.9557479(30)",
+          "composition_percent": 1.96,
+          "composition_raw": "1.96(2)"
+        },
+        {
+          "mass_number": 188,
+          "relative_atomic_mass": 187.955836,
+          "mass_raw": "187.9558360(30)",
+          "composition_percent": 13.24,
+          "composition_raw": "13.24(8)"
+        },
+        {
+          "mass_number": 189,
+          "relative_atomic_mass": 188.9581449,
+          "mass_raw": "188.9581449(30)",
+          "composition_percent": 16.15,
+          "composition_raw": "16.15(5)"
+        },
+        {
+          "mass_number": 190,
+          "relative_atomic_mass": 189.958445,
+          "mass_raw": "189.958445(3)",
+          "composition_percent": 26.26,
+          "composition_raw": "26.26(2)"
+        },
+        {
+          "mass_number": 192,
+          "relative_atomic_mass": 191.961479,
+          "mass_raw": "191.961479(4)",
+          "composition_percent": 40.78,
+          "composition_raw": "40.78(19)"
+        }
+      ]
+    },
+    "Ir": {
+      "z": 77,
+      "symbol": "Ir",
+      "standard_atomic_weight": 192.217,
+      "standard_atomic_weight_raw": "192.217(3)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 191,
+          "relative_atomic_mass": 190.960591,
+          "mass_raw": "190.960591(3)",
+          "composition_percent": 37.3,
+          "composition_raw": "37.3(2)"
+        },
+        {
+          "mass_number": 193,
+          "relative_atomic_mass": 192.962924,
+          "mass_raw": "192.962924(3)",
+          "composition_percent": 62.7,
+          "composition_raw": "62.7(2)"
+        }
+      ]
+    },
+    "Pt": {
+      "z": 78,
+      "symbol": "Pt",
+      "standard_atomic_weight": 195.078,
+      "standard_atomic_weight_raw": "195.078(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 190,
+          "relative_atomic_mass": 189.95993,
+          "mass_raw": "189.959930(7)",
+          "composition_percent": 0.014,
+          "composition_raw": "0.014(1)"
+        },
+        {
+          "mass_number": 192,
+          "relative_atomic_mass": 191.961035,
+          "mass_raw": "191.961035(4)",
+          "composition_percent": 0.782,
+          "composition_raw": "0.782(7)"
+        },
+        {
+          "mass_number": 194,
+          "relative_atomic_mass": 193.962664,
+          "mass_raw": "193.962664(3)",
+          "composition_percent": 32.967,
+          "composition_raw": "32.967(99)"
+        },
+        {
+          "mass_number": 195,
+          "relative_atomic_mass": 194.964774,
+          "mass_raw": "194.964774(3)",
+          "composition_percent": 33.832,
+          "composition_raw": "33.832(10)"
+        },
+        {
+          "mass_number": 196,
+          "relative_atomic_mass": 195.964935,
+          "mass_raw": "195.964935(3)",
+          "composition_percent": 25.242,
+          "composition_raw": "25.242(41)"
+        },
+        {
+          "mass_number": 198,
+          "relative_atomic_mass": 197.967876,
+          "mass_raw": "197.967876(4)",
+          "composition_percent": 7.163,
+          "composition_raw": "7.163(55)"
+        }
+      ]
+    },
+    "Au": {
+      "z": 79,
+      "symbol": "Au",
+      "standard_atomic_weight": 196.96655,
+      "standard_atomic_weight_raw": "196.96655(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 197,
+          "relative_atomic_mass": 196.966552,
+          "mass_raw": "196.966552(3)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Hg": {
+      "z": 80,
+      "symbol": "Hg",
+      "standard_atomic_weight": 200.59,
+      "standard_atomic_weight_raw": "200.59(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 196,
+          "relative_atomic_mass": 195.965815,
+          "mass_raw": "195.965815(4)",
+          "composition_percent": 0.15,
+          "composition_raw": "0.15(1)"
+        },
+        {
+          "mass_number": 198,
+          "relative_atomic_mass": 197.966752,
+          "mass_raw": "197.966752(3)",
+          "composition_percent": 9.97,
+          "composition_raw": "9.97(20)"
+        },
+        {
+          "mass_number": 199,
+          "relative_atomic_mass": 198.968262,
+          "mass_raw": "198.968262(3)",
+          "composition_percent": 16.87,
+          "composition_raw": "16.87(22)"
+        },
+        {
+          "mass_number": 200,
+          "relative_atomic_mass": 199.968309,
+          "mass_raw": "199.968309(3)",
+          "composition_percent": 23.1,
+          "composition_raw": "23.10(19)"
+        },
+        {
+          "mass_number": 201,
+          "relative_atomic_mass": 200.970285,
+          "mass_raw": "200.970285(3)",
+          "composition_percent": 13.18,
+          "composition_raw": "13.18(9)"
+        },
+        {
+          "mass_number": 202,
+          "relative_atomic_mass": 201.970626,
+          "mass_raw": "201.970626(3)",
+          "composition_percent": 29.86,
+          "composition_raw": "29.86(26)"
+        },
+        {
+          "mass_number": 204,
+          "relative_atomic_mass": 203.973476,
+          "mass_raw": "203.973476(3)",
+          "composition_percent": 6.87,
+          "composition_raw": "6.87(15)"
+        }
+      ]
+    },
+    "Tl": {
+      "z": 81,
+      "symbol": "Tl",
+      "standard_atomic_weight": 204.3833,
+      "standard_atomic_weight_raw": "204.3833(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 203,
+          "relative_atomic_mass": 202.972329,
+          "mass_raw": "202.972329(3)",
+          "composition_percent": 29.524,
+          "composition_raw": "29.524(14)"
+        },
+        {
+          "mass_number": 205,
+          "relative_atomic_mass": 204.974412,
+          "mass_raw": "204.974412(3)",
+          "composition_percent": 70.476,
+          "composition_raw": "70.476(14)"
+        }
+      ]
+    },
+    "Pb": {
+      "z": 82,
+      "symbol": "Pb",
+      "standard_atomic_weight": 207.2,
+      "standard_atomic_weight_raw": "207.2(1)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "r",
+        "f"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 204,
+          "relative_atomic_mass": 203.973029,
+          "mass_raw": "203.973029(3)",
+          "composition_percent": 1.4,
+          "composition_raw": "1.4(1)"
+        },
+        {
+          "mass_number": 206,
+          "relative_atomic_mass": 205.974449,
+          "mass_raw": "205.974449(3)",
+          "composition_percent": 24.1,
+          "composition_raw": "24.1(1)"
+        },
+        {
+          "mass_number": 207,
+          "relative_atomic_mass": 206.975881,
+          "mass_raw": "206.975881(3)",
+          "composition_percent": 22.1,
+          "composition_raw": "22.1(1)"
+        },
+        {
+          "mass_number": 208,
+          "relative_atomic_mass": 207.976636,
+          "mass_raw": "207.976636(3)",
+          "composition_percent": 52.4,
+          "composition_raw": "52.4(1)"
+        }
+      ]
+    },
+    "Bi": {
+      "z": 83,
+      "symbol": "Bi",
+      "standard_atomic_weight": 208.98038,
+      "standard_atomic_weight_raw": "208.98038(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 209,
+          "relative_atomic_mass": 208.980383,
+          "mass_raw": "208.980383(3)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Po": {
+      "z": 84,
+      "symbol": "Po",
+      "standard_atomic_weight": 209.0,
+      "standard_atomic_weight_raw": "[209]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 209,
+          "relative_atomic_mass": 208.982416,
+          "mass_raw": "208.982416(3)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 210,
+          "relative_atomic_mass": 209.982857,
+          "mass_raw": "209.982857(3)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "At": {
+      "z": 85,
+      "symbol": "At",
+      "standard_atomic_weight": 210.0,
+      "standard_atomic_weight_raw": "[210]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 210,
+          "relative_atomic_mass": 209.987131,
+          "mass_raw": "209.987131(9)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 211,
+          "relative_atomic_mass": 210.987481,
+          "mass_raw": "210.987481(4)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Rn": {
+      "z": 86,
+      "symbol": "Rn",
+      "standard_atomic_weight": 222.0,
+      "standard_atomic_weight_raw": "[222]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 211,
+          "relative_atomic_mass": 210.990585,
+          "mass_raw": "210.990585(8)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 220,
+          "relative_atomic_mass": 220.0113841,
+          "mass_raw": "220.0113841(29)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 222,
+          "relative_atomic_mass": 222.0175705,
+          "mass_raw": "222.0175705(27)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Fr": {
+      "z": 87,
+      "symbol": "Fr",
+      "standard_atomic_weight": 223.0,
+      "standard_atomic_weight_raw": "[223]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 223,
+          "relative_atomic_mass": 223.0197307,
+          "mass_raw": "223.0197307(29)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Ra": {
+      "z": 88,
+      "symbol": "Ra",
+      "standard_atomic_weight": 226.0,
+      "standard_atomic_weight_raw": "[226]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 223,
+          "relative_atomic_mass": 223.018497,
+          "mass_raw": "223.018497(3)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 224,
+          "relative_atomic_mass": 224.020202,
+          "mass_raw": "224.0202020(29)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 226,
+          "relative_atomic_mass": 226.0254026,
+          "mass_raw": "226.0254026(27)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 228,
+          "relative_atomic_mass": 228.0310641,
+          "mass_raw": "228.0310641(27)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Ac": {
+      "z": 89,
+      "symbol": "Ac",
+      "standard_atomic_weight": 227.0,
+      "standard_atomic_weight_raw": "[227]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 227,
+          "relative_atomic_mass": 227.027747,
+          "mass_raw": "227.0277470(29)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Th": {
+      "z": 90,
+      "symbol": "Th",
+      "standard_atomic_weight": 232.0381,
+      "standard_atomic_weight_raw": "232.0381(1)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 230,
+          "relative_atomic_mass": 230.0331266,
+          "mass_raw": "230.0331266(22)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 232,
+          "relative_atomic_mass": 232.0380504,
+          "mass_raw": "232.0380504(22)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "Pa": {
+      "z": 91,
+      "symbol": "Pa",
+      "standard_atomic_weight": 231.03588,
+      "standard_atomic_weight_raw": "231.03588(2)",
+      "is_mass_number_only": false,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 231,
+          "relative_atomic_mass": 231.0358789,
+          "mass_raw": "231.0358789(28)",
+          "composition_percent": 100.0,
+          "composition_raw": "100"
+        }
+      ]
+    },
+    "U": {
+      "z": 92,
+      "symbol": "U",
+      "standard_atomic_weight": 238.02891,
+      "standard_atomic_weight_raw": "238.02891(3)",
+      "is_mass_number_only": false,
+      "notes": [
+        "g",
+        "m",
+        "r",
+        "d",
+        "f"
+      ],
+      "isotopes": [
+        {
+          "mass_number": 233,
+          "relative_atomic_mass": 233.039628,
+          "mass_raw": "233.039628(3)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 234,
+          "relative_atomic_mass": 234.0409456,
+          "mass_raw": "234.0409456(21)",
+          "composition_percent": 0.0055,
+          "composition_raw": "0.0055(2)"
+        },
+        {
+          "mass_number": 235,
+          "relative_atomic_mass": 235.0439231,
+          "mass_raw": "235.0439231(21)",
+          "composition_percent": 0.72,
+          "composition_raw": "0.7200(51)"
+        },
+        {
+          "mass_number": 236,
+          "relative_atomic_mass": 236.0455619,
+          "mass_raw": "236.0455619(21)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 238,
+          "relative_atomic_mass": 238.0507826,
+          "mass_raw": "238.0507826(21)",
+          "composition_percent": 99.2745,
+          "composition_raw": "99.2745(106)"
+        }
+      ]
+    },
+    "Np": {
+      "z": 93,
+      "symbol": "Np",
+      "standard_atomic_weight": 237.0,
+      "standard_atomic_weight_raw": "[237]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 237,
+          "relative_atomic_mass": 237.0481673,
+          "mass_raw": "237.0481673(21)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 239,
+          "relative_atomic_mass": 239.0529314,
+          "mass_raw": "239.0529314(23)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Pu": {
+      "z": 94,
+      "symbol": "Pu",
+      "standard_atomic_weight": 244.0,
+      "standard_atomic_weight_raw": "[244]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 238,
+          "relative_atomic_mass": 238.0495534,
+          "mass_raw": "238.0495534(21)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 239,
+          "relative_atomic_mass": 239.0521565,
+          "mass_raw": "239.0521565(21)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 240,
+          "relative_atomic_mass": 240.0538075,
+          "mass_raw": "240.0538075(21)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 241,
+          "relative_atomic_mass": 241.0568453,
+          "mass_raw": "241.0568453(21)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 242,
+          "relative_atomic_mass": 242.0587368,
+          "mass_raw": "242.0587368(21)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 244,
+          "relative_atomic_mass": 244.064198,
+          "mass_raw": "244.064198(5)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Am": {
+      "z": 95,
+      "symbol": "Am",
+      "standard_atomic_weight": 243.0,
+      "standard_atomic_weight_raw": "[243]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 241,
+          "relative_atomic_mass": 241.0568229,
+          "mass_raw": "241.0568229(21)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 243,
+          "relative_atomic_mass": 243.0613727,
+          "mass_raw": "243.0613727(23)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Cm": {
+      "z": 96,
+      "symbol": "Cm",
+      "standard_atomic_weight": 247.0,
+      "standard_atomic_weight_raw": "[247]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 243,
+          "relative_atomic_mass": 243.0613822,
+          "mass_raw": "243.0613822(24)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 244,
+          "relative_atomic_mass": 244.0627463,
+          "mass_raw": "244.0627463(21)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 245,
+          "relative_atomic_mass": 245.0654856,
+          "mass_raw": "245.0654856(29)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 246,
+          "relative_atomic_mass": 246.0672176,
+          "mass_raw": "246.0672176(24)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 247,
+          "relative_atomic_mass": 247.070347,
+          "mass_raw": "247.070347(5)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 248,
+          "relative_atomic_mass": 248.072342,
+          "mass_raw": "248.072342(5)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Bk": {
+      "z": 97,
+      "symbol": "Bk",
+      "standard_atomic_weight": 247.0,
+      "standard_atomic_weight_raw": "[247]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 247,
+          "relative_atomic_mass": 247.070299,
+          "mass_raw": "247.070299(6)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 249,
+          "relative_atomic_mass": 249.07498,
+          "mass_raw": "249.074980(3)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Cf": {
+      "z": 98,
+      "symbol": "Cf",
+      "standard_atomic_weight": 251.0,
+      "standard_atomic_weight_raw": "[251]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 249,
+          "relative_atomic_mass": 249.074847,
+          "mass_raw": "249.074847(3)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 250,
+          "relative_atomic_mass": 250.0764,
+          "mass_raw": "250.0764000(24)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 251,
+          "relative_atomic_mass": 251.07958,
+          "mass_raw": "251.079580(5)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 252,
+          "relative_atomic_mass": 252.08162,
+          "mass_raw": "252.081620(5)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Es": {
+      "z": 99,
+      "symbol": "Es",
+      "standard_atomic_weight": 252.0,
+      "standard_atomic_weight_raw": "[252]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 252,
+          "relative_atomic_mass": 252.08297,
+          "mass_raw": "252.082970(50)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Fm": {
+      "z": 100,
+      "symbol": "Fm",
+      "standard_atomic_weight": 257.0,
+      "standard_atomic_weight_raw": "[257]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 257,
+          "relative_atomic_mass": 257.095099,
+          "mass_raw": "257.095099(7)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Md": {
+      "z": 101,
+      "symbol": "Md",
+      "standard_atomic_weight": 258.0,
+      "standard_atomic_weight_raw": "[258]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 256,
+          "relative_atomic_mass": 256.09405,
+          "mass_raw": "256.094050(60)",
+          "composition_percent": null,
+          "composition_raw": null
+        },
+        {
+          "mass_number": 258,
+          "relative_atomic_mass": 258.098425,
+          "mass_raw": "258.098425(5)",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "No": {
+      "z": 102,
+      "symbol": "No",
+      "standard_atomic_weight": 259.0,
+      "standard_atomic_weight_raw": "[259]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 259,
+          "relative_atomic_mass": 259.10102,
+          "mass_raw": "259.10102(11)#",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Lr": {
+      "z": 103,
+      "symbol": "Lr",
+      "standard_atomic_weight": 262.0,
+      "standard_atomic_weight_raw": "[262]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 262,
+          "relative_atomic_mass": 262.10969,
+          "mass_raw": "262.10969(32)#",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Rf": {
+      "z": 104,
+      "symbol": "Rf",
+      "standard_atomic_weight": 261.0,
+      "standard_atomic_weight_raw": "[261]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 261,
+          "relative_atomic_mass": 261.10875,
+          "mass_raw": "261.10875(11)#",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Db": {
+      "z": 105,
+      "symbol": "Db",
+      "standard_atomic_weight": 262.0,
+      "standard_atomic_weight_raw": "[262]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 262,
+          "relative_atomic_mass": 262.11415,
+          "mass_raw": "262.11415(20)#",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Sg": {
+      "z": 106,
+      "symbol": "Sg",
+      "standard_atomic_weight": 266.0,
+      "standard_atomic_weight_raw": "[266]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 266,
+          "relative_atomic_mass": 266.12193,
+          "mass_raw": "266.12193(31)#",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Bh": {
+      "z": 107,
+      "symbol": "Bh",
+      "standard_atomic_weight": 264.0,
+      "standard_atomic_weight_raw": "[264]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 264,
+          "relative_atomic_mass": 264.12473,
+          "mass_raw": "264.12473(30)#",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Hs": {
+      "z": 108,
+      "symbol": "Hs",
+      "standard_atomic_weight": 277.0,
+      "standard_atomic_weight_raw": "[277]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 277,
+          "relative_atomic_mass": null,
+          "mass_raw": null,
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Mt": {
+      "z": 109,
+      "symbol": "Mt",
+      "standard_atomic_weight": 268.0,
+      "standard_atomic_weight_raw": "[268]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 268,
+          "relative_atomic_mass": 268.13882,
+          "mass_raw": "268.13882(34)#",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Uun": {
+      "z": 110,
+      "symbol": "Uun",
+      "standard_atomic_weight": 281.0,
+      "standard_atomic_weight_raw": "[281]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 281,
+          "relative_atomic_mass": null,
+          "mass_raw": null,
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Uuu": {
+      "z": 111,
+      "symbol": "Uuu",
+      "standard_atomic_weight": 272.0,
+      "standard_atomic_weight_raw": "[272]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 272,
+          "relative_atomic_mass": 272.15348,
+          "mass_raw": "272.15348(36)#",
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Uub": {
+      "z": 112,
+      "symbol": "Uub",
+      "standard_atomic_weight": 285.0,
+      "standard_atomic_weight_raw": "[285]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 285,
+          "relative_atomic_mass": null,
+          "mass_raw": null,
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Uuq": {
+      "z": 114,
+      "symbol": "Uuq",
+      "standard_atomic_weight": 289.0,
+      "standard_atomic_weight_raw": "[289]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 289,
+          "relative_atomic_mass": null,
+          "mass_raw": null,
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    },
+    "Uuh": {
+      "z": 116,
+      "symbol": "Uuh",
+      "standard_atomic_weight": 292.0,
+      "standard_atomic_weight_raw": "[292]",
+      "is_mass_number_only": true,
+      "notes": [],
+      "isotopes": [
+        {
+          "mass_number": 292,
+          "relative_atomic_mass": null,
+          "mass_raw": null,
+          "composition_percent": null,
+          "composition_raw": null
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,26 @@
+/*
+   Crystra V1.0 — Fundamental Parameters Approach (FPA) Rietveld Demo
+   Phase: Alpha-Al2O3 (Corundum, R-3c)
+*/
+r_wp 10.0
+do_errors
+
+xdd corundum_fpa.xye
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa5(0.001)
+   Radius(173)
+   LP_Factor(17)
+   Full_Axial_Model(12, 20, 12, 5.1, @ 8.0)
+   Divergence(1)
+   Slit_Width(.1)
+
+   bkg @ 250 -200 120 -15 -30 25 -20
+   ZE(@, 0.02)
+   Absorption(@, 25.0)
+
+   STR(R_-3_c, Corundum_Al2O3)
+      Hexagonal(@ 4.758, @ 12.989)
+      site Al  z @ 0.3522  occ Al+3 1  beq @ 0.25
+      site O   x @ 0.3064  z 0.25  occ O-2 1  beq @ 0.25
+      scale @ 0.0085
+      CS(@, 250.0)

@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Desktop Workbench (GUI) — Crystra v0.1.0 User Manual</title>
+  <link rel="stylesheet" href="../assets/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="../">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="#38bdf8" stroke-width="2" fill="rgba(56,189,248,0.16)"/>
+          <polyline points="3,7 12,12 21,7" stroke="#7dd3fc" stroke-width="1.6"/>
+          <line x1="12" y1="12" x2="12" y2="22" stroke="#7dd3fc" stroke-width="1.6"/>
+        </svg>
+        <span>Crystra</span>
+        <span class="brand-badge">Manual (EN)</span>
+      </a>
+      <nav class="nav-links">
+        <a href="../">Home (EN / 中文)</a>
+        <a href="index.html" class="active">User Manual</a>
+        <a href="installation.html">Install</a>
+        <a href="tutorials.html">Tutorials</a>
+        <a href="roadmap.html">Roadmap</a>
+      </nav>
+      <div class="nav-actions">
+        <a class="btn-gh" href="https://github.com/louco999/crystra" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <div class="docs-shell">
+    <aside class="docs-sidebar" aria-label="Manual navigation">
+      <div class="docs-sidebar-title">User Manual · v0.1.0</div>
+      <ul class="docs-nav">
+          <li><a href="index.html">1. Overview & Quick Start</a></li>
+          <li><a href="installation.html">2. Installation (Win / Mac / Linux)</a></li>
+          <li><a href="gui.html" class="active">3. Desktop Workbench (GUI)</a></li>
+          <li><a href="cli.html">4. CLI & Python API</a></li>
+          <li><a href="inp-reference.html">5. .inp Script & Macro Reference</a></li>
+          <li><a href="tutorials.html">6. Worked Tutorials</a></li>
+          <li><a href="roadmap.html">7. Scope, Roadmap & FAQ</a></li>
+      </ul>
+      <div style="margin-top:18px; padding:12px 10px 0; border-top:1px solid #e2e8f0; font-size:0.82rem; color:#64748b;">
+        <a href="../">&larr; Back to Bilingual Home</a><br/>
+        <a href="https://github.com/louco999/crystra/releases/tag/v0.1.0" target="_blank" rel="noopener">Download v0.1.0 Wheels</a>
+      </div>
+    </aside>
+
+    <article class="docs-content">
+      <h1>Desktop Workbench (<code>crystra-gui</code>)</h1>
+<p>Crystra ships a full Multiple-Document Interface (MDI) scientific workbench built on <strong>PyQt6</strong>, <strong>PyQtGraph</strong>, <strong>Matplotlib</strong>, and <strong>PyOpenGL</strong>. Launch it from any terminal via <code>crystra-gui</code> or pass a file path directly (<code>crystra-gui sample.inp</code>).</p>
+
+<h2>1. Integrated <code>.inp</code> Editor &amp; Lossless Writeback</h2>
+<ul>
+  <li><strong>Syntax Highlighting &amp; Diagnostics:</strong> Highlights keywords, macros, strings, numbers, comments, and flags parse errors inline.</li>
+  <li><strong>One-Click Send &amp; Run:</strong> Send edits straight from the editor buffer into the solver without manually saving first; edits synchronize within 250 ms to the Parameter Tree and Parameter Grid.</li>
+  <li><strong>Lossless Span-Mapped Writeback:</strong> When a refinement completes normally, Crystra updates refined parameter values, ESDs, bound tags, and fit indices onto their exact original character spans inside a single atomic Undo step. All comments, macros, and formatting stay intact.</li>
+</ul>
+
+<figure class="docs-figure">
+  <img src="../assets/images/inp_editor.png" alt="Integrated .inp editor with lossless writeback" data-zoom data-zoom-cap="Integrated .inp Script Editor with syntax highlighting and span-mapped .out writeback"/>
+  <figcaption>Figure 2. Integrated <code>.inp</code> editor showing syntax highlighting and automatic post-refinement parameter writeback.</figcaption>
+</figure>
+
+<h2>2. Live Animated Scan Plot &amp; Coordinate Switching</h2>
+<p>The PyQtGraph scan viewport renders observed intensity (<em>Y</em><sub>obs</sub>), calculated profile (<em>Y</em><sub>calc</sub>), background, difference curve, and color-coded Bragg reflection ticks for every active phase.</p>
+<ul>
+  <li><strong>Zero-Overhead Live Animation:</strong> Toggle <strong>Animate</strong> in the Fit Control dock to watch the fit converge in real time. Snapshots reuse the solver's existing arrays with zero extra forward evaluations.</li>
+  <li><strong>Multi-Coordinate Views:</strong> Switch X-axis dynamically between <code>2&theta;</code>, <code>d-spacing (&Aring;)</code>, and <code>Q (&Aring;<sup>-1</sup>)</code>; switch Y-axis between linear, square-root, and log scales; overlay cumulative &chi;&sup2; curves.</li>
+</ul>
+
+<figure class="docs-figure">
+  <img src="../assets/images/scan_rietveld.png" alt="Rietveld scan plot" data-zoom data-zoom-cap="Interactive Rietveld Fit Plot with observed, calculated, difference curve, and phase Bragg ticks"/>
+  <figcaption>Figure 3. Interactive Scan Window displaying observed data, calculated profile, residual difference curve, and multi-phase Bragg reflection markers.</figcaption>
+</figure>
+
+<figure class="docs-figure">
+  <img src="../assets/images/scan_dspacing.png" alt="d-spacing and cumulative chi2" data-zoom data-zoom-cap="Scan Window switched to d-spacing coordinate with cumulative chi-squared overlay"/>
+  <figcaption>Figure 4. Scan viewport switched to <em>d</em>-spacing with cumulative &chi;&sup2; diagnostic overlay.</figcaption>
+</figure>
+
+<h2>3. Parameter Tree, Grid &amp; Fit Control</h2>
+<p>Browse all global, <code>xdd</code>, phase, and site parameters hierarchically in the Parameter Tree or filter/sort them in the Parameter Grid. Toggle <code>@</code> refinement flags or adjust initial values directly in the grid and propagate edits back into the <code>.inp</code> script.</p>
+
+<figure class="docs-figure">
+  <img src="../assets/images/parameters.png" alt="Parameter tree and grid" data-zoom data-zoom-cap="Synchronized Parameter Tree and Sortable Parameter Grid"/>
+  <figcaption>Figure 5. Synchronized Parameter Tree and sortable Parameter Grid with live refinement toggles.</figcaption>
+</figure>
+
+<h2>4. Real-Time 3D OpenGL Crystal Structure Viewer</h2>
+<p>Rendered natively through PyOpenGL without external GLUT binaries. Inspect unit-cell axes, atoms colored by element, covalent bonds, convex-hull coordination polyhedra, Bragg plane normals, and 3D Fourier electron-density clouds.</p>
+
+<figure class="docs-figure">
+  <img src="../assets/images/structure_3d.png" alt="3D OpenGL crystal structure viewer" data-zoom data-zoom-cap="PyOpenGL 3D Crystal Structure and Coordination Polyhedra Viewer"/>
+  <figcaption>Figure 6. Native PyOpenGL 3D crystal structure renderer with unit-cell frame and coordination polyhedra.</figcaption>
+</figure>
+
+<h2>5. Quantitative Analysis, Diagnostics &amp; Wizards</h2>
+<ul>
+  <li><strong>CIF Import Wizard &amp; New Run Wizard:</strong> Import standard <code>.cif</code> files into clean <code>str</code> blocks or scaffold a complete <code>.inp</code> run from raw scans in seconds.</li>
+  <li><strong>Weight-% Pie Chart &amp; Correlation Matrix:</strong> Visualize multi-phase QPA weight percentages and inspect parameter correlations to spot collinear variables immediately.</li>
+  <li><strong>Peak Search, Rigid-Body Editor &amp; 2D Waterfall:</strong> Extract peak lists for indexing, preview Z-matrix/Cartesian rigid bodies in real time, and compare multiple datasets in stacked/offset 2D waterfall views.</li>
+  <li><strong>Publication Exporters:</strong> Export vector <strong>SVG</strong> / <strong>PDF</strong> graphics, <strong>300-DPI PNG</strong> figures, structured <strong>DOCX</strong> reports, <strong>CSV</strong> tables, refined <strong>CIF</strong> structures, and <strong>FCF</strong> files.</li>
+</ul>
+
+<div class="gallery-grid" style="grid-template-columns: repeat(2, 1fr); margin-top:18px;">
+  <figure class="docs-figure" style="margin:0;">
+    <img src="../assets/images/qpa_pie.png" alt="QPA Pie Chart" data-zoom data-zoom-cap="QPA Weight-Percent Pie Chart"/>
+    <figcaption>QPA Weight-Percent Pie Chart</figcaption>
+  </figure>
+  <figure class="docs-figure" style="margin:0;">
+    <img src="../assets/images/corr_matrix.png" alt="Correlation Matrix" data-zoom data-zoom-cap="Normalized Parameter Correlation Matrix"/>
+    <figcaption>Parameter Correlation Matrix</figcaption>
+  </figure>
+  <figure class="docs-figure" style="margin:0;">
+    <img src="../assets/images/peak_search.png" alt="Peak Search Dialog" data-zoom data-zoom-cap="Interactive Peak Search Dialog"/>
+    <figcaption>Interactive Peak Search</figcaption>
+  </figure>
+  <figure class="docs-figure" style="margin:0;">
+    <img src="../assets/images/rigid_body.png" alt="Rigid Body Editor" data-zoom data-zoom-cap="Interactive Z-Matrix / Cartesian Rigid Body Editor"/>
+    <figcaption>Rigid Body Editor</figcaption>
+  </figure>
+</div>
+      <div class="docs-pager">
+        <a href="installation.html">&larr; 2. Installation (Win / Mac / Linux)</a>
+        <a href="cli.html">4. CLI & Python API &rarr;</a>
+      </div>
+    </article>
+  </div>
+
+  <footer>
+    <div class="container footer-inner">
+      <div><strong>Crystra v0.1.0 User Manual (English)</strong> · Apache-2.0 License</div>
+      <div style="display:flex; gap:18px; flex-wrap:wrap;">
+        <a href="../">Bilingual Home</a>
+        <a href="installation.html">Installation</a>
+        <a href="roadmap.html">Roadmap</a>
+        <a href="https://github.com/louco999/crystra" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </footer>
+  <script src="../assets/site.js"></script>
+</body>
+</html>

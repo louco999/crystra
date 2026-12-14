@@ -1,0 +1,10 @@
+prm r 2 min 1.8 max 2.2
+rigid             
+   z_matrix Zr
+   z_matrix O1 Zr =r;
+   z_matrix O2 Zr =r; O1 90
+   z_matrix O3 Zr =r; O1 90  O2 90
+   z_matrix O4 Zr =r; O1 90  O2 180
+   z_matrix O5 Zr =r; O1 90  O2 270
+   z_matrix O6 Zr =r; O1 180 O2 0
+

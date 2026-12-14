@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Crystra — Open-Source Crystallographic Refinement Engine &amp; Workbench</title>
+  <meta name="description" content="Crystra: Open-source crystallographic refinement engine (C++20/OpenMP + Python) and PyQt6/OpenGL desktop workbench for Rietveld, FPA, Pawley, Le Bail, QPA, Indexing, and Single-Crystal refinement." />
+  <link rel="stylesheet" href="assets/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <a class="brand" href="./">
+        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <polygon points="12,2 21,7 21,17 12,22 3,17 3,7" stroke="#38bdf8" stroke-width="2" fill="rgba(56,189,248,0.16)"/>
+          <polyline points="3,7 12,12 21,7" stroke="#7dd3fc" stroke-width="1.6"/>
+          <line x1="12" y1="12" x2="12" y2="22" stroke="#7dd3fc" stroke-width="1.6"/>
+        </svg>
+        <span>Crystra</span>
+        <span class="brand-badge">v0.1.0</span>
+      </a>
+      <nav class="nav-links">
+        <a href="#features" data-en="Features" data-zh="核心功能">Features</a>
+        <a href="#install" data-en="Installation" data-zh="多系统安装">Installation</a>
+        <a href="#gallery" data-en="Workbench" data-zh="界面预览">Workbench</a>
+        <a href="#benchmarks" data-en="Benchmarks" data-zh="性能基准">Benchmarks</a>
+        <a href="#roadmap" data-en="Roadmap" data-zh="版本规划">Roadmap</a>
+        <a href="manual/" data-en="User Manual (EN)" data-zh="英文说明书">User Manual (EN)</a>
+      </nav>
+      <div class="nav-actions">
+        <div class="lang-toggle" role="group" aria-label="Language switcher">
+          <button type="button" class="lang-btn active" data-lang="en">EN</button>
+          <button type="button" class="lang-btn" data-lang="zh">中文</button>
+        </div>
+        <a class="btn-gh" href="https://github.com/louco999/crystra" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <div class="hero-eyebrow"
+               data-en="Apache-2.0 Open Source · Python 3.11+ · C++20 / OpenMP"
+               data-zh="Apache-2.0 开源 · Python 3.11+ · C++20 / OpenMP 原生加速">
+            Apache-2.0 Open Source · Python 3.11+ · C++20 / OpenMP
+          </div>
+          <h1 data-en="Fast, Declarative Crystallographic Refinement for Every Lab"
+              data-zh="高速、声明式的开源晶体衍射精修引擎与桌面工作台">
+            Fast, Declarative Crystallographic Refinement for Every Lab
+          </h1>
+          <p class="lead"
+             data-en="Crystra unites a declarative .inp scripting engine, symbolic automatic differentiation, optional C++20/OpenMP kernels, and an interactive PyQt6 + OpenGL desktop workbench across Windows, macOS, and Linux."
+             data-zh="Crystra 将声明式 .inp 建模语言、符号代数自动微分、可选 C++20/OpenMP 原生算子内核与 PyQt6 + OpenGL 交互式桌面端融为一体，原生支持 Windows、macOS 与 Linux。">
+            Crystra unites a declarative .inp scripting engine, symbolic automatic differentiation, optional C++20/OpenMP kernels, and an interactive PyQt6 + OpenGL desktop workbench across Windows, macOS, and Linux.
+          </p>
+          <div class="cta-row">
+            <a class="btn btn-primary" href="#install" data-en="Install v0.1.0" data-zh="安装 v0.1.0">Install v0.1.0</a>
+            <a class="btn btn-secondary" href="manual/" data-en="Read User Manual (EN)" data-zh="阅读英文说明书">Read User Manual (EN)</a>
+            <a class="btn btn-secondary" href="https://github.com/louco999/crystra/releases/tag/v0.1.0" target="_blank" rel="noopener" data-en="Download Release" data-zh="下载发布包">Download Release</a>
+          </div>
+          <div class="hero-metrics">
+            <div class="metric-item">
+              <strong>2.3×–50.4×</strong>
+              <span data-en="Faster than GSAS-II (4T C++20)" data-zh="相比 GSAS-II 提速（4 线程 C++20）">Faster than GSAS-II (4T C++20)</span>
+            </div>
+            <div class="metric-item">
+              <strong>&lt; 0.07%</strong>
+              <span data-en="Unit-cell agreement vs. GSAS-II" data-zh="跨软件晶胞参数偏差">Unit-cell agreement vs. GSAS-II</span>
+            </div>
+            <div class="metric-item">
+              <strong>Win · Mac · Linux</strong>
+              <span data-en="Native C++20 + Pure-Python fallback" data-zh="C++20 加速 + 纯 Python 自动回退">Native C++20 + Pure-Python fallback</span>
+            </div>
+          </div>
+        </div>
+        <div class="hero-shot" data-zoom data-zoom-cap="Crystra PyQt6 + PyOpenGL Desktop Workbench — Live Rietveld Fit, Parameter Tree, .inp Editor &amp; 3D Structure">
+          <div class="hero-shot-bar">
+            <span class="dot dot-r"></span>
+            <span class="dot dot-y"></span>
+            <span class="dot dot-g"></span>
+            <span style="margin-left:8px;">crystra-gui — multiphase_quant.inp</span>
+          </div>
+          <img src="assets/images/workbench.png" alt="Crystra PyQt6 + OpenGL Desktop Workbench" />
+        </div>
+      </div>
+    </section>
+
+    <!-- Core Capabilities -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-en="Core Capabilities in v0.1.0" data-zh="v0.1.0 核心成熟功能">Core Capabilities in v0.1.0</h2>
+          <p data-en="v0.1.0 focuses strictly on thoroughly verified core diffraction analysis. Identical .inp scripts execute seamlessly in the CLI, Python API, and PyQt6 desktop workbench."
+             data-zh="v0.1.0 首版聚焦已充分验证的核心精修与分析能力。同一份 .inp 脚本可在命令行、Python API 与桌面端无缝通用。">
+            v0.1.0 focuses strictly on thoroughly verified core diffraction analysis. Identical .inp scripts execute seamlessly in the CLI, Python API, and PyQt6 desktop workbench.
+          </p>
+        </div>
+        <div class="card-grid">
+          <div class="card">
+            <div class="card-icon">FPA</div>
+            <h3 data-en="Rietveld &amp; Fundamental Parameters" data-zh="Rietveld 精修与基本参数法（FPA）">Rietveld &amp; Fundamental Parameters</h3>
+            <p data-en="Constant-wavelength X-ray and neutron refinement across multi-phase, multi-bank datasets. Full physical FPA optics (axial divergence, slits, absorption) alongside TCHZ, PV, Split-PV, and Pearson VII profiles."
+               data-zh="支持恒定波长 X 射线与中子多相/多谱图联合精修，内置物理基本参数法（轴向发散、狭缝、吸收卷积）及 TCHZ、PV、Split-PV、Pearson VII 峰形。">
+              Constant-wavelength X-ray and neutron refinement across multi-phase, multi-bank datasets. Full physical FPA optics (axial divergence, slits, absorption) alongside TCHZ, PV, Split-PV, and Pearson VII profiles.
+            </p>
+          </div>
+          <div class="card">
+            <div class="card-icon">QPA</div>
+            <h3 data-en="Quantitative Phase &amp; Microstructure" data-zh="定量相分析与微观结构">Quantitative Phase &amp; Microstructure</h3>
+            <p data-en="Hill–Howard MVW quantification, Brindley spherical microabsorption, internal-standard amorphous fractions, inline algebraic mass-balance restraints, LVol size-strain, and Stephens anisotropic broadening."
+               data-zh="支持 Hill–Howard MVW、Brindley 球形微吸收校正、内标非晶定量、内联符号质量平衡约束，以及晶粒尺寸、微应变和 Stephens 各向异性宽化。">
+              Hill–Howard MVW quantification, Brindley spherical microabsorption, internal-standard amorphous fractions, inline algebraic mass-balance restraints, LVol size-strain, and Stephens anisotropic broadening.
+            </p>
+          </div>
+          <div class="card">
+            <div class="card-icon">hkl</div>
+            <h3 data-en="Pawley, Le Bail, Indexing &amp; Single Crystal" data-zh="Pawley / Le Bail、指标化与单晶">Pawley, Le Bail, Indexing &amp; Single Crystal</h3>
+            <p data-en="Structure-free Pawley and Le Bail intensity extraction, LSI / Lp-Search powder indexing with space-group screening, and HKL4/HKLF4 single-crystal refinement with full-matrix ADPs and twinning."
+               data-zh="涵盖无结构模型的 Pawley/Le Bail 全谱分解、LSI / Lp-Search 粉末指标化与空间群筛选，以及支持各向异性热参数与孪晶的单晶精修。">
+              Structure-free Pawley and Le Bail intensity extraction, LSI / Lp-Search powder indexing with space-group screening, and HKL4/HKLF4 single-crystal refinement with full-matrix ADPs and twinning.
+            </p>
+          </div>
+          <div class="card">
+            <div class="card-icon">CAS</div>
+            <h3 data-en="Declarative .inp Engine &amp; Rigid Bodies" data-zh="声明式 .inp 脚本与刚体约束">Declarative .inp Engine &amp; Rigid Bodies</h3>
+            <p data-en="Two-phase macro preprocessor, symbolic CAS expressions with forward automatic differentiation, Z-matrix / Cartesian rigid bodies, distance/angle/flatten restraints, and 3D Fourier electron-density maps."
+               data-zh="内置双阶段宏预处理器、支持前向自动微分的符号代数虚拟机、Z-矩阵与笛卡尔刚体、键长/键角/共面约束，以及三维傅里叶电子密度图。">
+              Two-phase macro preprocessor, symbolic CAS expressions with forward automatic differentiation, Z-matrix / Cartesian rigid bodies, distance/angle/flatten restraints, and 3D Fourier electron-density maps.
+            </p>
+          </div>
+          <div class="card">
+            <div class="card-icon">C++</div>
+            <h3 data-en="C++20 / OpenMP + Pure-Python Parity" data-zh="C++20 / OpenMP 原生加速与零依赖回退">C++20 / OpenMP + Pure-Python Parity</h3>
+            <p data-en="Compiled nanobind + Eigen + OpenMP kernels deliver sub-second laboratory fits with strict IEEE-754 parity. Missing a compiler? Crystra transparently falls back to NumPy/SciPy."
+               data-zh="基于 nanobind + Eigen + OpenMP 的 C++20 热点算子实现亚秒级精修；未编译扩展时自动平滑回退至纯 Python / NumPy / SciPy 引擎，开箱即用。">
+              Compiled nanobind + Eigen + OpenMP kernels deliver sub-second laboratory fits with strict IEEE-754 parity. Missing a compiler? Crystra transparently falls back to NumPy/SciPy.
+            </p>
+          </div>
+          <div class="card">
+            <div class="card-icon">GUI</div>
+            <h3 data-en="PyQt6 + OpenGL Desktop Workbench" data-zh="PyQt6 + OpenGL 交互式工作台">PyQt6 + OpenGL Desktop Workbench</h3>
+            <p data-en="Zero-overhead live animated fit plotting, syntax-highlighted .inp editor with Send &amp; Run and lossless span-mapped writeback, 3D OpenGL crystal viewer, and SVG/PDF/PNG/DOCX/CIF export."
+               data-zh="支持精修拟合图实时动态刷新、一键发送与无损回写 .inp 编辑器、OpenGL 三维晶体与多面体渲染，以及 SVG/PDF/PNG/DOCX/CIF 出版级导出。">
+              Zero-overhead live animated fit plotting, syntax-highlighted .inp editor with Send &amp; Run and lossless span-mapped writeback, 3D OpenGL crystal viewer, and SVG/PDF/PNG/DOCX/CIF export.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Cross-Platform Installation -->
+    <section id="install" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-en="Cross-Platform Installation (Windows, macOS &amp; Linux)" data-zh="多系统安装指南（Windows / macOS / Linux）">
+            Cross-Platform Installation (Windows, macOS &amp; Linux)
+          </h2>
+          <p data-en="Requires Python 3.11–3.13. Select your operating system below — see the English User Manual for Conda, uv, HPC headless clusters, and compiler troubleshooting."
+             data-zh="支持 Python 3.11–3.13。点击下方切换您的操作系统；如需 Conda、uv、无图形界面超算集群或编译排错说明，请查阅英文用户说明书。">
+            Requires Python 3.11–3.13. Select your operating system below — see the English User Manual for Conda, uv, HPC headless clusters, and compiler troubleshooting.
+          </p>
+        </div>
+
+        <div class="tabs" role="tablist">
+          <button type="button" class="tab-btn active" data-tab="os-win">Windows (10/11 x64)</button>
+          <button type="button" class="tab-btn" data-tab="os-mac">macOS (Apple Silicon &amp; Intel)</button>
+          <button type="button" class="tab-btn" data-tab="os-linux">Linux (Ubuntu / Fedora / HPC)</button>
+          <button type="button" class="tab-btn" data-tab="os-src" data-en="Build C++20 From Source" data-zh="源码编译 C++20 加速">Build C++20 From Source</button>
+        </div>
+
+        <div id="os-win" class="tab-panel active">
+          <h3 data-en="Option 1: Prebuilt Native C++20 Wheel (Recommended — Python 3.12 x64, no compiler needed)"
+              data-zh="方式一：预编译 C++20 原生 Wheel（推荐 — Python 3.12 x64，免装编译器）">
+            Option 1: Prebuilt Native C++20 Wheel (Recommended — Python 3.12 x64, no compiler needed)
+          </h3>
+          <div class="code-wrap"><pre>python -m venv .venv
+.\.venv\Scripts\Activate.ps1
+pip install --upgrade pip
+pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-cp312-cp312-win_amd64.whl
+crystra info</pre></div>
+
+          <h3 data-en="Option 2: Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13)"
+              data-zh="方式二：通用纯 Python Wheel（兼容 Python 3.11 / 3.12 / 3.13）">
+            Option 2: Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13)
+          </h3>
+          <div class="code-wrap"><pre>pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+crystra-gui</pre></div>
+        </div>
+
+        <div id="os-mac" class="tab-panel">
+          <h3 data-en="Step 1: Out-of-the-Box Install (Apple Silicon M1–M4 &amp; Intel)"
+              data-zh="方式一：开箱即用安装（支持 Apple Silicon M1–M4 与 Intel，纯 Python 引擎）">
+            Step 1: Out-of-the-Box Install (Apple Silicon M1–M4 &amp; Intel)
+          </h3>
+          <div class="code-wrap"><pre>python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install --upgrade pip
+pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+crystra info</pre></div>
+
+          <h3 data-en="Step 2 (Optional): Compile C++20 / OpenMP Native Acceleration via Homebrew"
+              data-zh="方式二（可选）：通过 Homebrew 编译 C++20 / OpenMP 原生加速内核">
+            Step 2 (Optional): Compile C++20 / OpenMP Native Acceleration via Homebrew
+          </h3>
+          <div class="code-wrap"><pre>xcode-select --install
+brew install cmake ninja eigen libomp
+git clone https://github.com/louco999/crystra.git &amp;&amp; cd crystra
+pip install -e ".[native]"
+python tools/build_native.py --verify</pre></div>
+        </div>
+
+        <div id="os-linux" class="tab-panel">
+          <h3 data-en="Step 1: Install Qt6 / OpenGL System Libraries (for crystra-gui)"
+              data-zh="第 1 步：安装桌面端所需 Qt6 / OpenGL 运行库（纯命令行服务器可跳过）">
+            Step 1: Install Qt6 / OpenGL System Libraries (for crystra-gui)
+          </h3>
+          <div class="code-wrap"><pre># Ubuntu / Debian
+sudo apt update &amp;&amp; sudo apt install -y libgl1 libegl1 libxkbcommon0 libxcb-cursor0
+
+# Fedora / RHEL
+sudo dnf install -y mesa-libGL mesa-libEGL libxkbcommon xcb-util-cursor</pre></div>
+
+          <h3 data-en="Step 2: Install Crystra (and optional C++20 Native Build)"
+              data-zh="第 2 步：安装 Crystra（及可选编译 C++20 原生加速）">
+            Step 2: Install Crystra (and optional C++20 Native Build)
+          </h3>
+          <div class="code-wrap"><pre>python3 -m venv .venv &amp;&amp; source .venv/bin/activate
+pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+crystra info
+
+# Optional native C++20 build (Ubuntu/Debian):
+# sudo apt install -y build-essential cmake ninja-build libeigen3-dev libomp-dev
+# git clone https://github.com/louco999/crystra.git &amp;&amp; cd crystra
+# pip install -e ".[native]" &amp;&amp; python tools/build_native.py --verify</pre></div>
+        </div>
+
+        <div id="os-src" class="tab-panel">
+          <h3 data-en="Editable Development &amp; Cross-Platform Native Build"
+              data-zh="开发者源码安装与跨平台 C++20 原生构建">
+            Editable Development &amp; Cross-Platform Native Build
+          </h3>
+          <p data-en="Crystra's CMakeLists.txt auto-detects x86_64 AVX2 vs. ARM64, OpenMP (including macOS Homebrew libomp), and supports MSYS2 Clang64, MSVC, GCC, and Clang."
+             data-zh="Crystra 的 CMakeLists.txt 自动识别 x86_64 AVX2 与 ARM64 架构及 OpenMP 环境，兼容 Windows MSYS2 Clang64 / MSVC、macOS Homebrew Clang 与 Linux GCC/Clang。">
+            Crystra's CMakeLists.txt auto-detects x86_64 AVX2 vs. ARM64, OpenMP (including macOS Homebrew libomp), and supports MSYS2 Clang64, MSVC, GCC, and Clang.
+          </p>
+          <div class="code-wrap"><pre>git clone https://github.com/louco999/crystra.git
+cd crystra
+pip install -e ".[dev,native]"
+python tools/build_native.py --verify
+pytest -v</pre></div>
+        </div>
+
+        <div class="callout" style="margin-top:22px;">
+          <strong data-en="Full Installation &amp; Troubleshooting Guide (English):" data-zh="完整安装排错与超算部署指南（英文说明书）：">Full Installation &amp; Troubleshooting Guide (English):</strong>
+          <a href="manual/installation.html" style="margin-left:6px;">manual/installation.html &rarr;</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- GUI Gallery -->
+    <section id="gallery" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-en="Interactive PyQt6 + OpenGL Desktop Workbench" data-zh="PyQt6 + OpenGL 交互式桌面工作台实拍">
+            Interactive PyQt6 + OpenGL Desktop Workbench
+          </h2>
+          <p data-en="Click any screenshot to zoom. Every view updates synchronously from a single .inp document."
+             data-zh="点击任意界面截图即可放大预览。所有视图围绕同一份 .inp 文档实时联动。">
+            Click any screenshot to zoom. Every view updates synchronously from a single .inp document.
+          </p>
+        </div>
+
+        <div class="gallery-grid">
+          <div class="shot-card" data-zoom data-zoom-cap="Interactive Rietveld Fit Plot — Observed, Calculated, Background, Difference &amp; Phase Bragg Ticks">
+            <img src="assets/images/scan_rietveld.png" alt="Rietveld Fit Plot" />
+            <div class="shot-cap">
+              <strong data-en="Live Dynamic Rietveld Fit" data-zh="实时动态 Rietveld 拟合图">Live Dynamic Rietveld Fit</strong>
+              <span data-en="2θ / d-spacing / Q switching, cumulative χ², zero extra evaluations." data-zh="支持 2θ / d / Q 坐标切换与累积 χ² 曲线，零额外计算开销。">2θ / d-spacing / Q switching, cumulative χ², zero extra evaluations.</span>
+            </div>
+          </div>
+          <div class="shot-card" data-zoom data-zoom-cap="PyOpenGL 3D Crystal Structure Viewer — Unit Cell, Coordination Polyhedra &amp; Bonds">
+            <img src="assets/images/structure_3d.png" alt="3D OpenGL Crystal Structure" />
+            <div class="shot-cap">
+              <strong data-en="3D OpenGL Crystal &amp; Polyhedra" data-zh="OpenGL 三维晶体与配位多面体">3D OpenGL Crystal &amp; Polyhedra</strong>
+              <span data-en="Hardware-accelerated unit cell, bonds, polyhedra, and Fourier clouds." data-zh="原生硬件加速渲染晶胞、化学键、配位多面体与电子密度云。">Hardware-accelerated unit cell, bonds, polyhedra, and Fourier clouds.</span>
+            </div>
+          </div>
+          <div class="shot-card" data-zoom data-zoom-cap="Integrated .inp Script Editor — Send &amp; Run + Lossless Span-Mapped .out Writeback">
+            <img src="assets/images/inp_editor.png" alt=".inp Editor with Auto-Writeback" />
+            <div class="shot-cap">
+              <strong data-en=".inp Editor &amp; Lossless Writeback" data-zh=".inp 编辑器与无损结果回写">.inp Editor &amp; Lossless Writeback</strong>
+              <span data-en="One-click Send &amp; Run; preserves comments, macros, and formatting." data-zh="一键发送运行，精修结束后按原始字符位置无损回写结果与误差。">One-click Send &amp; Run; preserves comments, macros, and formatting.</span>
+            </div>
+          </div>
+          <div class="shot-card" data-zoom data-zoom-cap="Quantitative Phase Analysis — Weight-Percent Pie Chart &amp; Multi-Phase Breakdown">
+            <img src="assets/images/qpa_pie.png" alt="QPA Weight-Percent Pie Chart" />
+            <div class="shot-cap">
+              <strong data-en="QPA Weight-Percent Breakdown" data-zh="多相定量分析（QPA）饼图">QPA Weight-Percent Breakdown</strong>
+              <span data-en="Hill–Howard MVW, Brindley absorption, and elemental composition." data-zh="自动汇总 Hill–Howard 质量分数、Brindley 校正与元素含量。">Hill–Howard MVW, Brindley absorption, and elemental composition.</span>
+            </div>
+          </div>
+          <div class="shot-card" data-zoom data-zoom-cap="Synchronized Parameter Tree &amp; Sortable Grid — Live Refinement Flag Toggling">
+            <img src="assets/images/parameters.png" alt="Parameter Tree &amp; Grid" />
+            <div class="shot-cap">
+              <strong data-en="Parameter Tree &amp; Grid" data-zh="同步参数树与筛选表格">Parameter Tree &amp; Grid</strong>
+              <span data-en="Filter by phase or keyword; toggle refinement flags in place." data-zh="按物相或关键字快速筛选，直接在表格中勾选精修参数。">Filter by phase or keyword; toggle refinement flags in place.</span>
+            </div>
+          </div>
+          <div class="shot-card" data-zoom data-zoom-cap="Multi-Document Tiled Workspace — Scan, 3D Structure, Editor, Parameters &amp; Correlation Matrix">
+            <img src="assets/images/mdi_workspace.png" alt="MDI Tiled Workspace" />
+            <div class="shot-cap">
+              <strong data-en="Multi-Document Tiled Workspace" data-zh="多文档平铺协同工作区">Multi-Document Tiled Workspace</strong>
+              <span data-en="Compare multiple scans, waterfalls, correlation matrices, and structures." data-zh="同屏联动查看多谱图、二维瀑布图、相关性矩阵与晶体结构。">Compare multiple scans, waterfalls, correlation matrices, and structures.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Benchmarks -->
+    <section id="benchmarks" class="section section-alt">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-en="Verified Benchmarks vs. GSAS-II" data-zh="实测性能对比（vs. GSAS-II）">Verified Benchmarks vs. GSAS-II</h2>
+          <p data-en="Measured serially on the same AMD Ryzen 7 4800H workstation (4-thread cap, median of 5 warm runs) using identical observed diffraction data."
+             data-zh="在同一台 AMD Ryzen 7 4800H 工作站、4 线程上限与完全一致的实验衍射数据下串行实测（5 次热启动中位数）。">
+            Measured serially on the same AMD Ryzen 7 4800H workstation (4-thread cap, median of 5 warm runs) using identical observed diffraction data.
+          </p>
+        </div>
+
+        <div class="bench-bars">
+          <div class="bench-row">
+            <div class="bench-label"><span>PbSO₄ Anglesite FPA Rietveld (6,001 pts / 31 params)</span><span style="color:#059669;">Crystra 0.75 s vs. GSAS-II 38.04 s (50.4× faster)</span></div>
+            <div class="bar-track"><div class="bar-crystra" style="width:3%;"></div></div>
+            <div class="bar-track"><div class="bar-gsas" style="width:100%;"></div></div>
+          </div>
+          <div class="bench-row">
+            <div class="bench-label"><span>α-Al₂O₃ Corundum FPA Rietveld (5,851 pts / 18 params)</span><span style="color:#059669;">Crystra 0.28 s vs. GSAS-II 10.33 s (36.4× faster)</span></div>
+            <div class="bar-track"><div class="bar-crystra" style="width:3%;"></div></div>
+            <div class="bar-track"><div class="bar-gsas" style="width:27%;"></div></div>
+          </div>
+          <div class="bench-row">
+            <div class="bench-label"><span>ZrO₂ 3-Phase Brindley QPA (5,251 pts / 15 params)</span><span style="color:#059669;">Crystra 2.82 s vs. GSAS-II 18.55 s (6.6× faster)</span></div>
+            <div class="bar-track"><div class="bar-crystra" style="width:8%;"></div></div>
+            <div class="bar-track"><div class="bar-gsas" style="width:49%;"></div></div>
+          </div>
+          <div class="bench-row">
+            <div class="bench-label"><span>Y₂O₃ FPA + Dynamic Wavelength (6,501 pts)</span><span style="color:#059669;">Crystra 13.71 s vs. GSAS-II 31.91 s (2.3× faster)</span></div>
+            <div class="bar-track"><div class="bar-crystra" style="width:36%;"></div></div>
+            <div class="bar-track"><div class="bar-gsas" style="width:84%;"></div></div>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-en="Workload" data-zh="测试算例">Workload</th>
+                <th data-en="Modality" data-zh="精修类型">Modality</th>
+                <th class="num" data-en="Crystra 4T Warm" data-zh="Crystra 4T 热启动">Crystra 4T Warm</th>
+                <th class="num" data-en="Crystra Cold CLI" data-zh="Crystra 冷启动">Crystra Cold CLI</th>
+                <th class="num" data-en="GSAS-II Warm" data-zh="GSAS-II 热启动">GSAS-II Warm</th>
+                <th class="num" data-en="Speedup" data-zh="加速比">Speedup</th>
+                <th class="num" data-en="Peak RSS" data-zh="峰值内存">Peak RSS</th>
+                <th class="num">Rwp</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td>α-Al₂O₃ Corundum</td><td>FPA Rietveld (5,851 / 18)</td><td class="num"><strong>0.28 s</strong></td><td class="num">1.23 s</td><td class="num">10.33 s</td><td class="num"><strong>36.4×</strong></td><td class="num">73.4 MB</td><td class="num">9.95%</td></tr>
+              <tr><td>PbSO₄ Anglesite</td><td>FPA Rietveld (6,001 / 31)</td><td class="num"><strong>0.75 s</strong></td><td class="num">1.73 s</td><td class="num">38.04 s</td><td class="num"><strong>50.4×</strong></td><td class="num">82.4 MB</td><td class="num">8.44%</td></tr>
+              <tr><td>ZrO₂ 3-Phase</td><td>Brindley QPA (5,251 / 15)</td><td class="num"><strong>2.82 s</strong></td><td class="num">4.27 s</td><td class="num">18.55 s</td><td class="num"><strong>6.6×</strong></td><td class="num">99.4 MB</td><td class="num">7.62%</td></tr>
+              <tr><td>Y₂O₃</td><td>FPA + dyn. λ (6,501 pts)</td><td class="num"><strong>13.71 s</strong></td><td class="num">18.08 s</td><td class="num">31.91 s</td><td class="num"><strong>2.3×</strong></td><td class="num">167.3 MB</td><td class="num">6.17%</td></tr>
+              <tr><td>AE14 Single Crystal</td><td>HKL4 ADPs (6,118 / 389)</td><td class="num"><strong>3.58 s</strong></td><td class="num">—</td><td class="num">—</td><td class="num"><strong>18.6×</strong> vs Py</td><td class="num">139.2 MB</td><td class="num">17.31%</td></tr>
+              <tr><td>Cimetidine</td><td>Pawley (7,699 / 954)</td><td class="num"><strong>45.80 s</strong></td><td class="num">—</td><td class="num">—</td><td class="num"><strong>1.55×</strong> vs Py</td><td class="num">525.6 MB</td><td class="num">5.74%</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Scope & Roadmap -->
+    <section id="roadmap" class="section">
+      <div class="container">
+        <div class="section-head">
+          <h2 data-en="Release Scope &amp; Upcoming Major Updates" data-zh="首版范围与后续大版本更新计划">
+            Release Scope &amp; Upcoming Major Updates
+          </h2>
+          <p data-en="Complex experimental modalities are intentionally excluded from v0.1.0 so every shipped workflow is fast and dependable. They will roll out in major updates starting with v0.2.0."
+             data-zh="为确保首版体验稳定可靠，尚在终审验证中的复杂高级模块暂未合入 v0.1.0，将在 v0.2.0 及后续大更新中分批发布。">
+            Complex experimental modalities are intentionally excluded from v0.1.0 so every shipped workflow is fast and dependable. They will roll out in major updates starting with v0.2.0.
+          </p>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-en="Modality / Subsystem" data-zh="功能模块">Modality / Subsystem</th>
+                <th data-en="Status" data-zh="当前状态">Status</th>
+                <th data-en="Notes" data-zh="说明">Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td data-en="Rietveld Refinement (CW X-Ray &amp; Neutron, FPA / TCHZ / PV)" data-zh="Rietveld 精修（CW X 射线与中子、FPA / TCHZ / PV）">Rietveld Refinement (CW X-Ray &amp; Neutron, FPA / TCHZ / PV)</td><td><span class="pill pill-green">v0.1.0</span></td><td data-en="Multi-phase, multi-bank, texture, absorption &amp; live animation" data-zh="多相/多谱图、择优取向、吸收校正与动态实时拟合">Multi-phase, multi-bank, texture, absorption &amp; live animation</td></tr>
+              <tr><td data-en="Pawley &amp; Le Bail Whole-Pattern Decomposition" data-zh="Pawley 与 Le Bail 全谱分解">Pawley &amp; Le Bail Whole-Pattern Decomposition</td><td><span class="pill pill-green">v0.1.0</span></td><td data-en="hkl_Is, d_Is, xo_Is, fit_obj, yobs_eqn" data-zh="支持 hkl_Is、d_Is、xo_Is、fit_obj、yobs_eqn">hkl_Is, d_Is, xo_Is, fit_obj, yobs_eqn</td></tr>
+              <tr><td data-en="Quantitative Phase Analysis &amp; Microstructure" data-zh="定量相分析（QPA）与微结构">Quantitative Phase Analysis &amp; Microstructure</td><td><span class="pill pill-green">v0.1.0</span></td><td data-en="Hill–Howard, Brindley, amorphous/internal std, size-strain, Stephens" data-zh="Hill–Howard、Brindley 微吸收、内标非晶、晶粒尺寸/微应变">Hill–Howard, Brindley, amorphous/internal std, size-strain, Stephens</td></tr>
+              <tr><td data-en="Powder Indexing, Single Crystal, Rigid Bodies &amp; Fourier Maps" data-zh="粉末指标化、单晶精修、刚体约束与傅里叶图">Powder Indexing, Single Crystal, Rigid Bodies &amp; Fourier Maps</td><td><span class="pill pill-green">v0.1.0</span></td><td data-en="LSI / Lp-Search, HKL4 ADPs, Z-matrix rigid bodies &amp; restraints" data-zh="LSI / Lp-Search、HKL4 各向异性热参数、Z-矩阵刚体与约束">LSI / Lp-Search, HKL4 ADPs, Z-matrix rigid bodies &amp; restraints</td></tr>
+              <tr><td data-en="Stacking Faults, PDF G(r), Charge Flipping &amp; Simulated Annealing" data-zh="堆垛层错、PDF 对分布函数、电荷翻转与模拟退火">Stacking Faults, PDF G(r), Charge Flipping &amp; Simulated Annealing</td><td><span class="pill pill-amber">v0.2.0</span></td><td data-en="Completing full-corpus validation &amp; C++20 acceleration" data-zh="正在完成全语料库验证与 C++20 原生加速">Completing full-corpus validation &amp; C++20 acceleration</td></tr>
+              <tr><td data-en="WPPM, Magnetic Structures, TOF / Laue / EDXRD &amp; >50-Phase 3D" data-zh="WPPM、磁结构、TOF / Laue / EDXRD 与超大规模 3D 曲面">WPPM, Magnetic Structures, TOF / Laue / EDXRD &amp; &gt;50-Phase 3D</td><td><span class="pill pill-amber">v0.2.0</span></td><td data-en="Scheduled for next major feature release" data-zh="计划于下一个大版本更新合入">Scheduled for next major feature release</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div style="margin-top:28px; display:flex; flex-wrap:wrap; gap:12px;">
+          <a class="btn btn-primary" href="manual/" data-en="Open Full User Manual (English Only)" data-zh="打开完整用户说明书（纯英文版）">Open Full User Manual (English Only)</a>
+          <a class="btn" style="background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1;" href="https://github.com/louco999/crystra/issues" target="_blank" rel="noopener" data-en="Report an Issue / Request Feature" data-zh="提交问题或建议">Report an Issue / Request Feature</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>
+        <strong>Crystra v0.1.0</strong> ·
+        <span data-en="Released under the Apache-2.0 License." data-zh="基于 Apache-2.0 协议开源发布。">Released under the Apache-2.0 License.</span>
+      </div>
+      <div style="display:flex; gap:18px; flex-wrap:wrap;">
+        <a href="manual/">User Manual (EN)</a>
+        <a href="manual/installation.html">Installation</a>
+        <a href="manual/roadmap.html">Roadmap</a>
+        <a href="https://github.com/louco999/crystra" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/louco999/crystra/releases" target="_blank" rel="noopener">Releases</a>
+      </div>
+    </div>
+  </footer>
+  <script src="assets/site.js"></script>
+</body>
+</html>

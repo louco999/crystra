@@ -1,0 +1,18 @@
+/*
+   Crystra 0.2.0 - Single-Crystal HKLF4 Refinement Demo (Mo K-alpha)
+   Phase: Alpha-Al2O3 (Corundum, Space Group R-3c)
+*/
+iters 60
+do_errors
+
+xdd_scr corundum_sc.hkl
+   SHELX_HKL4
+   MoKa2(0.001)
+   weighting = If(SigmaYobs < 1, 1, 1/SigmaYobs^2);
+
+   str
+      space_group R_-3_c
+      Hexagonal(4.7589, 12.9910)
+      scale @ 0.85
+      site Al  z @ 0.348  occ Al+3 1.0  beq @ 0.50
+      site O   x @ 0.300  z 0.25  occ O-2 1.0  beq @ 0.60

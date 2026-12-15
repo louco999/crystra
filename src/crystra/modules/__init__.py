@@ -1,4 +1,4 @@
-"""Core crystallographic analysis modules shipped in Crystra v0.1.0."""
+"""Specialized crystallographic analysis and refinement modules (Crystra M5)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,33 @@ import importlib
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    from crystra.modules.charge_flipping import (
+        CfAtomPeak,
+        CfConfig,
+        ChargeFlippingEngine,
+        ChargeFlippingError,
+        ChargeFlippingResult,
+        PickAtomsConfig,
+        TangentConfig,
+        handle_charge_flipping,
+        read_fc_file,
+        validate_charge_flipping_inp,
+        write_fc_file,
+    )
+    from crystra.modules.grs_md import (
+        GrsInteractionTerm,
+        GrsMdEngine,
+        GrsMdError,
+        GrsMdPhaseTelemetry,
+        GrsMdResult,
+        MolecularDynamicsConfig,
+        compute_grs_energy_and_forces,
+        evaluate_phase_grs_interactions,
+        ewald_coulomb,
+        handle_grs_md,
+        siv_coulomb,
+        validate_grs_md_inp,
+    )
     from crystra.modules.indexing import (
         DetectedPeak,
         IndexingConfig,
@@ -19,6 +46,32 @@ if TYPE_CHECKING:
         handle_indexing,
         has_lp_search,
         validate_indexing_inp,
+    )
+    from crystra.modules.magnetic import (
+        C_MAG,
+        MagneticPhaseSpec,
+        MagneticResult,
+        MagneticScatteringEngine,
+        MagneticSiteSpec,
+        generate_magnetic_hkls,
+        handle_magnetic,
+        spatial_space_group_from_shubnikov,
+        validate_magnetic_inp,
+    )
+    from crystra.modules.pdf import (
+        PdfError,
+        PdfGenerateSpec,
+        PdfGenerator,
+        PdfPairRule,
+        PdfPhaseSpec,
+        PdfRefiner,
+        PdfResult,
+        build_pdf_info_table,
+        evaluate_pdf_gr,
+        handle_pdf,
+        transform_fq_to_gr,
+        transform_gr_to_fq,
+        validate_pdf_inp,
     )
     from crystra.modules.quant import (
         ElementalCompEntry,
@@ -35,8 +88,56 @@ if TYPE_CHECKING:
         SingleCrystalResult,
         handle_single_crystal,
     )
+    from crystra.modules.stacking_faults import (
+        ExplicitStackSpec,
+        LayerTransitionSpec,
+        SmoothBroadeningSpec,
+        StackingFaultEngine,
+        StackingFaultError,
+        StackingFaultResult,
+        StackingSequenceSpec,
+        TransitionTarget,
+        handle_stacking_faults,
+        validate_stacking_faults_inp,
+    )
+    from crystra.modules.tof_laue_edxrd import (
+        EdxrdEngine,
+        LaueEngine,
+        TofEngine,
+        TofLaueEdxrdResult,
+        handle_edxrd,
+        handle_laue,
+        handle_tof,
+        validate_tof_edxrd_doc,
+    )
 
 _SUBMODULE_EXPORTS: dict[str, str] = {
+    # charge_flipping
+    "CfAtomPeak": "charge_flipping",
+    "CfConfig": "charge_flipping",
+    "ChargeFlippingEngine": "charge_flipping",
+    "ChargeFlippingError": "charge_flipping",
+    "ChargeFlippingResult": "charge_flipping",
+    "PickAtomsConfig": "charge_flipping",
+    "TangentConfig": "charge_flipping",
+    "handle_charge_flipping": "charge_flipping",
+    "read_fc_file": "charge_flipping",
+    "validate_charge_flipping_inp": "charge_flipping",
+    "write_fc_file": "charge_flipping",
+    # grs_md
+    "GrsInteractionTerm": "grs_md",
+    "GrsMdEngine": "grs_md",
+    "GrsMdError": "grs_md",
+    "GrsMdPhaseTelemetry": "grs_md",
+    "GrsMdResult": "grs_md",
+    "MolecularDynamicsConfig": "grs_md",
+    "compute_grs_energy_and_forces": "grs_md",
+    "evaluate_phase_grs_interactions": "grs_md",
+    "ewald_coulomb": "grs_md",
+    "handle_grs_md": "grs_md",
+    "siv_coulomb": "grs_md",
+    "validate_grs_md_inp": "grs_md",
+    # indexing
     "DetectedPeak": "indexing",
     "IndexingConfig": "indexing",
     "IndexingEngine": "indexing",
@@ -49,6 +150,31 @@ _SUBMODULE_EXPORTS: dict[str, str] = {
     "handle_indexing": "indexing",
     "has_lp_search": "indexing",
     "validate_indexing_inp": "indexing",
+    # magnetic
+    "C_MAG": "magnetic",
+    "MagneticPhaseSpec": "magnetic",
+    "MagneticResult": "magnetic",
+    "MagneticScatteringEngine": "magnetic",
+    "MagneticSiteSpec": "magnetic",
+    "generate_magnetic_hkls": "magnetic",
+    "handle_magnetic": "magnetic",
+    "spatial_space_group_from_shubnikov": "magnetic",
+    "validate_magnetic_inp": "magnetic",
+    # pdf
+    "PdfError": "pdf",
+    "PdfGenerateSpec": "pdf",
+    "PdfGenerator": "pdf",
+    "PdfPairRule": "pdf",
+    "PdfPhaseSpec": "pdf",
+    "PdfRefiner": "pdf",
+    "PdfResult": "pdf",
+    "build_pdf_info_table": "pdf",
+    "evaluate_pdf_gr": "pdf",
+    "handle_pdf": "pdf",
+    "transform_fq_to_gr": "pdf",
+    "transform_gr_to_fq": "pdf",
+    "validate_pdf_inp": "pdf",
+    # quant
     "ElementalCompEntry": "quant",
     "PhaseQuantResult": "quant",
     "QuantCalculator": "quant",
@@ -56,18 +182,132 @@ _SUBMODULE_EXPORTS: dict[str, str] = {
     "QuantResult": "quant",
     "QuantSummary": "quant",
     "handle_quant": "quant",
+    # single_crystal
     "SingleCrystalDataset": "single_crystal",
     "SingleCrystalEngine": "single_crystal",
     "SingleCrystalResult": "single_crystal",
     "handle_single_crystal": "single_crystal",
+    # stacking_faults
+    "ExplicitStackSpec": "stacking_faults",
+    "LayerTransitionSpec": "stacking_faults",
+    "SmoothBroadeningSpec": "stacking_faults",
+    "StackingFaultEngine": "stacking_faults",
+    "StackingFaultError": "stacking_faults",
+    "StackingFaultResult": "stacking_faults",
+    "StackingSequenceSpec": "stacking_faults",
+    "TransitionTarget": "stacking_faults",
+    "handle_stacking_faults": "stacking_faults",
+    "validate_stacking_faults_inp": "stacking_faults",
+    # tof_laue_edxrd
+    "EdxrdEngine": "tof_laue_edxrd",
+    "LaueEngine": "tof_laue_edxrd",
+    "TofEngine": "tof_laue_edxrd",
+    "TofLaueEdxrdResult": "tof_laue_edxrd",
+    "handle_edxrd": "tof_laue_edxrd",
+    "handle_laue": "tof_laue_edxrd",
+    "handle_tof": "tof_laue_edxrd",
+    "validate_tof_edxrd_doc": "tof_laue_edxrd",
 }
 
-__all__ = sorted(_SUBMODULE_EXPORTS.keys())
+__all__ = [
+    "C_MAG",
+    "CfAtomPeak",
+    "CfConfig",
+    "ChargeFlippingEngine",
+    "ChargeFlippingError",
+    "ChargeFlippingResult",
+    "DetectedPeak",
+    "EdxrdEngine",
+    "ElementalCompEntry",
+    "ExplicitStackSpec",
+    "GrsInteractionTerm",
+    "GrsMdEngine",
+    "GrsMdError",
+    "GrsMdPhaseTelemetry",
+    "GrsMdResult",
+    "IndexingConfig",
+    "IndexingEngine",
+    "IndexingError",
+    "IndexingResult",
+    "IndexingSolution",
+    "LaueEngine",
+    "LayerTransitionSpec",
+    "LpSearchEngine",
+    "LpSearchResult",
+    "MagneticPhaseSpec",
+    "MagneticResult",
+    "MagneticScatteringEngine",
+    "MagneticSiteSpec",
+    "MolecularDynamicsConfig",
+    "PdfError",
+    "PdfGenerateSpec",
+    "PdfGenerator",
+    "PdfPairRule",
+    "PdfPhaseSpec",
+    "PdfRefiner",
+    "PdfResult",
+    "PeakSearchEngine",
+    "PhaseQuantResult",
+    "PickAtomsConfig",
+    "QuantCalculator",
+    "QuantError",
+    "QuantResult",
+    "QuantSummary",
+    "SingleCrystalDataset",
+    "SingleCrystalEngine",
+    "SingleCrystalResult",
+    "SmoothBroadeningSpec",
+    "StackingFaultEngine",
+    "StackingFaultError",
+    "StackingFaultResult",
+    "StackingSequenceSpec",
+    "TangentConfig",
+    "TofEngine",
+    "TofLaueEdxrdResult",
+    "TransitionTarget",
+    "build_pdf_info_table",
+    "compute_grs_energy_and_forces",
+    "evaluate_pdf_gr",
+    "evaluate_phase_grs_interactions",
+    "ewald_coulomb",
+    "generate_magnetic_hkls",
+    "handle_charge_flipping",
+    "handle_edxrd",
+    "handle_grs_md",
+    "handle_indexing",
+    "handle_laue",
+    "handle_magnetic",
+    "handle_pdf",
+    "handle_quant",
+    "handle_single_crystal",
+    "handle_stacking_faults",
+    "handle_tof",
+    "has_lp_search",
+    "read_fc_file",
+    "siv_coulomb",
+    "spatial_space_group_from_shubnikov",
+    "transform_fq_to_gr",
+    "transform_gr_to_fq",
+    "validate_charge_flipping_inp",
+    "validate_grs_md_inp",
+    "validate_indexing_inp",
+    "validate_magnetic_inp",
+    "validate_pdf_inp",
+    "validate_stacking_faults_inp",
+    "validate_tof_edxrd_doc",
+    "write_fc_file",
+]
 
 
 def __getattr__(name: str) -> Any:
-    sub = _SUBMODULE_EXPORTS.get(name)
-    if sub is None:
+    submod = _SUBMODULE_EXPORTS.get(name)
+    if submod is None:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    mod = importlib.import_module(f"{__name__}.{sub}")
-    return getattr(mod, name)
+    mod = importlib.import_module(f"{__name__}.{submod}")
+    val = getattr(mod, name)
+    globals()[name] = val
+    return val
+
+
+def __dir__() -> list[str]:
+    return sorted(set(globals()) | set(__all__))

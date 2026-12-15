@@ -270,6 +270,7 @@ class ParameterTreeModel(QAbstractItemModel):
         self._helper = get_doc_gui_helper(doc) if doc is not None else None
         self._params_by_owner = {}
         self._lazy_items = []
+        self._describe_node_fn = None
         self.item_count = 0
         if doc is not None:
             self._build_from_doc(doc)

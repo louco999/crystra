@@ -1,0 +1,23 @@
+/*
+   Crystra 0.2.0 - Empirical TCHZ Rietveld Refinement Demo
+   Phase: Alpha-Quartz (SiO2, Space Group P3_2 2 1)
+*/
+r_wp 0.0
+do_errors
+
+xdd quartz_tchz.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.0001)
+   Radius(173)
+   LP_Factor(27)
+
+   bkg @ 200.0 0.0 0.0 0.0
+   ZE(@, 0.0)
+   Simple_Axial_Model(@, 5.0)
+
+   STR(P_32_2_1, Alpha_Quartz)
+      Hexagonal(@ 4.908, @ 5.398)
+      scale @ 0.0060
+      TCHZ_Peak_Type(@, 0.006, , 0.0, @, 0.005, , 0.0, @, 0.014, , 0.0)
+      site Si1 x @ 0.465 y 0.0000 z 0.0000 occ Si+4 1.0 beq @ 0.50
+      site O1  x @ 0.410 y @ 0.262 z @ 0.115 occ O-2  1.0 beq @ 0.80

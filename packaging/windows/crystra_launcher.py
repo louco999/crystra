@@ -13,7 +13,7 @@ def _set_windows_app_id() -> None:
     if sys.platform == "win32":
         try:
             ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
-                "Crystra.RefinementWorkbench.0.1.0"
+                "Crystra.RefinementWorkbench.0.2.0"
             )
         except Exception:
             pass

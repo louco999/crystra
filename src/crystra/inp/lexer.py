@@ -141,8 +141,8 @@ def _scan_float_digits(text: str, pos: int, n: int, allow_sign: bool = False) ->
     return m.group(0), m.end()
 
 
-_LEX_STR_CACHE: OrderedDict[tuple[str, str], tuple[tuple[Token, ...], str]] = OrderedDict()
-_LEX_LARGE_CACHE: OrderedDict[tuple[str, str], tuple[tuple[Token, ...], str]] = OrderedDict()
+_LEX_STR_CACHE: OrderedDict[tuple[str, str], tuple[list[Token], str]] = OrderedDict()
+_LEX_LARGE_CACHE: OrderedDict[tuple[str, str], tuple[list[Token], str]] = OrderedDict()
 
 
 def tokenize_inp(
@@ -166,7 +166,7 @@ def tokenize_inp(
         cached_hit = tgt_cache.get((source, source_name))
         if cached_hit is not None:
             tgt_cache.move_to_end((source, source_name))
-            return list(cached_hit[0]), cached_hit[1]
+            return cached_hit[0].copy(), cached_hit[1]
         text = _normalize_newlines(source)
         cache_key = (source, source_name)
     else:
@@ -471,11 +471,36 @@ def tokenize_inp(
         if len(cache_key[0]) >= 2048:
             if len(_LEX_LARGE_CACHE) >= 32:
                 _LEX_LARGE_CACHE.popitem(last=False)
-            _LEX_LARGE_CACHE[cache_key] = (tuple(tokens), text)
+            _LEX_LARGE_CACHE[cache_key] = (tokens.copy(), text)
         else:
             if len(_LEX_STR_CACHE) >= 512:
                 _LEX_STR_CACHE.popitem(last=False)
-            _LEX_STR_CACHE[cache_key] = (tuple(tokens), text)
+            _LEX_STR_CACHE[cache_key] = (tokens.copy(), text)
+    elif len(text) >= 2048 and (text, "<inline>") not in _LEX_LARGE_CACHE:
+        no_origin_tokens = [
+            t
+            if t.origin is None
+            else Token(
+                kind=t.kind,
+                lexeme=t.lexeme,
+                start=t.start,
+                end=t.end,
+                line=t.line,
+                col=t.col,
+                origin=None,
+                num_value=t.num_value,
+                str_value=t.str_value,
+                has_backtick=t.has_backtick,
+                esd=t.esd,
+                limit_kind=t.limit_kind,
+                limit_val=t.limit_val,
+                limit_tag=t.limit_tag,
+            )
+            for t in tokens
+        ]
+        if len(_LEX_LARGE_CACHE) >= 32:
+            _LEX_LARGE_CACHE.popitem(last=False)
+        _LEX_LARGE_CACHE[(text, "<inline>")] = (no_origin_tokens, text)
     return tokens, text
 
 

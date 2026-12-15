@@ -1,0 +1,37 @@
+/*
+   Crystra 0.2.0 - Internal-Standard Amorphous QPA Demo
+   Mixture: 50 wt% Rutile (TiO2) + 20 wt% Silicon (Internal Spike) + 30 wt% Amorphous SiO2 Glass
+*/
+r_wp 0.0
+do_errors
+
+xdd amorphous_qpa.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.001)
+   LP_Factor(27)
+   bkg @ 160.0 0.0 0.0
+   weight_percent_amorphous 0
+
+   ' Broad amorphous silica halo modeled as an unconstrained Gaussian peaks phase
+   xo_Is
+      xo @ 22.5
+      I  @ 3800.0
+      peak_type pv pv_fwhm @ 9.0 pv_lor 0.0
+
+   STR(P_42/M_N_M, Rutile_TiO2)
+      Tetragonal(@ 4.590, @ 2.956)
+      scale @ 0.024
+      peak_type pv pv_fwhm @ 0.14 pv_lor @ 0.45
+      site Ti x 0.0000 y 0.0000 z 0.0000 occ Ti+4 1.0 beq 0.45
+      site O  x 0.3048 y 0.3048 z 0.0000 occ O-2  1.0 beq 0.60
+      MVW(0, 0, 0)
+      corrected_weight_percent 0
+
+   STR(F_d_-3_m, Silicon_Spike)
+      Cubic(@ 5.428)
+      scale @ 0.0028
+      peak_type pv pv_fwhm @ 0.11 pv_lor @ 0.35
+      site Si x 0.0000 y 0.0000 z 0.0000 occ Si 1.0 beq 0.45
+      MVW(0, 0, 0)
+      spiked_phase_measured_weight_percent 20.0
+      corrected_weight_percent 0

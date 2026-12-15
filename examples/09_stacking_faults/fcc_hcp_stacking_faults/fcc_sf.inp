@@ -1,0 +1,37 @@
+/*
+   Crystra 0.2.0 - Markov-Chain Stacking-Fault Disorder Demo
+   Close-packed planar stacking sequences (pa = 0.72) via generate_stack_sequences
+*/
+iters 25
+seed 42
+
+xdd fcc_sf.xy
+   lam ymin_on_ymax 0.0001 la 1.0 lo 1.540596 lh 1e-5
+   bkg @ 160.0 0.0
+
+   str
+      phase_name Faulted_Close_Packed
+      space_group P1
+      prm !pa 0.72
+      prm s @ 0.16 min 1e-8
+      scale = s / (Nseq Nv);
+      generate_stack_sequences {
+         number_of_sequences Nseq 8
+         number_of_stacks_per_sequence Nv 40
+         match_transition_matrix_stats 1
+         Transition(1, lpc)
+            to 1 = pa;     a_add = 2/3;  b_add = 1/3;  n !n1 0
+            to 2 = 1 - pa; a_add = 0;    b_add = 0;    n !n2 0
+         Transition(2, lpc)
+            to 1 = 1 - pa; a_add = 0;    b_add = 0;    n !n3 0
+            to 2 = pa;     a_add = -2/3; b_add = -1/3; n !n4 0
+      }
+      prm !pa_achieved = (n1 + n4) / Max(n1 + n2 + n3 + n4, 1); : 0
+      a 2.52
+      b 2.52
+      prm !lpc 2.06
+      c = Get(generated_c); : 82.4
+      ga 120
+      site C1 x = -1/3; y = -1/6; z = -0.125 / Nv; occ C 1.0 beq 0.5 layer 1
+      site C2 x =  1/3; y =  1/6; z =  0.125 / Nv; occ C 1.0 beq 0.5 layer 2
+      peak_type pv pv_fwhm @ 0.22 pv_lor @ 0.40

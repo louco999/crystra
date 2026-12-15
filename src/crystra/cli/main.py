@@ -391,8 +391,6 @@ def _validate_inp_document(inp_path: Path) -> tuple[InpDocument, SolverConfig, s
     cfg = SolverConfig.from_inp(doc)
     reg = get_default_registry()
 
-    from crystra._feature_gate import assert_v01_supported
-    assert_v01_supported(doc, mode=detect_mode(doc))
     flags = _detect_needed_module_validators(doc)
     if flags["quant"]:
         from crystra.modules.quant import validate_quant_inp
@@ -873,7 +871,11 @@ def _cmd_info(_args: argparse.Namespace) -> int:
     else:
         reason = "disabled by CRYSTRA_DISABLE_NATIVE" if is_disabled_by_env() else (unavailable_reason() or "not built")
         print(f"Native:   PURE-PYTHON FALLBACK ({reason})")
-    print("Core v0.1.0 modalities: Rietveld (FPA/TCHZ/PV), Pawley, Le Bail, QPA, Microstructure, Indexing, Single-Crystal, Rigid Bodies, Fourier Maps")
+    print(
+        "Modalities (v0.2.0 full suite): Rietveld (FPA/TCHZ/PV), Pawley, Le Bail, QPA, "
+        "Microstructure & WPPM, Indexing, Single-Crystal, Rigid Bodies & SA, Charge Flipping, "
+        "PDF G(r), Magnetic, TOF/Laue/EDXRD, Stacking Faults, Parametric 3D"
+    )
     return 0
 
 

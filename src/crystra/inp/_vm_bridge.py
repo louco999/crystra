@@ -69,6 +69,14 @@ def _clear_vm_cache_on_exit() -> None:
 def clear_transient_vm_caches() -> None:
     """Clear compiled VM caches at session boundaries to prevent cross-run retention."""
     _clear_vm_cache_on_exit()
+    try:
+        from crystra._native import get_core
+
+        core = get_core()
+        if core is not None and hasattr(core, "vm") and hasattr(core.vm, "clear_vm_caches"):
+            core.vm.clear_vm_caches()
+    except Exception:
+        pass
 
 
 atexit.register(_clear_vm_cache_on_exit)
@@ -948,8 +956,7 @@ def _compile_expr_raw(
                     if cached_p is None:
                         visiting.add(ck)
                         try:
-                            c_sub_fns = dict(c_fns)
-                            cached_p = _is_pure_expr_for_cse(callee.body, c_sub_fns, c_scope, visiting)
+                            cached_p = _is_pure_expr_for_cse(callee.body, c_fns, c_scope, visiting)
                         finally:
                             visiting.discard(ck)
                         ufn_cse_pure_cache[ck] = cached_p
@@ -1497,7 +1504,7 @@ def _compile_expr_raw(
                     pdef_scope,
                     {},
                     set(),
-                    dict(doc_fns),
+                    doc_fns,
                     ret_patches=None,
                     in_fn=False,
                     break_patches=None,
@@ -1540,7 +1547,7 @@ def _compile_expr_raw(
                 pdef_scope,
                 {},
                 set(),
-                dict(doc_fns),
+                doc_fns,
                 ret_patches=None,
                 in_fn=False,
                 break_patches=None,
@@ -2276,9 +2283,11 @@ def _compile_expr_raw(
         if isinstance(node, BlockExprNode):
             blk_loc = dict(loc_map)
             blk_uninit = set(uninit)
-            blk_fns = dict(cur_fns)
             if node.local_functions:
+                blk_fns = dict(cur_fns)
                 blk_fns.update(node.local_functions)
+            else:
+                blk_fns = cur_fns
             saved_nl = next_loc[0]
             if node.is_function_body and not in_fn:
                 blk_ret_patches: list[int] = []
@@ -3270,7 +3279,7 @@ def eval_expr_vectorized_native(
     _sres_kv = scalar_res_f.keys()
     if fast_cache is not None:
         entry = fast_cache.get(_l1_k)
-        if entry is not None:
+        if entry is not None and isinstance(entry, tuple):
             c_comp, c_expr, c_scope, c_fns, c_arr_fs, c_sres_fs, c_st_fs, c_cb_fs, c_st_all_fs = entry
             if (
                 c_expr is expr
@@ -3302,34 +3311,38 @@ def eval_expr_vectorized_native(
                 frozenset(_arr_kv),
                 frozenset(_sres_kv),
             )
-            entry2 = fast_cache.get(fkey)
-            if entry2 is not None:
-                c_comp, c_expr, c_scope, c_fns, c_arr_fs, c_sres_fs, c_st_fs, c_cb_fs, c_st_all_fs = entry2
-                if (
-                    c_expr is expr
-                    and c_scope is eff_scope
-                    and c_arr_fs == _arr_kv
-                    and c_sres_fs == _sres_kv
-                    and (not callbacks and not c_cb_fs or (callbacks and c_cb_fs == cb_keys_view))
-                    and (not fns and not c_fns or (len(fns) == len(c_fns) and all(fns.get(k) is v for k, v in c_fns)))
-                ):
-                    if not state and not c_st_fs:
-                        compiled = c_comp
-                        _cache_hit = True
-                    elif state:
-                        if c_st_all_fs is not None and state.keys() == c_st_all_fs:
+            bucket = fast_cache.get(fkey)
+            if isinstance(bucket, list):
+                _cur_st_fs_v = None
+                for entry2 in bucket:
+                    c_comp, c_expr, c_scope, c_fns, c_arr_fs, c_sres_fs, c_st_fs, c_cb_fs, c_st_all_fs = entry2
+                    if (
+                        c_expr is expr
+                        and c_scope is eff_scope
+                        and c_arr_fs == _arr_kv
+                        and c_sres_fs == _sres_kv
+                        and (not callbacks and not c_cb_fs or (callbacks and c_cb_fs == cb_keys_view))
+                        and (not fns and not c_fns or (len(fns) == len(c_fns) and all(fns.get(k) is v for k, v in c_fns)))
+                    ):
+                        if not state and not c_st_fs:
                             compiled = c_comp
                             _cache_hit = True
-                        else:
-                            cur_st_fs = frozenset(
-                                k for k, v in state.items()
-                                if isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool)
-                            )
-                            if cur_st_fs == c_st_fs:
+                        elif state:
+                            if c_st_all_fs is not None and state.keys() == c_st_all_fs:
                                 compiled = c_comp
                                 _cache_hit = True
-                    if _cache_hit:
-                        fast_cache[_l1_k] = entry2
+                            else:
+                                if _cur_st_fs_v is None:
+                                    _cur_st_fs_v = frozenset(
+                                        k for k, v in state.items()
+                                        if isinstance(k, str) and isinstance(v, (int, float)) and not isinstance(v, bool)
+                                    )
+                                if _cur_st_fs_v == c_st_fs:
+                                    compiled = c_comp
+                                    _cache_hit = True
+                        if _cache_hit:
+                            fast_cache[_l1_k] = entry2
+                            break
     else:
         fkey = (
             id(expr),
@@ -3379,7 +3392,13 @@ def eval_expr_vectorized_native(
                 cb_fs,
                 st_all_snap,
             )
-            fast_cache[fkey] = _new_ent
+            _existing_b = fast_cache.get(fkey)
+            if isinstance(_existing_b, list):
+                if len(_existing_b) >= 4:
+                    _existing_b.pop(0)
+                _existing_b.append(_new_ent)
+            else:
+                fast_cache[fkey] = [_new_ent]
             fast_cache[_l1_k] = _new_ent
     if compiled is None:
         return None

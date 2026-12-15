@@ -3190,7 +3190,36 @@ class RigidBodyModel:
                 _r_ids, _r_nms = self.referenced_param_ids_and_names()
                 _r_ids_t = tuple(sorted(_r_ids))
                 _r_nms_t = tuple(sorted(_r_nms))
-                _has_vol = any(nm in ("Iter", "Cycle", "Cycle_Iter", "T", "r_wp", "Get") for nm in _r_nms_t)
+                _fns_rb = eff_doc.functions if eff_doc is not None else None
+                _has_scoped_rb = False
+                for _op_rb in self.ops:
+                    if isinstance(_op_rb, RigidPointSpec):
+                        _slots_rb = (*_op_rb.u_cart, *_op_rb.u_frac)
+                    elif isinstance(_op_rb, RigidZMatrixSpec):
+                        _slots_rb = tuple(_s for _, _s in _op_rb.refs)
+                    elif isinstance(_op_rb, RigidRotateSpec):
+                        _slots_rb = (_op_rb.angle, *_op_rb.q_cart, *_op_rb.q_frac)
+                    elif isinstance(_op_rb, RigidTranslateSpec):
+                        _slots_rb = (*_op_rb.t_cart, *_op_rb.t_frac, _op_rb.rand_xyz)
+                    else:
+                        _slots_rb = ()
+                    for _sl_rb in _slots_rb:
+                        if _sl_rb is not None:
+                            if _sl_rb.expr is not None and _expr_contains_scoped(_sl_rb.expr, _fns_rb):
+                                _has_scoped_rb = True
+                                break
+                            if (
+                                _sl_rb.param_def is not None
+                                and _sl_rb.param_def.expr is not None
+                                and _expr_contains_scoped(_sl_rb.param_def.expr, _fns_rb)
+                            ):
+                                _has_scoped_rb = True
+                                break
+                    if _has_scoped_rb:
+                        break
+                _has_vol = _has_scoped_rb or any(
+                    nm in ("Iter", "Cycle", "Cycle_Iter", "T", "r_wp", "Get") for nm in _r_nms_t
+                )
                 _ref_pair = (_r_ids_t, _r_nms_t, _has_vol)
                 try:
                     setattr(self, "_cached_ref_ids_names_pair", _ref_pair)

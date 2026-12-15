@@ -1,0 +1,20 @@
+/*
+   Crystra 0.2.0 - Le Bail Whole-Pattern Intensity Extraction Demo
+   Phase: Rutile (TiO2, Space Group P4_2/mnm)
+*/
+r_wp 0.0
+do_errors
+
+xdd rutile_lebail.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.001)
+   LP_Factor(27)
+
+   bkg @ 160.0 0.0 0.0
+   ZE(@, 0.0)
+
+   hkl_Is
+      lebail 1
+      space_group P_42/M_N_M
+      Tetragonal(@ 4.588, @ 2.954)
+      TCHZ_Peak_Type(@, 0.005, @, -0.001, @, 0.004, , 0.0, @, 0.012, , 0.0)

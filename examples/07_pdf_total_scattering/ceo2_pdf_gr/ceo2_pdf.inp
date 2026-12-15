@@ -1,0 +1,29 @@
+/*
+   Crystra 0.2.0 - Real-Space Pair Distribution Function (PDF) Refinement Demo
+   Phase: Fluorite CeO2 (Fm-3m), r = 1.5 - 20.0 A with instrumental Q_damp envelope
+*/
+iters 80
+do_errors
+
+xdd ceo2_pdf.xy
+   start_X 1.5
+   finish_X 20.0
+   weighting 1
+   pdf_data
+   pdf_scale_simple
+   pdf_ymin_on_ymax 0.001
+
+   prm z0 @ 0.000 min -0.15 max 0.15
+   pdf_zero = z0;
+
+   prm damp_fwhm @ 50.0 min 10.0 max 200.0
+   prm damp_env = Gauss(0, damp_fwhm);
+   scale_phase_X = damp_env;
+
+   str
+      phase_name CeO2_PDF
+      space_group Fm-3m
+      Cubic(a_ceo2 @ 5.390)
+      scale @ 0.90
+      site Ce1 x 0.00 y 0.00 z 0.00 occ Ce 1.0 beq @ 0.55 min 0.05 max 3.0
+      site O1  x 0.25 y 0.25 z 0.25 occ O  1.0 beq @ 0.80 min 0.05 max 4.0

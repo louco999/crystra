@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <complex>
 #include <cstdint>
@@ -395,7 +396,8 @@ inline void eval_gaussian(
     const double inv_h = 1.0 / h;
     for (std::size_t i = 0; i < n; ++i) {
         const double u = (x[i] - x0) * inv_h;
-        out[i] = a * std::exp(-kG2 * u * u);
+        const double g_arg = kG2 * u * u;
+        out[i] = (g_arg < 50.0) ? (a * std::exp(-g_arg)) : 0.0;
     }
     if (num_area) normalize_numerical_area(x, out, n);
 }
@@ -1125,18 +1127,18 @@ inline void convolve_with_kernel_raw(
                 std::size_t n_fft = 0;
                 std::vector<std::complex<double>> fft_w;
             };
-            thread_local PreKernFftSlot pre_fft_mru[4];
+            thread_local PreKernFftSlot pre_fft_mru[16];
             thread_local std::size_t pre_fft_next = 0;
             PreKernFftSlot* hit_slot = nullptr;
-            for (std::size_t si = 0; si < 4; ++si) {
+            for (std::size_t si = 0; si < 16; ++si) {
                 if (pre_fft_mru[si].uid == pre_uid && pre_fft_mru[si].pk_id == pre_pk_id && pre_fft_mru[si].n_fft == n_fft && pre_fft_mru[si].fft_w.size() >= n_half) {
                     hit_slot = &pre_fft_mru[si];
                     break;
                 }
             }
             if (hit_slot == nullptr) {
-                hit_slot = &pre_fft_mru[pre_fft_next & 3U];
-                pre_fft_next = (pre_fft_next + 1) & 3U;
+                hit_slot = &pre_fft_mru[pre_fft_next & 15U];
+                pre_fft_next = (pre_fft_next + 1) & 15U;
                 hit_slot->fft_w.resize(n_half);
                 pocketfft::rfft_1d(w_ptr, nw, n_fft, hit_slot->fft_w.data());
                 hit_slot->uid = pre_uid;
@@ -1735,6 +1737,37 @@ inline std::uint64_t dbl_to_key_bits(double v) noexcept {
     return bits;
 }
 
+struct AxialKernelShard {
+    std::mutex mu;
+    std::unordered_map<AxialKernelCacheKey, ConvKernel, AxialKernelCacheHash> map;
+    std::array<AxialKernelCacheKey, 64> ring{};
+    std::size_t count = 0;
+    std::size_t pos = 0;
+};
+struct AxialKernelCacheStore {
+    static constexpr std::size_t kNumShards = 64;
+    std::array<AxialKernelShard, kNumShards> shards;
+    static AxialKernelCacheStore& instance() {
+        static AxialKernelCacheStore store;
+        return store;
+    }
+    void clear() {
+        for (auto& sh : shards) {
+            std::lock_guard<std::mutex> lk(sh.mu);
+            sh.map.clear();
+            sh.count = 0;
+            sh.pos = 0;
+        }
+    }
+};
+
+inline std::atomic<std::uint64_t> g_physics_cache_gen{1};
+
+void clear_physics_caches() {
+    AxialKernelCacheStore::instance().clear();
+    g_physics_cache_gen.fetch_add(1, std::memory_order_relaxed);
+}
+
 inline ConvKernel axial_conv_kernel_impl(
     double two_theta_deg, double lf, double ls, double lr, double dx,
     bool has_psol, double psol, bool has_ssol, double ssol,
@@ -1763,15 +1796,13 @@ inline ConvKernel axial_conv_kernel_impl(
         need_raw_weight_sum,
     };
 
-    static std::mutex cache_mu;
-    static std::unordered_map<AxialKernelCacheKey, ConvKernel, AxialKernelCacheHash> cache_map;
-    static std::vector<AxialKernelCacheKey> cache_fifo;
-    constexpr std::size_t kMaxCacheEntries = 2048;
+    const std::size_t key_hash = AxialKernelCacheHash{}(key);
+    auto& shard = AxialKernelCacheStore::instance().shards[key_hash & (AxialKernelCacheStore::kNumShards - 1)];
 
     {
-        std::lock_guard<std::mutex> lk(cache_mu);
-        auto it = cache_map.find(key);
-        if (it != cache_map.end()) {
+        std::lock_guard<std::mutex> lk(shard.mu);
+        auto it = shard.map.find(key);
+        if (it != shard.map.end()) {
             return it->second;
         }
     }
@@ -1780,14 +1811,16 @@ inline ConvKernel axial_conv_kernel_impl(
         two_theta_deg, lf, ls, lr, dx, has_psol, psol, has_ssol, ssol, rs, rp, n_beta, need_raw_weight_sum);
 
     if (built.weights.size() <= 16384) {
-        std::lock_guard<std::mutex> lk(cache_mu);
-        if (cache_map.find(key) == cache_map.end()) {
-            if (cache_map.size() >= kMaxCacheEntries && !cache_fifo.empty()) {
-                cache_map.erase(cache_fifo.front());
-                cache_fifo.erase(cache_fifo.begin());
+        std::lock_guard<std::mutex> lk(shard.mu);
+        if (shard.map.find(key) == shard.map.end()) {
+            if (shard.count >= shard.ring.size()) {
+                shard.map.erase(shard.ring[shard.pos]);
+            } else {
+                ++shard.count;
             }
-            cache_map.emplace(key, built);
-            cache_fifo.push_back(key);
+            shard.ring[shard.pos] = key;
+            shard.pos = (shard.pos + 1) & (shard.ring.size() - 1);
+            shard.map.emplace(key, built);
         }
     }
     return built;
@@ -1978,12 +2011,72 @@ inline ConvKernel lpsd_kernel_impl(
     if (rs <= 0.0) throw std::invalid_argument("rs must be > 0");
     if (alpha_deg < 0.0 || gamma_deg < 0.0 || ls < 0.0) throw std::invalid_argument("LPSD dimensions must be >= 0");
 
+    // Thread-local 256-slot direct-mapped exact cache (avoids redundant 9409-ray integrations
+    // between compute_single_line_ymin_ref_peak_max and convolve_peak_pipeline_impl, and repeated calls).
+    struct LpsdCacheEntry {
+        bool valid = false;
+        double two_theta_deg = 0.0;
+        double alpha_deg = 0.0;
+        double gamma_deg = 0.0;
+        double ls = 0.0;
+        double dx = 0.0;
+        double rs = 0.0;
+        bool spill = false;
+        ConvKernel kern;
+    };
+    constexpr std::size_t kLpsdCacheSize = 256;
+    thread_local std::vector<LpsdCacheEntry> lpsd_cache(kLpsdCacheSize);
+    thread_local std::uint64_t tls_lpsd_gen = 0;
+    const std::uint64_t cur_phys_gen = g_physics_cache_gen.load(std::memory_order_relaxed);
+    if (tls_lpsd_gen != cur_phys_gen) {
+        std::fill(lpsd_cache.begin(), lpsd_cache.end(), LpsdCacheEntry{});
+        tls_lpsd_gen = cur_phys_gen;
+    }
+    auto d_bits = [](double v) noexcept -> std::uint64_t {
+        std::uint64_t u = 0;
+        std::memcpy(&u, &v, sizeof(u));
+        return u;
+    };
+    std::uint64_t h = d_bits(two_theta_deg) * 0x9e3779b97f4a7c15ULL;
+    h ^= d_bits(alpha_deg) * 0xbf58476d1ce4e5b9ULL;
+    h ^= d_bits(gamma_deg) * 0x94d049bb133111ebULL;
+    h ^= d_bits(ls) * 0x517cc1b727220a95ULL;
+    h ^= d_bits(dx) * 0x2545f4914f6cdd1dULL;
+    h ^= d_bits(rs) * 0x100000001b3ULL;
+    if (beam_spill_correct_intensity) h ^= 0x5555555555555555ULL;
+    h ^= (h >> 33);
+    LpsdCacheEntry& slot = lpsd_cache[static_cast<std::size_t>(h) & (kLpsdCacheSize - 1)];
+    if (slot.valid
+        && slot.two_theta_deg == two_theta_deg
+        && slot.alpha_deg == alpha_deg
+        && slot.gamma_deg == gamma_deg
+        && slot.ls == ls
+        && slot.dx == dx
+        && slot.rs == rs
+        && slot.spill == beam_spill_correct_intensity) {
+        return slot.kern;
+    }
+
+    auto store_lpsd_cache = [&](ConvKernel&& k_res) -> ConvKernel {
+        slot.valid = true;
+        slot.two_theta_deg = two_theta_deg;
+        slot.alpha_deg = alpha_deg;
+        slot.gamma_deg = gamma_deg;
+        slot.ls = ls;
+        slot.dx = dx;
+        slot.rs = rs;
+        slot.spill = beam_spill_correct_intensity;
+        slot.kern = k_res;
+        return std::move(k_res);
+    };
+
     const double spill_factor = beam_spill_correct_intensity
         ? lpsd_beam_spill_factor(two_theta_deg, alpha_deg, gamma_deg, ls, rs)
         : 1.0;
 
     if (alpha_deg == 0.0 || gamma_deg == 0.0 || ls == 0.0) {
-        return make_delta_kernel(dx, beam_spill_correct_intensity ? spill_factor : 1.0, spill_factor, 1.0);
+        return store_lpsd_cache(
+            make_delta_kernel(dx, beam_spill_correct_intensity ? spill_factor : 1.0, spill_factor, 1.0));
     }
 
     const double tth0 = two_theta_deg * kDegToRad;
@@ -2003,7 +2096,8 @@ inline ConvKernel lpsd_kernel_impl(
     const std::int64_t i_min = -i_side;
     const std::size_t n_out = static_cast<std::size_t>(2 * i_side + 1);
     const std::int64_t n_out_i = static_cast<std::int64_t>(n_out);
-    std::vector<double> out(n_out, 0.0);
+    thread_local std::vector<double> out;
+    out.assign(n_out, 0.0);
 
     const double eps_min = static_cast<double>(i_min) * dx;
     const double inv_dx = 1.0 / dx;
@@ -2065,12 +2159,13 @@ inline ConvKernel lpsd_kernel_impl(
     double sum_out = 0.0;
     for (double v : out) sum_out += v;
     if (sum_out <= 0.0) {
-        return make_delta_kernel(dx, beam_spill_correct_intensity ? spill_factor : 1.0, spill_factor, 1.0);
+        return store_lpsd_cache(
+            make_delta_kernel(dx, beam_spill_correct_intensity ? spill_factor : 1.0, spill_factor, 1.0));
     }
     const double kept_frac = kept_total / total_rays;
     const double eff_atten = beam_spill_correct_intensity ? spill_factor : kept_frac;
     const double target_area = beam_spill_correct_intensity ? spill_factor : 1.0;
-    return kernel_from_binned_weights(out, dx, -i_min, target_area, eff_atten);
+    return store_lpsd_cache(kernel_from_binned_weights(out, dx, -i_min, target_area, eff_atten));
 }
 
 inline ConvKernel gauss_kernel_impl(double fwhm, double dx, bool force_positive_fwhm) {
@@ -2448,8 +2543,7 @@ inline void linear_interp_grid(
                 if (xq >= u_grid[m_last]) {
                     res_out[i] = y_u[m_last];
                 } else {
-                    const double denom = u_grid[idx + 1] - u_grid[idx];
-                    const double frac = (denom > 0.0) ? ((xq - u_grid[idx]) / denom) : 0.0;
+                    const double frac = std::clamp((xq - u_grid[idx]) * inv_du, 0.0, 1.0);
                     res_out[i] = y_u[idx] * (1.0 - frac) + y_u[idx + 1] * frac;
                 }
             }
@@ -3157,6 +3251,7 @@ inline void convolve_peak_pipeline_impl(
         std::vector<ConvOpDesc> hat_ops;
         std::vector<ConvOpDesc> other_ops;
         std::vector<ConvOpDesc> instr_ops;
+        std::vector<ConvOpDesc> pref_ops;
         std::vector<ConvOpDesc> sample_ops_base;
         std::vector<ConvKernel> kerns;
         std::vector<ConvKernel> pref_kerns;
@@ -3209,7 +3304,7 @@ inline void convolve_peak_pipeline_impl(
         }
     }
 
-    bool all_linear = (y_init_opt == nullptr) && !ops.empty() && !has_stack_ops;
+    bool all_linear = (y_init_opt == nullptr) && (!ops.empty() || !pt.numerical_area) && !has_stack_ops;
     if (!has_rpn_pre && !has_rpn_exp_iir && !has_rpn_exp_geom && pre_kerns != nullptr) {
         for (const auto& op : ops) {
             if (op.kind == ConvOpKind::PRECOMPUTED_KERNEL) {
@@ -3297,8 +3392,8 @@ inline void convolve_peak_pipeline_impl(
                     break;
                 }
             }
-            auto hash_ops = [&](std::size_t count) noexcept -> std::uint64_t {
-                std::uint64_t h = x0_indep ? 0x123456789abcdef0ULL : dbl_to_key_bits(x0_val);
+            auto hash_ops_with_indep = [&](std::size_t count, bool is_indep) noexcept -> std::uint64_t {
+                std::uint64_t h = is_indep ? 0x123456789abcdef0ULL : dbl_to_key_bits(x0_val);
                 const std::uint64_t sdx_b = dbl_to_key_bits(step_dx);
                 h ^= (sdx_b * 0x9e3779b97f4a7c15ULL) ^ (sdx_b >> 32);
                 h ^= dbl_to_key_bits(rs) * 0xbf58476d1ce4e5b9ULL;
@@ -3309,6 +3404,9 @@ inline void convolve_peak_pipeline_impl(
                     for (int c = 0; c < 4; ++c) h ^= static_cast<std::uint64_t>(static_cast<std::uint32_t>(kops[idx].i32[c]));
                 }
                 return h;
+            };
+            auto hash_ops = [&](std::size_t count) noexcept -> std::uint64_t {
+                return hash_ops_with_indep(count, x0_indep);
             };
 
             bool can_cache_full = !(kops.size() == 1 && kops[0].kind == ConvOpKind::PRECOMPUTED_KERNEL);
@@ -3381,6 +3479,12 @@ inline void convolve_peak_pipeline_impl(
                 ConvKernel kern;
             };
             thread_local std::vector<FullEntry> full_ring(2048);
+            thread_local std::uint64_t tls_full_gen = 0;
+            const std::uint64_t cur_full_gen = g_physics_cache_gen.load(std::memory_order_relaxed);
+            if (tls_full_gen != cur_full_gen) {
+                std::fill(full_ring.begin(), full_ring.end(), FullEntry{});
+                tls_full_gen = cur_full_gen;
+            }
 
             std::uint64_t h_full = 0;
             if (can_cache_full) {
@@ -3476,12 +3580,21 @@ inline void convolve_peak_pipeline_impl(
                     thread_local std::vector<PrefEntry> pref_table;
                     if (pref_table.empty()) pref_table.resize(2048);
                     const std::size_t npref = kops.size() - 1;
-                    const std::uint64_t h = hash_ops(npref);
+                    bool pref_x0_indep = true;
+                    for (std::size_t idx = 0; idx < npref; ++idx) {
+                        if (kops[idx].kind == ConvOpKind::AXIAL_CONV || kops[idx].kind == ConvOpKind::CAPILLARY
+                            || kops[idx].kind == ConvOpKind::LPSD || kops[idx].kind == ConvOpKind::PRECOMPUTED_KERNEL
+                            || kops[idx].kind == ConvOpKind::STACKED_HATS) {
+                            pref_x0_indep = false;
+                            break;
+                        }
+                    }
+                    const std::uint64_t h = hash_ops_with_indep(npref, pref_x0_indep);
                     PrefEntry& pe = pref_table[h & 2047];
                     bool found = false;
                     bool zero_pref = false;
                     ConvKernel k_pref;
-                    if (pe.valid && pe.hash == h && pe.x0_v == x0_val && pe.dx_v == step_dx
+                    if (pe.valid && pe.hash == h && (pref_x0_indep || pe.x0_v == x0_val) && pe.dx_v == step_dx
                         && pe.rs_v == rs && pe.rp_v == rp && pe.ops_pref.size() == npref) {
                         bool eq = true;
                         for (std::size_t idx = 0; idx < npref; ++idx) {
@@ -3596,13 +3709,50 @@ inline void convolve_peak_pipeline_impl(
         bool has_k_instr = has_rpn_pre;
         ConvKernel k_instr_owned;
         const ConvKernel* k_instr_ptr = has_rpn_pre ? rpn_pre_k_ptr : nullptr;
+        bool split_pre_kern = false;
+        const ConvKernel* k_pref_split_ptr = nullptr;
+        ConvKernel k_pref_split_owned;
+        const double* split_pre_w = nullptr;
+        std::size_t split_pre_nw = 0;
+        std::int64_t split_pre_orig = 0;
+        double split_pre_area = 1.0;
+        std::uint32_t split_pre_id = 0;
         if (!has_rpn_pre && !has_rpn_exp_iir && !has_rpn_exp_geom) {
-            k_instr_ptr = compose_ops_ptr(instr_ops, dx, zero_sig, k_instr_owned);
-            has_k_instr = (k_instr_ptr != nullptr);
-            if (zero_sig) return;
-            if (has_k_instr && k_instr_ptr != &k_instr_owned) {
-                k_instr_owned = *k_instr_ptr;
-                k_instr_ptr = &k_instr_owned;
+            if (
+                !allow_core_tail
+                && instr_ops.size() >= 2
+                && instr_ops.back().kind == ConvOpKind::PRECOMPUTED_KERNEL
+                && pre_kerns != nullptr
+            ) {
+                const std::int32_t pk_id_i = instr_ops.back().i32[0];
+                const std::size_t pk_id_u = static_cast<std::size_t>(pk_id_i);
+                if (pk_id_i >= 0 && pk_id_u < pre_kerns->n_pre) {
+                    const std::int64_t s0 = pre_kerns->offsets[pk_id_u];
+                    const std::int64_t s1 = pre_kerns->offsets[pk_id_u + 1];
+                    const double* mp = pre_kerns->meta + pk_id_u * 3;
+                    if (s0 >= 0 && s1 > s0) {
+                        if (mp[2] == 0.0) return;
+                        bool pref_zero = false;
+                        std::vector<ConvOpDesc>& pref_ops = tls.pref_ops;
+                        pref_ops.assign(instr_ops.begin(), instr_ops.end() - 1);
+                        k_pref_split_ptr = compose_ops_ptr(pref_ops, dx, pref_zero, k_pref_split_owned);
+                        if (pref_zero) return;
+                        if (k_pref_split_ptr != nullptr) {
+                            split_pre_kern = true;
+                            has_k_instr = true;
+                            split_pre_w = pre_kerns->weights + s0;
+                            split_pre_nw = static_cast<std::size_t>(s1 - s0);
+                            split_pre_orig = static_cast<std::int64_t>(std::llround(mp[0]));
+                            split_pre_area = mp[1];
+                            split_pre_id = static_cast<std::uint32_t>(pk_id_i);
+                        }
+                    }
+                }
+            }
+            if (!split_pre_kern) {
+                k_instr_ptr = compose_ops_ptr(instr_ops, dx, zero_sig, k_instr_owned);
+                has_k_instr = (k_instr_ptr != nullptr);
+                if (zero_sig) return;
             }
         }
 
@@ -3632,11 +3782,18 @@ inline void convolve_peak_pipeline_impl(
         if (pt.kind == PeakKind::SPV || pt.kind == PeakKind::SPVII || pt.kind == PeakKind::PVII) {
             op_hw += 6.0 * (std::abs(pt.gauss_fwhm) + std::abs(pt.lor_fwhm));
         }
+        const bool no_conv_ops = (
+            ops.empty()
+            && !need_sub_hat
+            && !has_rpn_pre
+            && !has_rpn_exp_iir
+            && !has_rpn_exp_geom
+            && !has_k_instr
+            && sample_ops_base.empty()
+        );
         const bool can_trim_tail = (
             !need_sub_hat
             && !has_rpn_pre
-            && !has_rpn_exp_geom
-            && x0_val <= 180.0
             && !pt.numerical_area
             && !(normalize_output && has_ymin && ymin_on_ymax > 0.0)
         );
@@ -3645,7 +3802,7 @@ inline void convolve_peak_pipeline_impl(
             k_instr_m1 = eg_m1;
             k_instr_sd = eg_sd;
             k_instr_hw = eg_hw;
-        } else if (has_k_instr && k_instr_ptr != nullptr && !k_instr_ptr->weights.empty()) {
+        } else if (allow_core_tail && has_k_instr && k_instr_ptr != nullptr && !k_instr_ptr->weights.empty()) {
             const ConvKernel& k_instr = *k_instr_ptr;
             double k_wsum = 0.0;
             for (double w : k_instr.weights) k_wsum += w;
@@ -3670,10 +3827,12 @@ inline void convolve_peak_pipeline_impl(
         const double k_span_c = (has_k_instr && k_instr_ptr != nullptr) ? (static_cast<double>(k_instr_ptr->weights.size()) * dx) : 0.0;
         const double core_hw_c = std::max({0.85, 7.5 * h_eff_c, 2.25 * k_span_c}) + em_span_c;
         bool has_circles_instr = has_rpn_pre;
+        bool has_pre_op = split_pre_kern;
         for (const auto& op : instr_ops) {
-            if (op.kind == ConvOpKind::CIRCLES_CONV || op.kind == ConvOpKind::AXIAL_CONV || op.kind == ConvOpKind::PRECOMPUTED_KERNEL) {
+            if (op.kind == ConvOpKind::PRECOMPUTED_KERNEL) {
+                has_pre_op = true;
+            } else if (op.kind == ConvOpKind::CIRCLES_CONV || op.kind == ConvOpKind::AXIAL_CONV) {
                 has_circles_instr = true;
-                break;
             }
         }
         const double core_lo_c = has_rpn_exp_geom
@@ -3684,9 +3843,12 @@ inline void convolve_peak_pipeline_impl(
             : core_hw_c;
         bool core_tail_active = (
             allow_core_tail
+            && !has_pre_op
             && can_trim_tail
-            && (has_circles_instr || has_rpn_exp_geom)
-            && (has_k_instr || has_rpn_exp_geom)
+            && !has_rpn_exp_geom
+            && x0_val <= 180.0
+            && has_circles_instr
+            && has_k_instr
             && sample_ops_base.empty()
             && sub_circle_shift == 0.0
             && n_out >= 32
@@ -3694,7 +3856,7 @@ inline void convolve_peak_pipeline_impl(
             && (n_lo_full + n_hi_full + 1) >= 900
             && (pt.kind == PeakKind::PV || pt.kind == PeakKind::FP)
             && (pt.kind == PeakKind::FP || !(has_ymin && ymin_on_ymax > 0.0))
-            && (has_rpn_exp_geom || k_span_c <= 0.45 * core_hw_c)
+            && k_span_c <= 0.45 * core_hw_c
         );
         if (core_tail_active) {
             for (const auto& op : *ops_for_extra_ptr) {
@@ -3725,9 +3887,21 @@ inline void convolve_peak_pipeline_impl(
                     core_tail_active = false;
                 }
             } else {
-                double op_hw_lo = (has_rpn_pre || has_rpn_exp_iir || has_rpn_exp_geom) ? (has_rpn_exp_geom ? eg_hw_lo : 0.0) : op_hw;
-                double op_hw_hi = (has_rpn_pre || has_rpn_exp_iir || has_rpn_exp_geom) ? (has_rpn_exp_geom ? eg_hw_hi : 0.0) : op_hw;
-                if (has_k_instr && k_instr_ptr != nullptr && !k_instr_ptr->weights.empty()) {
+                double op_hw_lo = (has_rpn_pre || has_rpn_exp_iir || has_rpn_exp_geom)
+                    ? (has_rpn_exp_geom ? static_cast<double>(eg_pad_r) * dx : 0.0)
+                    : op_hw;
+                double op_hw_hi = (has_rpn_pre || has_rpn_exp_iir || has_rpn_exp_geom)
+                    ? (has_rpn_exp_geom ? static_cast<double>(eg_pad_l) * dx : 0.0)
+                    : op_hw;
+                if (split_pre_kern && k_pref_split_ptr != nullptr && !k_pref_split_ptr->weights.empty()) {
+                    const double kl = static_cast<double>(std::max<std::int64_t>(0, k_pref_split_ptr->origin_idx) + std::max<std::int64_t>(0, split_pre_orig)) * dx;
+                    const double kr = static_cast<double>(
+                        std::max<std::int64_t>(0, static_cast<std::int64_t>(k_pref_split_ptr->weights.size()) - 1 - k_pref_split_ptr->origin_idx)
+                        + std::max<std::int64_t>(0, static_cast<std::int64_t>(split_pre_nw) - 1 - split_pre_orig)
+                    ) * dx;
+                    op_hw_lo = std::max(op_hw_lo, kl);
+                    op_hw_hi = std::max(op_hw_hi, kr);
+                } else if (has_k_instr && k_instr_ptr != nullptr && !k_instr_ptr->weights.empty()) {
                     const double kl = static_cast<double>(std::max<std::int64_t>(0, k_instr_ptr->origin_idx)) * dx;
                     const double kr = static_cast<double>(std::max<std::int64_t>(0, static_cast<std::int64_t>(k_instr_ptr->weights.size()) - 1 - k_instr_ptr->origin_idx)) * dx;
                     op_hw_lo = std::max(op_hw_lo, kl);
@@ -3743,8 +3917,14 @@ inline void convolve_peak_pipeline_impl(
                     x_pk_min = std::min(x_pk_min, el.x0);
                     x_pk_max = std::max(x_pk_max, el.x0);
                 }
-                double inner_lo = std::max(span_lo, std::min(x_out_min, x_pk_min - 2.0) - op_hw_lo - 4.0 * dx);
-                double inner_hi = std::min(span_hi, std::max(x_out_max, x_pk_max + 2.0) + op_hw_hi + 4.0 * dx);
+                const bool tight_no_conv = (no_conv_ops && !pt.numerical_area);
+                const double tight_pad = normalize_output ? (4.0 * dx) : (1.5 * dx);
+                double inner_lo = tight_no_conv
+                    ? std::max(span_lo, ((has_ymin || normalize_output) ? std::min(x_out_min, x_pk_min - 2.0 * dx) : x_out_min) - tight_pad)
+                    : std::max(span_lo, std::min(x_out_min, x_pk_min - 2.0) - op_hw_lo - 4.0 * dx);
+                double inner_hi = tight_no_conv
+                    ? std::min(span_hi, ((has_ymin || normalize_output) ? std::max(x_out_max, x_pk_max + 2.0 * dx) : x_out_max) + tight_pad)
+                    : std::min(span_hi, std::max(x_out_max, x_pk_max + 2.0) + op_hw_hi + 4.0 * dx);
                 if (core_tail_active) {
                     inner_lo = std::max(inner_lo, x0_val - core_lo_c - k_instr_hw - 8.0 * dx);
                     inner_hi = std::min(inner_hi, x0_val + core_hi_c + k_instr_hw + 8.0 * dx);
@@ -3769,7 +3949,7 @@ inline void convolve_peak_pipeline_impl(
         for (std::int64_t i = -n_lo; i <= n_hi; ++i) {
             u_grid[static_cast<std::size_t>(i + n_lo)] = x0_val + static_cast<double>(i) * dx;
         }
-        if (trimmed_outer && (normalize_output || (has_ymin && ymin_on_ymax > 0.0))) {
+        if (trimmed_outer && normalize_output) {
             const bool store_tail_panels = (has_ymin && ymin_on_ymax > 0.0);
             static constexpr double gl_x[4] = {
                 -0.86113631159405257522,
@@ -3810,9 +3990,11 @@ inline void convolve_peak_pipeline_impl(
                     trim_tail_area += s_t;
                     return;
                 }
-                const std::size_t n_pan = static_cast<std::size_t>(
-                    std::clamp<int>(static_cast<int>(std::ceil((b - a) / std::max(1.5, 8.0 * dx))), 4, 10)
-                );
+                const std::size_t n_pan = no_conv_ops
+                    ? static_cast<std::size_t>(4)
+                    : static_cast<std::size_t>(
+                        std::clamp<int>(static_cast<int>(std::ceil((b - a) / std::max(1.5, 8.0 * dx))), 4, 10)
+                    );
                 const std::size_t n_pts_t = n_pan * 4;
                 const double h_t = (b - a) / static_cast<double>(n_pan);
                 const double hw_t = 0.5 * h_t;
@@ -3848,11 +4030,12 @@ inline void convolve_peak_pipeline_impl(
                         trim_tail_area += s_t;
                     }
                 } else {
+                    thread_local std::vector<ConvOpDesc> ex_t;
                     for (std::size_t ie = 0; ie < em_lines.size(); ++ie) {
                         const double wk = em_lines[ie].weight;
                         if (wk == 0.0) continue;
                         bool dt_out = false;
-                        std::vector<ConvOpDesc> ex_t;
+                        ex_t.clear();
                         eval_base_peak_grid_impl(
                             tls.tail_pts.data(), n_pts_t, dx, em_lines[ie].x0, pt,
                             em_lines[ie].comp_lor, em_lines[ie].comp_gauss, em_lines[ie].lh_ratio,
@@ -3897,6 +4080,14 @@ inline void convolve_peak_pipeline_impl(
         ConvKernel k_hat;
         std::size_t sub_off = 0;
         if (need_sub_hat) {
+            if (k_pref_split_ptr != nullptr && k_pref_split_ptr != &k_pref_split_owned) {
+                k_pref_split_owned = *k_pref_split_ptr;
+                k_pref_split_ptr = &k_pref_split_owned;
+            }
+            if (k_instr_ptr != nullptr && k_instr_ptr != &k_instr_owned) {
+                k_instr_owned = *k_instr_ptr;
+                k_instr_ptr = &k_instr_owned;
+            }
             sub = static_cast<std::size_t>(std::max<int>(1, static_cast<int>(std::ceil(dx / 0.005))));
             dx_s = dx / static_cast<double>(sub);
             double hat_hw = 0.0;
@@ -4013,10 +4204,149 @@ inline void convolve_peak_pipeline_impl(
                 }
             }
             if (!any_em_nz) return;
-        } else if (sub == 1 && !has_ymin && em_lines.empty()) {
+        } else if (
+            sub == 1
+            && !need_sub_hat
+            && em_lines.size() <= 1
+            && no_conv_ops
+            && !normalize_output
+            && !core_tail_active
+            && has_ymin
+            && ymin_on_ymax > 0.0
+            && !pt.more_accurate_voigt
+            && !pt.numerical_lor_gauss_conv
+            && !pt.numerical_area
+            && (pt.kind == PeakKind::FP || (pt.kind == PeakKind::PV && pt.lor_fwhm == 0.0 && pt.gauss_fwhm == 0.0))
+        ) {
+            if (em_lines.size() == 1 && em_lines[0].weight == 0.0) return;
+            parts_cnt = 1;
+            const double x0_l = em_lines.empty() ? x0_val : em_lines[0].x0;
+            const double cl_l = em_lines.empty() ? comp_lor_fwhm : em_lines[0].comp_lor;
+            const double cg_l = em_lines.empty() ? comp_gauss_fwhm : em_lines[0].comp_gauss;
+            const double lh_l = em_lines.empty() ? lh_ratio : em_lines[0].lh_ratio;
+            const double w0_l = em_lines.empty() ? 1.0 : em_lines[0].weight;
+
+            bool fast_pv_ok = false;
+            double hv_fast = 0.0;
+            double eta_fast = 0.0;
+            if (pt.kind == PeakKind::PV) {
+                if (pt.p[0] == 0.0) {
+                    use_delta = true;
+                } else {
+                    hv_fast = validate_width(pt.p[0] * lh_l, pt.force_positive_fwhm);
+                    eta_fast = std::clamp(pt.p[1], 0.0, 1.0);
+                    fast_pv_ok = true;
+                }
+            } else {
+                double eff_g = cg_l;
+                double eff_l = cl_l;
+                double pt_g = pt.gauss_fwhm;
+                double pt_l = pt.lor_fwhm;
+                const double l_scale = std::max(1.0, std::abs(eff_l) + std::abs(pt_l));
+                const double g_scale = std::max(1.0, std::abs(eff_g) + std::abs(pt_g));
+                if (std::abs(eff_g) > 0.0 && std::abs(eff_g) <= 1e-12 * l_scale) eff_g = 0.0;
+                if (std::abs(eff_l) > 0.0 && std::abs(eff_l) <= 1e-12 * g_scale) eff_l = 0.0;
+                if (std::abs(pt_g) > 0.0 && std::abs(pt_g) <= 1e-12 * l_scale) pt_g = 0.0;
+                if (std::abs(pt_l) > 0.0 && std::abs(pt_l) <= 1e-12 * g_scale) pt_l = 0.0;
+                if (eff_l + pt_l == 0.0 && eff_g == 0.0 && pt_g == 0.0) {
+                    use_delta = true;
+                } else if (pt.force_positive_fwhm || (eff_g >= 0.0 && pt_g >= 0.0 && eff_l >= 0.0 && pt_l >= 0.0)) {
+                    const double l_eff = pt.force_positive_fwhm ? std::abs(eff_l + pt_l) : (eff_l + pt_l);
+                    const double g_pt_v = pt.force_positive_fwhm ? std::abs(pt_g) : pt_g;
+                    const double g_eff = std::hypot(eff_g, g_pt_v);
+                    if (g_eff == 0.0) {
+                        hv_fast = validate_width(l_eff, pt.force_positive_fwhm);
+                        eta_fast = 1.0;
+                        fast_pv_ok = true;
+                    } else if (l_eff == 0.0) {
+                        hv_fast = validate_width(g_eff, pt.force_positive_fwhm);
+                        eta_fast = 0.0;
+                        fast_pv_ok = true;
+                    } else if (g_eff < (0.0005 / 0.9995) * l_eff) {
+                        const double t_v = l_eff / (g_eff + l_eff);
+                        const double u_v = std::clamp((t_v - 0.9995) / 0.0005, 0.0, 1.0);
+                        const double fh_v = VoigtSplineTables::last_fh() * (1.0 - u_v) + u_v;
+                        const double eta_v = VoigtSplineTables::last_feta() * (1.0 - u_v) + u_v;
+                        hv_fast = validate_width((g_eff + l_eff) * fh_v, pt.force_positive_fwhm);
+                        eta_fast = std::clamp(eta_v, 0.0, 1.0);
+                        fast_pv_ok = true;
+                    } else {
+                        const double total = g_eff + l_eff;
+                        const double t_v = std::min(l_eff / total, VoigtSplineTables::t_max());
+                        const auto& tbl = voigt_tables();
+                        hv_fast = validate_width(total * tbl.eval_fh(t_v), pt.force_positive_fwhm);
+                        eta_fast = std::clamp(tbl.eval_feta(t_v), 0.0, 1.0);
+                        fast_pv_ok = true;
+                    }
+                }
+            }
+            if (fast_pv_ok && !use_delta && n_u > 0) {
+                raw_sum.assign(n_u, 0.0);
+                const double inv_h = 1.0 / hv_fast;
+                const double gau_c = (1.0 - eta_fast) * (kG1 * inv_h);
+                const double lor_c = eta_fast * (kL1 * inv_h);
+                auto eval_pv_pt = [&](double xv) -> double {
+                    const double sdx = (xv - x0_l) * inv_h;
+                    const double dx2 = sdx * sdx;
+                    const double g_arg = kG2 * dx2;
+                    if (eta_fast == 0.0) {
+                        return (g_arg < 50.0) ? (w0_l * gau_c * std::exp(-g_arg)) : 0.0;
+                    }
+                    return w0_l * (lor_c / (1.0 + kL2 * dx2) + ((g_arg < 50.0) ? (gau_c * std::exp(-g_arg)) : 0.0));
+                };
+                const double ug0 = eval_grid[0];
+                std::int64_t ic = static_cast<std::int64_t>(std::llround((x0_l - ug0) / dx_s));
+                const std::int64_t nu_s = static_cast<std::int64_t>(n_u);
+                ic = std::clamp<std::int64_t>(ic, 0, nu_s - 1);
+                double ref_max_est = (has_ymin_ref && ymin_ref_peak_max > 0.0) ? ymin_ref_peak_max : 0.0;
+                const std::int64_t i_p0 = std::max<std::int64_t>(0, ic - 1);
+                const std::int64_t i_p1 = std::min<std::int64_t>(nu_s - 1, ic + 1);
+                for (std::int64_t i = i_p0; i <= i_p1; ++i) {
+                    const double pv = eval_pv_pt(eval_grid[static_cast<std::size_t>(i)]);
+                    raw_sum[static_cast<std::size_t>(i)] = pv;
+                    if (!(has_ymin_ref && ymin_ref_peak_max > 0.0)) {
+                        ref_max_est = std::max(ref_max_est, pv);
+                    }
+                }
+                const double thresh_est = ymin_on_ymax * ref_max_est;
+                const double stop_v = (dx <= 0.005) ? (0.949999 * thresh_est) : thresh_est;
+                const bool can_early_stop = (w0_l > 0.0 && thresh_est > 0.0);
+                for (std::int64_t i = i_p1 + 1; i < nu_s; ++i) {
+                    const double pv = eval_pv_pt(eval_grid[static_cast<std::size_t>(i)]);
+                    raw_sum[static_cast<std::size_t>(i)] = pv;
+                    if (can_early_stop && pv < stop_v) break;
+                }
+                for (std::int64_t i = i_p0 - 1; i >= 0; --i) {
+                    const double pv = eval_pv_pt(eval_grid[static_cast<std::size_t>(i)]);
+                    raw_sum[static_cast<std::size_t>(i)] = pv;
+                    if (can_early_stop && pv < stop_v) break;
+                }
+            } else {
+                use_delta = false;
+                eval_base_peak_grid_impl(
+                    eval_grid.data(), n_u, dx_s, x0_l, pt,
+                    cl_l, cg_l, lh_l,
+                    false, *ops_for_extra_ptr, raw_sum, use_delta, extra_sample_ops, tmp_buf, allow_core_tail);
+                if (w0_l != 1.0) {
+                    for (double& v : raw_sum) v *= w0_l;
+                }
+            }
+        } else if (sub == 1 && !need_sub_hat && em_lines.empty()) {
+            parts_cnt = 1;
             eval_base_peak_grid_impl(
                 eval_grid.data(), n_u, dx_s, x0_val, pt, comp_lor_fwhm, comp_gauss_fwhm, lh_ratio,
-                false, *ops_for_extra_ptr, raw_sum, use_delta, extra_sample_ops, tmp_buf);
+                false, *ops_for_extra_ptr, raw_sum, use_delta, extra_sample_ops, tmp_buf, allow_core_tail);
+        } else if (sub == 1 && !need_sub_hat && em_lines.size() == 1) {
+            if (em_lines[0].weight == 0.0) return;
+            parts_cnt = 1;
+            eval_base_peak_grid_impl(
+                eval_grid.data(), n_u, dx_s, em_lines[0].x0, pt,
+                em_lines[0].comp_lor, em_lines[0].comp_gauss, em_lines[0].lh_ratio,
+                false, *ops_for_extra_ptr, raw_sum, use_delta, extra_sample_ops, tmp_buf, allow_core_tail);
+            if (em_lines[0].weight != 1.0) {
+                const double w0 = em_lines[0].weight;
+                for (double& v : raw_sum) v *= w0;
+            }
         } else {
             auto push_part = [&](double w_p) -> std::vector<double>& {
                 if (tls.part_bufs.size() <= parts_cnt) {
@@ -4126,8 +4456,60 @@ inline void convolve_peak_pipeline_impl(
                 if (std::abs(sk.area - 1.0) > 1e-12) ascale *= sk.area;
             }
             if (has_rpn_exp_geom) {
-                apply_exp_geom_rpn_exact(res_u, ops, dx, rpn_pre_scale, eg_pad_l, eg_pad_r, cbuf);
+                bool can_knet_rpn = (eg_pad_l >= 0 && eg_pad_r >= 0);
+                if (can_knet_rpn) {
+                    for (const auto& rop : ops) {
+                        const auto rk = rop.kind;
+                        if (
+                            rk != ConvOpKind::EXP_CONV_CONST
+                            && rk != ConvOpKind::ONE_ON_X
+                            && rk != ConvOpKind::HAT
+                            && rk != ConvOpKind::GAUSS
+                            && rk != ConvOpKind::LOR
+                            && rk != ConvOpKind::CIRCLES_CONV
+                            && rk != ConvOpKind::STACK_PUSH
+                            && rk != ConvOpKind::STACK_BRING_2ND
+                            && rk != ConvOpKind::STACK_ADD_POP
+                            && rk != ConvOpKind::STACK_SCALE_TOP
+                        ) {
+                            can_knet_rpn = false;
+                            break;
+                        }
+                    }
+                }
+                const std::size_t knet_len = can_knet_rpn
+                    ? (static_cast<std::size_t>(eg_pad_l) + static_cast<std::size_t>(eg_pad_r) + 1U)
+                    : 0U;
+                if (can_knet_rpn && knet_len > 0 && knet_len <= 512 && knet_len <= res_u.size()) {
+                    thread_local std::vector<double> tls_delta;
+                    thread_local std::vector<double> tls_knet;
+                    tls_delta.assign(knet_len, 0.0);
+                    tls_delta[static_cast<std::size_t>(eg_pad_l)] = 1.0;
+                    apply_exp_geom_rpn_exact(tls_delta, ops, dx, rpn_pre_scale, 0, 0, tls_knet);
+                    if (tls_knet.size() == knet_len) {
+                        convolve_with_kernel_raw(
+                            res_u, tls_knet.data(), knet_len,
+                            static_cast<std::int64_t>(eg_pad_l), 1.0, false, cbuf);
+                        res_u.swap(cbuf);
+                    } else {
+                        apply_exp_geom_rpn_exact(res_u, ops, dx, rpn_pre_scale, eg_pad_l, eg_pad_r, cbuf);
+                        res_u.swap(cbuf);
+                    }
+                } else {
+                    apply_exp_geom_rpn_exact(res_u, ops, dx, rpn_pre_scale, eg_pad_l, eg_pad_r, cbuf);
+                    res_u.swap(cbuf);
+                }
+            } else if (split_pre_kern && k_pref_split_ptr != nullptr) {
+                if (!(k_pref_split_ptr->weights.size() == 1 && k_pref_split_ptr->origin_idx == 0 && k_pref_split_ptr->weights[0] == 1.0 && std::abs(k_pref_split_ptr->area - 1.0) <= 1e-15)) {
+                    convolve_with_kernel_vec(res_u, *k_pref_split_ptr, true, cbuf);
+                    res_u.swap(cbuf);
+                    if (std::abs(k_pref_split_ptr->area - 1.0) > 1e-12) ascale *= k_pref_split_ptr->area;
+                }
+                convolve_with_kernel_raw(
+                    res_u, split_pre_w, split_pre_nw, split_pre_orig, split_pre_area, true, cbuf,
+                    pre_kerns->uid, split_pre_id);
                 res_u.swap(cbuf);
+                if (std::abs(split_pre_area - 1.0) > 1e-12) ascale *= split_pre_area;
             } else if (has_k_instr && k_instr_ptr != nullptr) {
                 convolve_with_kernel_vec(res_u, *k_instr_ptr, true, cbuf);
                 res_u.swap(cbuf);
@@ -4141,12 +4523,46 @@ inline void convolve_peak_pipeline_impl(
             }
         };
 
+        const bool no_rest_ops = (
+            extra_sample_ops.empty()
+            && !has_rpn_pre
+            && !has_rpn_exp_iir
+            && !has_rpn_exp_geom
+            && !(has_k_instr && (k_instr_ptr != nullptr || split_pre_kern))
+            && sample_ops_base.empty()
+        );
         double retained_ratio = 1.0;
         double trim_tail_post_area = trim_tail_area;
         bool reused_conv_sum = false;
         double dummy_as = 1.0;
         double tail_thresh = 0.0;
         if (has_ymin && ymin_on_ymax > 0.0 && !use_delta && !raw_sum.empty()) {
+            if (!normalize_output && parts_cnt == 1 && no_rest_ops && !core_tail_active) {
+                double ref_max = ymin_ref_peak_max;
+                if (!(has_ymin_ref && ymin_ref_peak_max > 0.0)) {
+                    ref_max = 0.0;
+                    for (double v : raw_sum) ref_max = std::max(ref_max, v);
+                }
+                const double thresh = ymin_on_ymax * ref_max;
+                tail_thresh = thresh;
+                if (thresh > 0.0) {
+                    if (dx <= 0.005) {
+                        smooth_ymin_clip(raw_sum, thresh);
+                    } else {
+                        for (double& v : raw_sum) {
+                            if (v < thresh) v = 0.0;
+                        }
+                    }
+                    bool any_nz = false;
+                    for (double v : raw_sum) {
+                        if (v > 0.0) {
+                            any_nz = true;
+                            break;
+                        }
+                    }
+                    if (!any_nz) return;
+                }
+            } else {
             double pre_sum = 0.0;
             for (double v : raw_sum) pre_sum += v;
             const double pre_clip_area = pre_sum * dx + trim_tail_area;
@@ -4241,7 +4657,7 @@ inline void convolve_peak_pipeline_impl(
                         }
                     }
                     trim_tail_post_area = 0.0;
-                    if (core_tail_active) {
+                    if (core_tail_active || (no_conv_ops && dx <= 0.005)) {
                         const double tt_lo = 0.5 * thresh;
                         const double tt_inv = 1.0 / (thresh - tt_lo);
                         for (std::size_t q = 0; q < tls.tail_panel_vals.size(); ++q) {
@@ -4258,8 +4674,12 @@ inline void convolve_peak_pipeline_impl(
                             }
                         }
                     }
-                    retained_ratio = (post_sum * dx + trim_tail_post_area) / pre_clip_area;
-                    if (retained_ratio <= 0.0) return;
+                    if (normalize_output) {
+                        retained_ratio = (post_sum * dx + trim_tail_post_area) / pre_clip_area;
+                        if (retained_ratio <= 0.0) return;
+                    } else if (post_sum <= 0.0 && trim_tail_post_area <= 0.0) {
+                        return;
+                    }
                     if (same_as_raw) {
                         reused_conv_sum = true;
                     } else {
@@ -4269,12 +4689,15 @@ inline void convolve_peak_pipeline_impl(
                     reused_conv_sum = true;
                 }
             }
+            }
         }
 
         double area_scale_multiplier = 1.0;
         if (reused_conv_sum) {
             result_u.swap(tls.conv_sum);
             area_scale_multiplier = dummy_as;
+        } else if (no_rest_ops) {
+            result_u.swap(raw_sum);
         } else {
             apply_rest(raw_sum, result_u, area_scale_multiplier);
         }
@@ -5015,7 +5438,8 @@ inline double estimate_local_half_window(
     double ymin_on_ymax,
     bool unbounded_x,
     double min_step,
-    double pk_step_dx = 0.0
+    double pk_step_dx = 0.0,
+    bool has_real_ymin = false
 ) noexcept {
     double lor_w = std::abs(comp_lor) + std::abs(pt_r.lor_fwhm);
     double gauss_w = std::hypot(comp_gauss, pt_r.gauss_fwhm);
@@ -5030,11 +5454,29 @@ inline double estimate_local_half_window(
         lor_w += std::max(std::abs(pt_r.p[0]), std::abs(pt_r.p[1])) * std::abs(lh_ratio);
     }
     const double lor_wing = (lor_w > 0.0) ? (0.5 * lor_w * std::sqrt(std::max(1.0 / std::max(ymin_on_ymax, 1e-6) - 1.0, 1.0))) : 0.0;
-    const double gauss_wing = 5.0 * gauss_w;
+    const bool tight_ymin_gauss = (
+        has_real_ymin
+        && ymin_on_ymax > 0.0
+        && ops_r.empty()
+        && max_wppm_th2_range <= 0.0
+        && !pt_r.numerical_area
+        && !unbounded_x
+    );
+    const double gauss_wing = tight_ymin_gauss
+        ? (gauss_w * std::sqrt(std::max(1.0, -std::log(std::max(ymin_on_ymax * 0.2, 1e-12)) / kG2)))
+        : (5.0 * gauss_w);
     const double eff_dx = (pk_step_dx > 0.0) ? pk_step_dx : min_step;
     double fpa_pad = 0.0;
     for (const auto& op : ops_r) fpa_pad += estimate_op_half_width(op, tth_k, rs_mm, eff_dx);
-    const double raw_span = std::max(lor_wing, gauss_wing) + fpa_pad + 0.5;
+    const bool tight_gauss_win = (
+        ops_r.empty()
+        && max_wppm_th2_range <= 0.0
+        && !pt_r.numerical_area
+        && lor_w <= 1e-4
+        && !unbounded_x
+    );
+    const double pad_hw = (tight_gauss_win && tight_ymin_gauss) ? 0.02 : (tight_gauss_win ? 0.15 : 0.5);
+    const double raw_span = std::max(lor_wing, gauss_wing) + fpa_pad + pad_hw;
     const double non_fp_cap = (
         lor_w > 1.0
         || (
@@ -5042,9 +5484,10 @@ inline double estimate_local_half_window(
             && (pt_r.kind == PeakKind::PV || pt_r.kind == PeakKind::SPV || pt_r.kind == PeakKind::PVII || pt_r.kind == PeakKind::SPVII)
         )
     ) ? 60.0 : 18.0;
+    const double min_hw = (tight_gauss_win && tight_ymin_gauss) ? 0.15 : (tight_gauss_win ? 0.35 : 1.5);
     double half_win = (unbounded_x || fpa_pad > 18.0)
         ? std::max({1.5, 2.0 * min_step, raw_span})
-        : std::max(1.5, std::min(raw_span, non_fp_cap));
+        : std::max(min_hw, std::min(raw_span, non_fp_cap));
     if (max_wppm_th2_range > 0.0) {
         half_win = std::max(half_win, raw_span + max_wppm_th2_range);
     }
@@ -6400,8 +6843,10 @@ nb::ndarray<nb::numpy, double, nb::ndim<2>, nb::c_contig> build_peak_buffer_entr
 
         // Single-line anchor
         const double* em_lo_a = (em_lo_anchors != nullptr) ? (em_lo_anchors + a * k_all) : em_lo;
-        std::vector<double> comp_lors(k_all, 0.0);
-        std::vector<double> comp_gausss(k_all, 0.0);
+        thread_local std::vector<double> comp_lors;
+        thread_local std::vector<double> comp_gausss;
+        comp_lors.assign(k_all, 0.0);
+        comp_gausss.assign(k_all, 0.0);
         if (lam_ref != 0.0) {
             const double sc = (kMaToA / lam_ref) * std::tan(th_r) * kTwoRadToDeg;
             for (std::size_t j = 0; j < k_all; ++j) {
@@ -6979,7 +7424,8 @@ inline void eval_unconvolved_peak_profile(
     prof_out.resize(n);
     if (n == 0) return;
 
-    std::vector<double> tmp_buf;
+    thread_local std::vector<double> tmp_buf;
+    tmp_buf.clear();
     if (pt_r.kind == PeakKind::FP) {
         const double l_conv = pt_r.force_positive_fwhm ? std::abs(pt_r.lor_fwhm) : pt_r.lor_fwhm;
         const double g_conv = pt_r.force_positive_fwhm ? std::abs(pt_r.gauss_fwhm) : pt_r.gauss_fwhm;
@@ -7042,6 +7488,36 @@ inline void eval_unconvolved_peak_profile(
                 prof_out[i] = 0.5 * acc * (std::abs(e_hi[i] - e_lo[i]) / bw[i]);
             }
         }
+    } else if (
+        has_ymin_eff && ymin_on_ymax > 0.0 && !pt_r.numerical_area
+        && pt_r.kind == PeakKind::PV && pt_r.p[0] == 0.0 && pt_r.lor_fwhm == 0.0
+        && n >= 16 && x_shifted[n - 1] > x_shifted[0]
+    ) {
+        const double g_val = pt_r.force_positive_fwhm ? std::abs(pt_r.gauss_fwhm) : pt_r.gauss_fwhm;
+        if (g_val > 0.0) {
+            const double pk_top = kG1 / g_val;
+            const double ref_max = has_yref ? yref : pk_top;
+            const double thresh = ymin_on_ymax * ref_max;
+            const double ratio = (pk_top > 0.0 && thresh > 0.0) ? (thresh / pk_top) : 0.0;
+            if (ratio >= 1.0) {
+                std::fill(prof_out.begin(), prof_out.end(), 0.0);
+                return;
+            } else if (ratio > 0.0) {
+                const double half_cut = g_val * std::sqrt(-std::log(ratio) / kG2) + 1e-9;
+                const std::size_t j_lo = static_cast<std::size_t>(std::lower_bound(x_shifted, x_shifted + n, x0 - half_cut) - x_shifted);
+                const std::size_t j_hi = static_cast<std::size_t>(std::upper_bound(x_shifted, x_shifted + n, x0 + half_cut) - x_shifted);
+                std::fill(prof_out.begin(), prof_out.begin() + static_cast<std::ptrdiff_t>(j_lo), 0.0);
+                if (j_hi > j_lo) {
+                    eval_gaussian(x_shifted + j_lo, j_hi - j_lo, x0, g_val, pt_r.force_positive_fwhm, false, prof_out.data() + j_lo);
+                    for (std::size_t i = j_lo; i < j_hi; ++i) {
+                        if (prof_out[i] < thresh) prof_out[i] = 0.0;
+                    }
+                }
+                std::fill(prof_out.begin() + static_cast<std::ptrdiff_t>(j_hi), prof_out.end(), 0.0);
+                return;
+            }
+        }
+        eval_peak_type(pt_r, x_shifted, n, x0, comp_lor, comp_gauss, lh_ratio, prof_out.data(), tmp_buf);
     } else {
         eval_peak_type(pt_r, x_shifted, n, x0, comp_lor, comp_gauss, lh_ratio, prof_out.data(), tmp_buf);
     }
@@ -7316,6 +7792,187 @@ inline void synthesize_single_reflection_lines(
         return;
     }
 
+    // Ultra-fast exact symmetric path for single-line unconvolved FP Voigt/PV peaks
+    // on uniform grids (avoids x_loc_shifted, u_grid, prof_loc, and halves exp/div calls).
+    if (
+        in.k_em == 1
+        && ops_r.empty()
+        && w0 == w1
+        && is_unif
+        && inv_dx > 0.0
+        && eff_pk_step > 0.0
+        && in.ymin_on_ymax > 0.0
+        && !pt_r.numerical_area
+        && !pt_r.more_accurate_voigt
+        && !pt_r.numerical_lor_gauss_conv
+        && pt_r.kind == PeakKind::FP
+        && std::isfinite(comp_th2_row[0])
+        && in.em_w[0] > 0.0
+    ) {
+        const double th2_l0 = comp_th2_row[0];
+        const double w_k = in.em_w[0];
+        const double comp_lor = comp_l_row[0];
+        const double comp_gauss = comp_g_row[0];
+        const double lh_ratio = in.lh_ratios[0];
+        const double dx_line = 1.0 / inv_dx;
+        const double tth_k = th2_l0 + th2_off;
+        if (!(approx_peak_fwhm_cpp(pt_r, comp_lor, comp_gauss, lh_ratio) < 1.0 * dx_line)) {
+            double eff_g = comp_gauss;
+            double eff_l = comp_lor;
+            double pt_g = pt_r.gauss_fwhm;
+            double pt_l = pt_r.lor_fwhm;
+            const double l_scale = std::max(1.0, std::abs(eff_l) + std::abs(pt_l));
+            const double g_scale = std::max(1.0, std::abs(eff_g) + std::abs(pt_g));
+            if (std::abs(eff_g) > 0.0 && std::abs(eff_g) <= 1e-12 * l_scale) eff_g = 0.0;
+            if (std::abs(eff_l) > 0.0 && std::abs(eff_l) <= 1e-12 * g_scale) eff_l = 0.0;
+            if (std::abs(pt_g) > 0.0 && std::abs(pt_g) <= 1e-12 * l_scale) pt_g = 0.0;
+            if (std::abs(pt_l) > 0.0 && std::abs(pt_l) <= 1e-12 * g_scale) pt_l = 0.0;
+            if (
+                (eff_l + pt_l != 0.0 || eff_g != 0.0 || pt_g != 0.0)
+                && (pt_r.force_positive_fwhm || (eff_g >= 0.0 && pt_g >= 0.0 && eff_l >= 0.0 && pt_l >= 0.0))
+            ) {
+                const double l_eff = pt_r.force_positive_fwhm ? std::abs(eff_l + pt_l) : (eff_l + pt_l);
+                const double g_pt_v = pt_r.force_positive_fwhm ? std::abs(pt_g) : pt_g;
+                const double g_eff = std::hypot(eff_g, g_pt_v);
+                double hv_fast = 0.0;
+                double eta_fast = 0.0;
+                if (g_eff == 0.0) {
+                    hv_fast = validate_width(l_eff, pt_r.force_positive_fwhm);
+                    eta_fast = 1.0;
+                } else if (l_eff == 0.0) {
+                    hv_fast = validate_width(g_eff, pt_r.force_positive_fwhm);
+                    eta_fast = 0.0;
+                } else if (g_eff < (0.0005 / 0.9995) * l_eff) {
+                    const double t_v = l_eff / (g_eff + l_eff);
+                    const double u_v = std::clamp((t_v - 0.9995) / 0.0005, 0.0, 1.0);
+                    const double fh_v = VoigtSplineTables::last_fh() * (1.0 - u_v) + u_v;
+                    const double eta_v = VoigtSplineTables::last_feta() * (1.0 - u_v) + u_v;
+                    hv_fast = validate_width((g_eff + l_eff) * fh_v, pt_r.force_positive_fwhm);
+                    eta_fast = std::clamp(eta_v, 0.0, 1.0);
+                } else {
+                    const double total = g_eff + l_eff;
+                    const double t_v = std::min(l_eff / total, VoigtSplineTables::t_max());
+                    const auto& tbl = voigt_tables();
+                    hv_fast = validate_width(total * tbl.eval_fh(t_v), pt_r.force_positive_fwhm);
+                    eta_fast = std::clamp(tbl.eval_feta(t_v), 0.0, 1.0);
+                }
+                const double inv_h = 1.0 / hv_fast;
+                const double gau_c = (1.0 - eta_fast) * (kG1 * inv_h);
+                const double lor_c = eta_fast * (kL1 * inv_h);
+                const double val0 = w_k * (lor_c + gau_c);
+                const double thresh = in.ymin_on_ymax * val0;
+                const double stop_v = (eff_pk_step <= 0.005) ? (0.949999 * thresh) : thresh;
+                const double quick_hw = std::min(25.0, 6.0 * hv_fast + 8.0 * eff_pk_step + ((eta_fast > 1e-4) ? 5.0 * hv_fast : 0.0));
+                if (tth_k + quick_hw >= x_min && tth_k - quick_hw <= x_max) {
+                    thread_local std::vector<double> tls_half;
+                    tls_half.clear();
+                    tls_half.push_back(val0);
+                    bool closed_fast = false;
+                    const double step_inv_h = eff_pk_step * inv_h;
+                    for (std::int64_t j = 1; j <= 4096; ++j) {
+                        const double sdx = static_cast<double>(j) * step_inv_h;
+                        const double dx2 = sdx * sdx;
+                        const double g_arg = kG2 * dx2;
+                        const double pv = (eta_fast == 0.0)
+                            ? ((g_arg < 50.0) ? (w_k * gau_c * std::exp(-g_arg)) : 0.0)
+                            : (w_k * (lor_c / (1.0 + kL2 * dx2) + ((g_arg < 50.0) ? (gau_c * std::exp(-g_arg)) : 0.0)));
+                        if (pv < stop_v) {
+                            tls_half.push_back(0.0);
+                            closed_fast = true;
+                            break;
+                        }
+                        tls_half.push_back(pv);
+                    }
+                    if (closed_fast) {
+                        if (eff_pk_step <= 0.005 && thresh > 0.0) {
+                            smooth_ymin_clip(tls_half, thresh);
+                        }
+                        const std::int64_t j_max = static_cast<std::int64_t>(tls_half.size()) - 1;
+                        const double half_span = static_cast<double>(j_max) * eff_pk_step;
+                        const std::int64_t q_lo = std::max<std::int64_t>(
+                            0, static_cast<std::int64_t>(std::ceil(((tth_k - half_span) - x0_g) * inv_dx)));
+                        const std::int64_t q_hi = std::min<std::int64_t>(
+                            static_cast<std::int64_t>(in.n_x),
+                            static_cast<std::int64_t>(std::floor(((tth_k + half_span) - x0_g) * inv_dx)) + 1);
+                        if (q_hi > q_lo) {
+                            const double inv_pk_step = 1.0 / eff_pk_step;
+                            const double* h_ptr = tls_half.data();
+                            const std::int64_t h_sz = static_cast<std::int64_t>(tls_half.size());
+                            if (!accumulate_directly) {
+                                r_i_lo_out = q_lo;
+                                r_i_hi_out = q_hi;
+                                r_buf_out.resize(static_cast<std::size_t>(q_hi - q_lo));
+                            }
+                            if (std::abs(dx_line - eff_pk_step) <= 1e-12 * eff_pk_step) {
+                                const double xq0 = (x0_g + static_cast<double>(q_lo) * dx_line) - th2_off;
+                                const double pos0 = (xq0 - th2_l0) * inv_pk_step;
+                                std::int64_t k = static_cast<std::int64_t>(std::floor(pos0));
+                                const double frac = pos0 - static_cast<double>(k);
+                                const double w_a = intensity * (1.0 - frac);
+                                const double w_b = intensity * frac;
+                                if (accumulate_directly) {
+                                    for (std::int64_t q = q_lo; q < q_hi; ++q, ++k) {
+                                        const std::int64_t ak = (k >= 0) ? k : -k;
+                                        const std::int64_t ak1 = (k + 1 >= 0) ? (k + 1) : -(k + 1);
+                                        const double y0 = (ak < h_sz) ? h_ptr[ak] : 0.0;
+                                        const double y1 = (ak1 < h_sz) ? h_ptr[ak1] : 0.0;
+                                        y_calc_direct[static_cast<std::size_t>(q)] += w_a * y0 + w_b * y1;
+                                    }
+                                } else {
+                                    double* dst = r_buf_out.data();
+                                    for (std::int64_t q = q_lo; q < q_hi; ++q, ++k) {
+                                        const std::int64_t ak = (k >= 0) ? k : -k;
+                                        const std::int64_t ak1 = (k + 1 >= 0) ? (k + 1) : -(k + 1);
+                                        const double y0 = (ak < h_sz) ? h_ptr[ak] : 0.0;
+                                        const double y1 = (ak1 < h_sz) ? h_ptr[ak1] : 0.0;
+                                        dst[static_cast<std::size_t>(q - q_lo)] = w_a * y0 + w_b * y1;
+                                    }
+                                }
+                            } else {
+                                if (accumulate_directly) {
+                                    for (std::int64_t q = q_lo; q < q_hi; ++q) {
+                                        const double xq = (x0_g + static_cast<double>(q) * dx_line) - th2_off;
+                                        const double pos = (xq - th2_l0) * inv_pk_step;
+                                        const std::int64_t k = static_cast<std::int64_t>(std::floor(pos));
+                                        const double frac = pos - static_cast<double>(k);
+                                        const std::int64_t ak = (k >= 0) ? k : -k;
+                                        const std::int64_t ak1 = (k + 1 >= 0) ? (k + 1) : -(k + 1);
+                                        const double y0 = (ak < h_sz) ? h_ptr[ak] : 0.0;
+                                        const double y1 = (ak1 < h_sz) ? h_ptr[ak1] : 0.0;
+                                        y_calc_direct[static_cast<std::size_t>(q)] += intensity * (y0 * (1.0 - frac) + y1 * frac);
+                                    }
+                                } else {
+                                    double* dst = r_buf_out.data();
+                                    for (std::int64_t q = q_lo; q < q_hi; ++q) {
+                                        const double xq = (x0_g + static_cast<double>(q) * dx_line) - th2_off;
+                                        const double pos = (xq - th2_l0) * inv_pk_step;
+                                        const std::int64_t k = static_cast<std::int64_t>(std::floor(pos));
+                                        const double frac = pos - static_cast<double>(k);
+                                        const std::int64_t ak = (k >= 0) ? k : -k;
+                                        const std::int64_t ak1 = (k + 1 >= 0) ? (k + 1) : -(k + 1);
+                                        const double y0 = (ak < h_sz) ? h_ptr[ak] : 0.0;
+                                        const double y1 = (ak1 < h_sz) ? h_ptr[ak1] : 0.0;
+                                        dst[static_cast<std::size_t>(q - q_lo)] = intensity * (y0 * (1.0 - frac) + y1 * frac);
+                                    }
+                                }
+                            }
+                        }
+                        return;
+                    }
+                } else {
+                    // Quick check only if eta is non-trivial: verify edge value < stop_v before skipping
+                    const double sdx_q = quick_hw * inv_h;
+                    const double dx2_q = sdx_q * sdx_q;
+                    const double g_arg_q = kG2 * dx2_q;
+                    const double pv_q = (eta_fast == 0.0)
+                        ? ((g_arg_q < 50.0) ? (w_k * gau_c * std::exp(-g_arg_q)) : 0.0)
+                        : (w_k * (lor_c / (1.0 + kL2 * dx2_q) + ((g_arg_q < 50.0) ? (gau_c * std::exp(-g_arg_q)) : 0.0)));
+                    if (pv_q < stop_v) return;
+                }
+            }
+        }
+    }
+
     // Standard per-emission-line accumulation on localized window
     struct Chunk {
         std::int64_t i_lo;
@@ -7340,7 +7997,7 @@ inline void synthesize_single_reflection_lines(
         const double eff_ymin = (in.ymin_on_ymax > 0.0) ? in.ymin_on_ymax : 0.001;
         const double half_win = estimate_local_half_window(
             pt_r, ops_r, max_wppm_range, comp_lor, comp_gauss, lh_ratio,
-            tth_k, in.rs_mm, eff_ymin, unb, loc_dx, eff_pk_step);
+            tth_k, in.rs_mm, eff_ymin, unb, loc_dx, eff_pk_step, in.ymin_on_ymax > 0.0);
         if (tth_k + half_win < x_min || tth_k - half_win > x_max) continue;
 
         const CoreTailBounds* cb_in = (in.core_bounds_in != nullptr) ? (in.core_bounds_in + b * in.k_em + k_line) : nullptr;
@@ -8314,8 +8971,13 @@ nb::tuple ft_conv_kernels_packed_from_spec(
 #pragma omp parallel num_threads(nthreads) if(n_rows >= 4 && nthreads > 1)
 #endif
         {
+            const std::size_t n_half_fft = n_fft / 2;
+            const std::size_t n_quarter = n_fft / 4;
+            const std::size_t mask_half = n_half_fft - 1;
             std::vector<std::complex<double>> spec(n_half);
             std::vector<double> k_raw(n_fft);
+            std::vector<std::complex<double>> spec_half(n_quarter + 1);
+            std::vector<double> k_raw_half(n_half_fft > 0 ? n_half_fft : 1);
 #ifdef _OPENMP
 #pragma omp for schedule(static)
 #endif
@@ -8326,20 +8988,43 @@ nb::tuple ft_conv_kernels_packed_from_spec(
                 const double* re_p = re_mat_p + ru * n_half;
                 const double dc_r = re_p[0];
                 const double inv_dc = (normalize_dc && std::abs(dc_r) > 1e-30) ? (1.0 / dc_r) : 1.0;
-                for (std::size_t k = 0; k + 1 < n_half; ++k) {
-                    double v = re_p[k] * inv_dc;
-                    if (ft_min > 0.0 && v < ft_min) v = 0.0;
-                    spec[k] = std::complex<double>(v, 0.0);
-                }
-                spec[n_half - 1] = std::complex<double>(0.0, 0.0);
-                pocketfft::irfft_1d(spec.data(), n_fft, k_raw.data());
                 double* w_dst = w_dst_base + offs_p[ru];
                 double c_sum = 0.0;
-                for (std::int64_t j = -ch_r; j <= ch_r; ++j) {
-                    const std::size_t idx = static_cast<std::size_t>(2 * j) & mask;
-                    const double val = k_raw[idx];
-                    w_dst[static_cast<std::size_t>(j + ch_r)] = val;
-                    c_sum += val;
+                if (n_fft >= 4) {
+                    double v0 = re_p[0] * inv_dc;
+                    if (ft_min > 0.0 && v0 < ft_min) v0 = 0.0;
+                    spec_half[0] = std::complex<double>(0.5 * v0, 0.0);
+                    for (std::size_t k = 1; k < n_quarter; ++k) {
+                        double va = re_p[k] * inv_dc;
+                        if (ft_min > 0.0 && va < ft_min) va = 0.0;
+                        double vb = re_p[n_half_fft - k] * inv_dc;
+                        if (ft_min > 0.0 && vb < ft_min) vb = 0.0;
+                        spec_half[k] = std::complex<double>(0.5 * (va + vb), 0.0);
+                    }
+                    double vm = re_p[n_quarter] * inv_dc;
+                    if (ft_min > 0.0 && vm < ft_min) vm = 0.0;
+                    spec_half[n_quarter] = std::complex<double>(vm, 0.0);
+                    pocketfft::irfft_1d(spec_half.data(), n_half_fft, k_raw_half.data());
+                    for (std::int64_t j = -ch_r; j <= ch_r; ++j) {
+                        const std::size_t idx = static_cast<std::size_t>(j) & mask_half;
+                        const double val = k_raw_half[idx];
+                        w_dst[static_cast<std::size_t>(j + ch_r)] = val;
+                        c_sum += val;
+                    }
+                } else {
+                    for (std::size_t k = 0; k + 1 < n_half; ++k) {
+                        double v = re_p[k] * inv_dc;
+                        if (ft_min > 0.0 && v < ft_min) v = 0.0;
+                        spec[k] = std::complex<double>(v, 0.0);
+                    }
+                    spec[n_half - 1] = std::complex<double>(0.0, 0.0);
+                    pocketfft::irfft_1d(spec.data(), n_fft, k_raw.data());
+                    for (std::int64_t j = -ch_r; j <= ch_r; ++j) {
+                        const std::size_t idx = static_cast<std::size_t>(2 * j) & mask;
+                        const double val = k_raw[idx];
+                        w_dst[static_cast<std::size_t>(j + ch_r)] = val;
+                        c_sum += val;
+                    }
                 }
                 if (std::abs(c_sum) > 1e-30) {
                     const double inv = 1.0 / c_sum;
@@ -8982,7 +9667,9 @@ void compute_factored_stack_sf_impl(
                 for (std::size_t k = 0; k < len; ++k) {
                     t_iso_b[k] = std::exp(std::clamp(-beq_s * s2_b[k], -700.0, 700.0));
                 }
-                double ph_b[kTile], c_b[kTile], s_b[kTile];
+                double ph_b[kTile];
+                double c_b[kTile];
+                double s_b[kTile];
                 const Eigen::Index elen = static_cast<Eigen::Index>(len);
                 for (std::int64_t e = e0; e < e1; ++e) {
                     const double xe0 = orbs[static_cast<std::size_t>(e) * 3 + 0];
@@ -9321,7 +10008,9 @@ void compute_factored_stack_sf_impl(
                     w_iso_b[k] = kTwoPi * std::exp(std::clamp(-beq_s * s2_b[k], -700.0, 700.0));
                 }
                 {
-                    double ph_b[kTile], c_b[kTile], s_b[kTile];
+                    alignas(32) double ph_b[kTile];
+                alignas(32) double c_b[kTile];
+                alignas(32) double s_b[kTile];
                     const Eigen::Index elen = static_cast<Eigen::Index>(len);
                     for (std::int64_t e = e0; e < e1; ++e) {
                         const double xe0 = orbs[static_cast<std::size_t>(e) * 3 + 0];
@@ -9963,41 +10652,79 @@ void synthesize_phase_unbuffered_impl(
 #ifdef _OPENMP
     const int nthreads = allow_omp ? clamp_threads() : 1;
     if (allow_omp && in.n_r >= 2 && nthreads > 1) {
-        std::vector<std::vector<double>> locals(static_cast<std::size_t>(nthreads), std::vector<double>(in.n_x, 0.0));
+        constexpr std::size_t kChunkR = 64;
+        const std::size_t c_cap = std::min(kChunkR, in.n_r);
+        std::vector<std::int64_t> chunk_ilo(c_cap, 0);
+        std::vector<std::int64_t> chunk_ihi(c_cap, 0);
+        std::vector<std::vector<double>> chunk_bufs(c_cap);
         std::exception_ptr omp_exc;
         std::mutex omp_exc_mtx;
 #pragma omp parallel num_threads(nthreads)
         {
             const int tid = omp_get_thread_num();
-            double* y_loc = locals[static_cast<std::size_t>(tid)].data();
-            std::int64_t dummy_lo = 0, dummy_hi = 0;
-            std::vector<double> dummy_buf;
-#pragma omp for schedule(static, 1)
-            for (std::ptrdiff_t b = 0; b < static_cast<std::ptrdiff_t>(in.n_r); ++b) {
-                try {
-                    synthesize_single_reflection_lines(
-                        static_cast<std::size_t>(b), in, is_unif, x0_g, inv_dx,
-                        dummy_lo, dummy_hi, dummy_buf, true, y_loc);
-                } catch (...) {
-                    std::lock_guard<std::mutex> lk(omp_exc_mtx);
-                    if (!omp_exc) omp_exc = std::current_exception();
+            const std::size_t t_lo = (in.n_x * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nthreads);
+            const std::size_t t_hi = (in.n_x * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nthreads);
+            for (std::size_t b0 = 0; b0 < in.n_r; b0 += kChunkR) {
+                const std::size_t b_cnt = std::min(kChunkR, in.n_r - b0);
+#pragma omp for schedule(dynamic, 1)
+                for (std::ptrdiff_t bi = 0; bi < static_cast<std::ptrdiff_t>(b_cnt); ++bi) {
+                    try {
+                        const std::size_t bu = static_cast<std::size_t>(bi);
+                        chunk_ilo[bu] = 0;
+                        chunk_ihi[bu] = 0;
+                        chunk_bufs[bu].clear();
+                        synthesize_single_reflection_lines(
+                            b0 + bu, in, is_unif, x0_g, inv_dx,
+                            chunk_ilo[bu], chunk_ihi[bu], chunk_bufs[bu], false, nullptr);
+                    } catch (...) {
+                        std::lock_guard<std::mutex> lk(omp_exc_mtx);
+                        if (!omp_exc) omp_exc = std::current_exception();
+                    }
                 }
+                if (!omp_exc && t_hi > t_lo) {
+                    for (std::size_t bu = 0; bu < b_cnt; ++bu) {
+                        const std::vector<double>& rb = chunk_bufs[bu];
+                        if (rb.empty()) continue;
+                        const std::int64_t ilo = chunk_ilo[bu];
+                        const std::int64_t ihi = chunk_ihi[bu];
+                        if (ihi <= ilo) continue;
+                        const std::size_t ov_lo = std::max(t_lo, static_cast<std::size_t>(ilo));
+                        const std::size_t ov_hi = std::min(t_hi, static_cast<std::size_t>(ihi));
+                        if (ov_hi > ov_lo) {
+                            const std::size_t src_off = ov_lo - static_cast<std::size_t>(ilo);
+                            const std::size_t len = ov_hi - ov_lo;
+                            double* dst = y_calc + ov_lo;
+                            const double* src = rb.data() + src_off;
+                            for (std::size_t q = 0; q < len; ++q) {
+                                dst[q] += src[q];
+                            }
+                        }
+                    }
+                }
+#pragma omp barrier
+                if (omp_exc) break;
             }
         }
         if (omp_exc) std::rethrow_exception(omp_exc);
-        for (int tid = 0; tid < nthreads; ++tid) {
-            const double* y_loc = locals[static_cast<std::size_t>(tid)].data();
-            for (std::size_t i = 0; i < in.n_x; ++i) y_calc[i] += y_loc[i];
-        }
         return;
     }
 #else
     (void)allow_omp;
 #endif
-    std::int64_t dummy_lo = 0, dummy_hi = 0;
-    std::vector<double> dummy_buf;
+    std::int64_t r_ilo = 0, r_ihi = 0;
+    std::vector<double> r_buf;
     for (std::size_t b = 0; b < in.n_r; ++b) {
-        synthesize_single_reflection_lines(b, in, is_unif, x0_g, inv_dx, dummy_lo, dummy_hi, dummy_buf, true, y_calc);
+        r_ilo = 0;
+        r_ihi = 0;
+        r_buf.clear();
+        synthesize_single_reflection_lines(b, in, is_unif, x0_g, inv_dx, r_ilo, r_ihi, r_buf, false, nullptr);
+        if (!r_buf.empty() && r_ihi > r_ilo) {
+            const std::size_t n_loc = static_cast<std::size_t>(r_ihi - r_ilo);
+            double* dst = y_calc + static_cast<std::size_t>(r_ilo);
+            for (std::size_t q = 0; q < n_loc; ++q) {
+                dst[q] += r_buf[q];
+            }
+        }
     }
 }
 
@@ -10030,64 +10757,86 @@ void synthesize_phase_group_unbuffered_impl(
 #ifdef _OPENMP
     const int nthreads = allow_omp ? clamp_threads() : 1;
     if (allow_omp && nthreads > 1 && n_r >= 2 && (n_r * in_unit.k_em >= 4 || n_x >= 4096)) {
-        std::vector<std::vector<double>> tls_bufs(
-            static_cast<std::size_t>(nthreads),
-            std::vector<double>(n_group_evals * n_x, 0.0)
-        );
+        constexpr std::size_t kChunkR = 64;
+        const std::size_t c_cap = std::min(kChunkR, n_r);
+        std::vector<std::int64_t> chunk_ilo(c_cap, 0);
+        std::vector<std::int64_t> chunk_ihi(c_cap, 0);
+        std::vector<std::vector<double>> chunk_bufs(c_cap);
+        const bool split_by_g = (n_group_evals >= static_cast<std::size_t>(nthreads));
         std::exception_ptr omp_exc;
         std::mutex omp_exc_mtx;
 #pragma omp parallel num_threads(nthreads)
         {
             const int tid = omp_get_thread_num();
-            double* loc_bufs = tls_bufs[static_cast<std::size_t>(tid)].data();
-            std::vector<double> unit_buf;
+            const std::size_t g_lo = split_by_g
+                ? ((n_group_evals * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nthreads))
+                : 0;
+            const std::size_t g_hi = split_by_g
+                ? ((n_group_evals * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nthreads))
+                : n_group_evals;
+            const std::size_t t_lo = split_by_g
+                ? 0
+                : ((n_x * static_cast<std::size_t>(tid)) / static_cast<std::size_t>(nthreads));
+            const std::size_t t_hi = split_by_g
+                ? n_x
+                : ((n_x * static_cast<std::size_t>(tid + 1)) / static_cast<std::size_t>(nthreads));
+            for (std::size_t b0 = 0; b0 < n_r; b0 += kChunkR) {
+                const std::size_t b_cnt = std::min(kChunkR, n_r - b0);
 #pragma omp for schedule(dynamic, 1)
-            for (std::ptrdiff_t bi = 0; bi < static_cast<std::ptrdiff_t>(n_r); ++bi) {
-                try {
-                    const std::size_t b = static_cast<std::size_t>(bi);
-                    bool any_nz = false;
-                    for (std::size_t gi = 0; gi < n_group_evals; ++gi) {
-                        if (ev_intensities[eval_indices[gi] * n_r + b] != 0.0) {
-                            any_nz = true;
-                            break;
-                        }
-                    }
-                    if (!any_nz) continue;
-                    std::int64_t r_ilo = 0, r_ihi = 0;
-                    unit_buf.clear();
-                    synthesize_single_reflection_lines(
-                        b, in_unit, is_unif, x0_g, inv_dx,
-                        r_ilo, r_ihi, unit_buf, false, nullptr
-                    );
-                    if (!unit_buf.empty() && r_ihi > r_ilo) {
-                        const std::size_t n_loc = static_cast<std::size_t>(r_ihi - r_ilo);
-                        const std::size_t ilo_u = static_cast<std::size_t>(r_ilo);
+                for (std::ptrdiff_t bi = 0; bi < static_cast<std::ptrdiff_t>(b_cnt); ++bi) {
+                    try {
+                        const std::size_t bu = static_cast<std::size_t>(bi);
+                        const std::size_t b = b0 + bu;
+                        chunk_ilo[bu] = 0;
+                        chunk_ihi[bu] = 0;
+                        chunk_bufs[bu].clear();
+                        bool any_nz = false;
                         for (std::size_t gi = 0; gi < n_group_evals; ++gi) {
-                            const double inten = ev_intensities[eval_indices[gi] * n_r + b];
+                            if (ev_intensities[eval_indices[gi] * n_r + b] != 0.0) {
+                                any_nz = true;
+                                break;
+                            }
+                        }
+                        if (!any_nz) continue;
+                        synthesize_single_reflection_lines(
+                            b, in_unit, is_unif, x0_g, inv_dx,
+                            chunk_ilo[bu], chunk_ihi[bu], chunk_bufs[bu], false, nullptr
+                        );
+                    } catch (...) {
+                        std::lock_guard<std::mutex> lk(omp_exc_mtx);
+                        if (!omp_exc) omp_exc = std::current_exception();
+                    }
+                }
+                if (!omp_exc && g_hi > g_lo && t_hi > t_lo) {
+                    for (std::size_t bu = 0; bu < b_cnt; ++bu) {
+                        const std::vector<double>& rb = chunk_bufs[bu];
+                        if (rb.empty()) continue;
+                        const std::int64_t ilo = chunk_ilo[bu];
+                        const std::int64_t ihi = chunk_ihi[bu];
+                        if (ihi <= ilo) continue;
+                        const std::size_t ov_lo = std::max(t_lo, static_cast<std::size_t>(ilo));
+                        const std::size_t ov_hi = std::min(t_hi, static_cast<std::size_t>(ihi));
+                        if (ov_hi <= ov_lo) continue;
+                        const std::size_t b = b0 + bu;
+                        const std::size_t src_off = ov_lo - static_cast<std::size_t>(ilo);
+                        const std::size_t len = ov_hi - ov_lo;
+                        const double* src = rb.data() + src_off;
+                        for (std::size_t gi = g_lo; gi < g_hi; ++gi) {
+                            const std::size_t e_idx = eval_indices[gi];
+                            const double inten = ev_intensities[e_idx * n_r + b];
                             if (inten == 0.0) continue;
-                            double* dst = loc_bufs + gi * n_x + ilo_u;
-                            for (std::size_t q = 0; q < n_loc; ++q) {
-                                dst[q] += inten * unit_buf[q];
+                            double* dst = eval_bufs + e_idx * n_x + ov_lo;
+                            for (std::size_t q = 0; q < len; ++q) {
+                                dst[q] += inten * src[q];
                             }
                         }
                     }
-                } catch (...) {
-                    std::lock_guard<std::mutex> lk(omp_exc_mtx);
-                    if (!omp_exc) omp_exc = std::current_exception();
                 }
+#pragma omp barrier
+                if (omp_exc) break;
             }
         }
         if (omp_exc) std::rethrow_exception(omp_exc);
-        for (int tid = 0; tid < nthreads; ++tid) {
-            const double* loc_bufs = tls_bufs[static_cast<std::size_t>(tid)].data();
-            for (std::size_t gi = 0; gi < n_group_evals; ++gi) {
-                double* dst = eval_bufs + eval_indices[gi] * n_x;
-                const double* src = loc_bufs + gi * n_x;
-                for (std::size_t q = 0; q < n_x; ++q) {
-                    dst[q] += src[q];
-                }
-            }
-        }
         return;
     }
 #endif
@@ -10164,6 +10913,27 @@ void synthesize_phase_groups_flat_omp_impl(
     const std::uint64_t ev_pre_uid_base = (ev_pre_spans_ptr != nullptr && n_evals > 0)
         ? next_prekern_uid(static_cast<std::uint64_t>(n_evals))
         : 0;
+    std::vector<std::uint64_t> ev_pre_uids(n_evals, 0);
+    if (ev_pre_uid_base != 0) {
+        for (std::size_t e = 0; e < n_evals; ++e) {
+            const std::int64_t o0 = ev_pre_spans_ptr[e * 4 + 0];
+            const std::int64_t o1 = ev_pre_spans_ptr[e * 4 + 1];
+            const std::int64_t o2 = ev_pre_spans_ptr[e * 4 + 2];
+            const std::int64_t n_pe = ev_pre_spans_ptr[e * 4 + 3];
+            if (n_pe < 0) continue;
+            std::uint64_t uid_e = ev_pre_uid_base + static_cast<std::uint64_t>(e);
+            for (std::size_t ep = 0; ep < e; ++ep) {
+                if (ev_pre_spans_ptr[ep * 4 + 0] == o0
+                    && ev_pre_spans_ptr[ep * 4 + 1] == o1
+                    && ev_pre_spans_ptr[ep * 4 + 2] == o2
+                    && ev_pre_spans_ptr[ep * 4 + 3] == n_pe) {
+                    uid_e = ev_pre_uids[ep];
+                    break;
+                }
+            }
+            ev_pre_uids[e] = uid_e;
+        }
+    }
     auto set_pre = [&](UnbufferedInputs& u, std::size_t e_idx) {
         if (ev_pre_spans_ptr != nullptr && ev_pre_offs_ptr != nullptr && ev_pre_weights_ptr != nullptr && ev_pre_meta_ptr != nullptr) {
             const std::int64_t n_pe = ev_pre_spans_ptr[e_idx * 4 + 3];
@@ -10172,7 +10942,7 @@ void synthesize_phase_groups_flat_omp_impl(
                 u.pre_kerns.weights = ev_pre_weights_ptr + ev_pre_spans_ptr[e_idx * 4 + 1];
                 u.pre_kerns.meta = ev_pre_meta_ptr + ev_pre_spans_ptr[e_idx * 4 + 2] * 3;
                 u.pre_kerns.n_pre = static_cast<std::size_t>(n_pe);
-                u.pre_kerns.uid = ev_pre_uid_base + static_cast<std::uint64_t>(e_idx);
+                u.pre_kerns.uid = ev_pre_uids[e_idx];
             }
         }
     };
@@ -10207,7 +10977,26 @@ void synthesize_phase_groups_flat_omp_impl(
             if (cell_eval_mask[e] != 0) cell_evals.push_back(e);
         }
     }
-    const bool use_cell_rep = (has_base_sl && cell_evals.size() >= 2);
+    bool has_pre_op_b = false;
+    if (base_in.op_offs != nullptr && base_in.op_kinds != nullptr && n_r > 0) {
+        const std::size_t n_ops_tot_b = static_cast<std::size_t>(base_in.op_offs[n_r]);
+        for (std::size_t oi = 0; oi < n_ops_tot_b; ++oi) {
+            if (base_in.op_kinds[oi] == static_cast<std::int32_t>(ConvOpKind::PRECOMPUTED_KERNEL)) {
+                has_pre_op_b = true;
+                break;
+            }
+        }
+    }
+    bool cell_has_dyn_pre = false;
+    if (has_base_sl && ev_pre_spans_ptr != nullptr) {
+        for (std::size_t e : cell_evals) {
+            if (ev_pre_spans_ptr[e * 4 + 3] >= 0) {
+                cell_has_dyn_pre = true;
+                break;
+            }
+        }
+    }
+    const bool use_cell_rep = (has_base_sl && cell_evals.size() >= 2 && !has_pre_op_b && !cell_has_dyn_pre);
     if (use_cell_rep) {
         b_to_sl.assign(n_r, -1);
         for (std::size_t si = 0; si < n_base_slices; ++si) {
@@ -10237,86 +11026,125 @@ void synthesize_phase_groups_flat_omp_impl(
 
 #ifdef _OPENMP
     if (nthreads > 1 && tot_tasks >= 2) {
-        std::vector<std::vector<double>> tls_bufs(
-            static_cast<std::size_t>(nthreads),
-            std::vector<double>(n_evals * n_x, 0.0)
+        struct FlatSlotResult {
+            std::int64_t ilo = 0;
+            std::int64_t ihi = 0;
+            std::vector<double> vals;
+        };
+        struct FlatCellResult {
+            int mode = 0; // 0 = empty, 1 = can_rep, 2 = per-eval fallback
+            std::size_t rep_e = 0;
+            double dth_rep = 0.0;
+            double b_spks_v = 0.0;
+            double b_tpo = 0.0;
+            std::int64_t ilo0 = 0;
+            std::int64_t ihi0 = 0;
+            std::int64_t off0 = 0;
+            bool has_rep = false;
+            std::int64_t rep_ilo = 0;
+            std::int64_t rep_ihi = 0;
+            std::vector<double> rep_vals;
+            std::vector<FlatSlotResult> eval_slices;
+        };
+        const std::size_t slots_per_b = n_active_groups + (use_cell_rep ? 1 : 0);
+        const std::size_t est_slices_per_b = std::max<std::size_t>(
+            1, n_active_groups + (use_cell_rep ? cell_evals.size() : 0));
+        const std::size_t b_chunk = std::min(
+            n_r,
+            std::max<std::size_t>(1, std::min<std::size_t>(64, 512 / est_slices_per_b))
         );
+        std::vector<FlatSlotResult> grp_slots(b_chunk * n_active_groups);
+        std::vector<FlatCellResult> cell_slots(use_cell_rep ? b_chunk : 0);
+        std::vector<std::vector<std::size_t>> eval_to_groups(n_evals);
+        for (std::size_t g_i = 0; g_i < n_active_groups; ++g_i) {
+            for (std::size_t e : active_groups[g_i]) {
+                eval_to_groups[e].push_back(g_i);
+            }
+        }
+        std::vector<std::int64_t> eval_to_cell_idx(n_evals, -1);
+        if (use_cell_rep) {
+            for (std::size_t ci = 0; ci < cell_evals.size(); ++ci) {
+                eval_to_cell_idx[cell_evals[ci]] = static_cast<std::int64_t>(ci);
+            }
+        }
+        const std::size_t n_tiles_x = (n_evals >= static_cast<std::size_t>(nthreads))
+            ? static_cast<std::size_t>(1)
+            : static_cast<std::size_t>(nthreads);
+        const std::size_t n_red_tasks = n_evals * n_tiles_x;
+
         std::exception_ptr omp_exc;
         std::mutex omp_exc_mtx;
 #pragma omp parallel num_threads(nthreads)
         {
-            const int tid = omp_get_thread_num();
-            double* loc_bufs = tls_bufs[static_cast<std::size_t>(tid)].data();
-            std::vector<double> unit_buf;
-#pragma omp for schedule(dynamic, 4)
-            for (std::ptrdiff_t b_i = 0; b_i < static_cast<std::ptrdiff_t>(n_r); ++b_i) {
-                try {
-                    const std::size_t b = static_cast<std::size_t>(b_i);
-                    for (std::size_t g_i = 0; g_i < n_active_groups; ++g_i) {
-                        const auto& grp = active_groups[g_i];
-                        bool any_nz = false;
-                        for (std::size_t e : grp) {
-                            if (ev_int[e * n_r + b] != 0.0) {
-                                any_nz = true;
-                                break;
-                            }
-                        }
-                        if (!any_nz) continue;
+            for (std::size_t b0 = 0; b0 < n_r; b0 += b_chunk) {
+                const std::size_t b_cnt = std::min(b_chunk, n_r - b0);
+                const std::size_t tot_work = b_cnt * slots_per_b;
+#pragma omp for schedule(dynamic, 1)
+                for (std::ptrdiff_t wi = 0; wi < static_cast<std::ptrdiff_t>(tot_work); ++wi) {
+                    try {
+                        const std::size_t wu = static_cast<std::size_t>(wi);
+                        const std::size_t b_idx = wu / slots_per_b;
+                        const std::size_t slot_i = wu % slots_per_b;
+                        const std::size_t b = b0 + b_idx;
 
-                        const std::size_t rep = grp[0];
-                        UnbufferedInputs in_unit = base_in;
-                        in_unit.th2_0 = ev_th2_0 + rep * n_r;
-                        in_unit.th2_off = ev_th2_off + rep * n_r;
-                        in_unit.intensities = nullptr;
-                        in_unit.pk_steps = ev_pk + rep * n_r;
-                        in_unit.loc_dxs = ev_ldx + rep * n_r;
-                        in_unit.unbounded_x = ev_unb + rep * n_r;
-                        in_unit.em_th2_0 = ev_em_th + rep * n_r * k_em;
-                        in_unit.em_lor = ev_em_l + rep * n_r * k_em;
-                        in_unit.em_gauss = ev_em_g + rep * n_r * k_em;
-                        in_unit.pt_params = ev_pt_p + rep * n_r * 4;
-                        in_unit.pt_lor = ev_pt_l + rep * n_r;
-                        in_unit.pt_gauss = ev_pt_g + rep * n_r;
-                        if (ev_op_f64_ptr != nullptr) {
-                            in_unit.op_f64 = ev_op_f64_ptr + rep * ev_op_f64_stride;
-                        }
-                        if (ev_wppm_params_ptr != nullptr && in_unit.has_wppm) {
-                            in_unit.wppm_params = ev_wppm_params_ptr + rep * ev_wppm_stride;
-                        }
-                        set_pre(in_unit, rep);
-
-                        std::int64_t r_ilo = 0, r_ihi = 0;
-                        unit_buf.clear();
-                        synthesize_single_reflection_lines(
-                            b, in_unit, is_unif, x0_g, inv_dx,
-                            r_ilo, r_ihi, unit_buf, false, nullptr
-                        );
-                        if (!unit_buf.empty() && r_ihi > r_ilo) {
-                            const std::size_t n_loc = static_cast<std::size_t>(r_ihi - r_ilo);
-                            const std::size_t ilo_u = static_cast<std::size_t>(r_ilo);
+                        if (slot_i < n_active_groups) {
+                            FlatSlotResult& out = grp_slots[b_idx * n_active_groups + slot_i];
+                            out.ilo = 0;
+                            out.ihi = 0;
+                            out.vals.clear();
+                            const auto& grp = active_groups[slot_i];
+                            bool any_nz = false;
                             for (std::size_t e : grp) {
-                                const double inten = ev_int[e * n_r + b];
-                                if (inten == 0.0) continue;
-                                double* dst = loc_bufs + e * n_x + ilo_u;
-                                for (std::size_t q = 0; q < n_loc; ++q) {
-                                    dst[q] += inten * unit_buf[q];
+                                if (ev_int[e * n_r + b] != 0.0) {
+                                    any_nz = true;
+                                    break;
                                 }
                             }
-                        }
-                    }
+                            if (!any_nz) continue;
 
-                    if (use_cell_rep) {
-                        bool any_cnz = false;
-                        for (std::size_t e : cell_evals) {
-                            if (ev_int[e * n_r + b] != 0.0) {
-                                any_cnz = true;
-                                break;
+                            const std::size_t rep = grp[0];
+                            UnbufferedInputs in_unit = base_in;
+                            in_unit.th2_0 = ev_th2_0 + rep * n_r;
+                            in_unit.th2_off = ev_th2_off + rep * n_r;
+                            in_unit.intensities = nullptr;
+                            in_unit.pk_steps = ev_pk + rep * n_r;
+                            in_unit.loc_dxs = ev_ldx + rep * n_r;
+                            in_unit.unbounded_x = ev_unb + rep * n_r;
+                            in_unit.em_th2_0 = ev_em_th + rep * n_r * k_em;
+                            in_unit.em_lor = ev_em_l + rep * n_r * k_em;
+                            in_unit.em_gauss = ev_em_g + rep * n_r * k_em;
+                            in_unit.pt_params = ev_pt_p + rep * n_r * 4;
+                            in_unit.pt_lor = ev_pt_l + rep * n_r;
+                            in_unit.pt_gauss = ev_pt_g + rep * n_r;
+                            if (ev_op_f64_ptr != nullptr) {
+                                in_unit.op_f64 = ev_op_f64_ptr + rep * ev_op_f64_stride;
                             }
-                        }
-                        if (any_cnz) {
+                            if (ev_wppm_params_ptr != nullptr && in_unit.has_wppm) {
+                                in_unit.wppm_params = ev_wppm_params_ptr + rep * ev_wppm_stride;
+                            }
+                            set_pre(in_unit, rep);
+
+                            synthesize_single_reflection_lines(
+                                b, in_unit, is_unif, x0_g, inv_dx,
+                                out.ilo, out.ihi, out.vals, false, nullptr
+                            );
+                        } else {
+                            FlatCellResult& cr = cell_slots[b_idx];
+                            cr.mode = 0;
+                            cr.has_rep = false;
+                            cr.rep_vals.clear();
+                            bool any_cnz = false;
+                            for (std::size_t e : cell_evals) {
+                                if (ev_int[e * n_r + b] != 0.0) {
+                                    any_cnz = true;
+                                    break;
+                                }
+                            }
+                            if (!any_cnz) continue;
+
                             const std::int64_t sl_idx = b_to_sl[b];
                             const double b_spks_v = base_spks[b];
-                            bool can_rep = (sl_idx >= 0 && b_spks_v != 0.0);
+                            bool can_rep = (sl_idx >= 0 && b_spks_v != 0.0 && !has_pre_op_b && ev_pre_spans_ptr == nullptr);
                             std::size_t rep_e = cell_evals[0];
                             double max_abs_dth = -1.0;
                             double dth_rep = 0.0;
@@ -10337,6 +11165,7 @@ void synthesize_phase_groups_flat_omp_impl(
                                 const std::int32_t o1_b = (base_in.op_offs != nullptr) ? base_in.op_offs[b + 1] : 0;
                                 const std::int32_t w0_b = (base_in.has_wppm && base_in.wppm_offs != nullptr) ? base_in.wppm_offs[b] : 0;
                                 const std::int32_t w1_b = (base_in.has_wppm && base_in.wppm_offs != nullptr) ? base_in.wppm_offs[b + 1] : 0;
+                                bool need_op_colin_chk = false;
                                 for (std::size_t e : cell_evals) {
                                     if (std::abs(ev_pk[e * n_r + b] - b_pk) > pk_tol
                                         || std::abs(ev_ldx[e * n_r + b] - b_ldx) > ldx_tol
@@ -10359,9 +11188,14 @@ void synthesize_phase_groups_flat_omp_impl(
                                         const double* op_b = base_in.op_f64 + static_cast<std::size_t>(o0_b) * 8;
                                         const std::size_t n_op_d = static_cast<std::size_t>(o1_b - o0_b) * 8;
                                         for (std::size_t di = 0; di < n_op_d; ++di) {
-                                            if (std::abs(op_e[di] - op_b[di]) > 1e-9 * std::max(1.0, std::abs(op_b[di]))) {
-                                                can_rep = false;
-                                                break;
+                                            const double d_op = std::abs(op_e[di] - op_b[di]);
+                                            const double sc_op = std::max(1.0, std::abs(op_b[di]));
+                                            if (d_op > 1e-9 * sc_op) {
+                                                if (d_op > 1e-3 * sc_op) {
+                                                    can_rep = false;
+                                                    break;
+                                                }
+                                                need_op_colin_chk = true;
                                             }
                                         }
                                         if (!can_rep) break;
@@ -10370,8 +11204,8 @@ void synthesize_phase_groups_flat_omp_impl(
                                         const double* wp_e = ev_wppm_params_ptr + e * ev_wppm_stride + static_cast<std::size_t>(w0_b) * 12;
                                         const double* wp_b = base_in.wppm_params + static_cast<std::size_t>(w0_b) * 12;
                                         const std::size_t n_wp_d = static_cast<std::size_t>(w1_b - w0_b) * 12;
-                                        for (std::size_t wi = 0; wi < n_wp_d; ++wi) {
-                                            if (std::abs(wp_e[wi] - wp_b[wi]) > 1e-9 * std::max(1.0, std::abs(wp_b[wi]))) {
+                                        for (std::size_t wi_w = 0; wi_w < n_wp_d; ++wi_w) {
+                                            if (std::abs(wp_e[wi_w] - wp_b[wi_w]) > 1e-9 * std::max(1.0, std::abs(wp_b[wi_w]))) {
                                                 can_rep = false;
                                                 break;
                                             }
@@ -10384,6 +11218,25 @@ void synthesize_phase_groups_flat_omp_impl(
                                         max_abs_dth = adth;
                                         rep_e = e;
                                         dth_rep = dth;
+                                    }
+                                }
+                                if (can_rep && need_op_colin_chk && max_abs_dth > 1e-13) {
+                                    const double* op_rep = ev_op_f64_ptr + rep_e * ev_op_f64_stride + static_cast<std::size_t>(o0_b) * 8;
+                                    const double* op_b = base_in.op_f64 + static_cast<std::size_t>(o0_b) * 8;
+                                    const std::size_t n_op_d = static_cast<std::size_t>(o1_b - o0_b) * 8;
+                                    const double inv_dr = 1.0 / dth_rep;
+                                    for (std::size_t e : cell_evals) {
+                                        if (e == rep_e) continue;
+                                        const double rat_e = ((ev_th2_0[e * n_r + b] + ev_th2_off[e * n_r + b]) - b_tpo) * inv_dr;
+                                        const double* op_e = ev_op_f64_ptr + e * ev_op_f64_stride + static_cast<std::size_t>(o0_b) * 8;
+                                        for (std::size_t di = 0; di < n_op_d; ++di) {
+                                            const double err = std::abs((op_e[di] - op_b[di]) - rat_e * (op_rep[di] - op_b[di]));
+                                            if (err > 1e-7 * std::max(1.0, std::abs(op_b[di]))) {
+                                                can_rep = false;
+                                                break;
+                                            }
+                                        }
+                                        if (!can_rep) break;
                                     }
                                 }
                             }
@@ -10414,59 +11267,33 @@ void synthesize_phase_groups_flat_omp_impl(
                                         in_unit.wppm_params = ev_wppm_params_ptr + rep_e * ev_wppm_stride;
                                     }
                                     set_pre(in_unit, rep_e);
-                                    std::int64_t r_ilo = 0, r_ihi = 0;
-                                    unit_buf.clear();
                                     synthesize_single_reflection_lines(
                                         b, in_unit, is_unif, x0_g, inv_dx,
-                                        r_ilo, r_ihi, unit_buf, false, nullptr
+                                        cr.rep_ilo, cr.rep_ihi, cr.rep_vals, false, nullptr
                                     );
-                                    const bool has_rep = (!unit_buf.empty() && r_ihi > r_ilo);
-                                    const std::size_t n_loc = has_rep ? static_cast<std::size_t>(r_ihi - r_ilo) : 0;
-                                    const std::size_t ilo_u = has_rep ? static_cast<std::size_t>(r_ilo) : 0;
-                                    const std::size_t n_loc0 = static_cast<std::size_t>(ihi0 - ilo0);
-                                    const std::size_t ilo0_u = static_cast<std::size_t>(ilo0);
-                                    const double* u0_ptr = base_sl_vals + off0;
-                                    const double inv_spks = 1.0 / b_spks_v;
-                                    const double inv_dth_rep = 1.0 / dth_rep;
-                                    const double b_tpo = base_th2_plus_off[b];
-                                    for (std::size_t e : cell_evals) {
-                                        const double inten_e = ev_int[e * n_r + b];
-                                        if (inten_e == 0.0) continue;
-                                        double* dst_base = loc_bufs + e * n_x;
-                                        if (e == rep_e) {
-                                            if (has_rep) {
-                                                double* dst = dst_base + ilo_u;
-                                                for (std::size_t q = 0; q < n_loc; ++q) {
-                                                    dst[q] += inten_e * unit_buf[q];
-                                                }
-                                            }
-                                        } else {
-                                            const double alpha = ((ev_th2_0[e * n_r + b] + ev_th2_off[e * n_r + b]) - b_tpo) * inv_dth_rep;
-                                            const double c_rep = inten_e * alpha;
-                                            const double c_u0 = inten_e * (1.0 - alpha) * inv_spks;
-                                            if (has_rep && c_rep != 0.0) {
-                                                double* dst = dst_base + ilo_u;
-                                                for (std::size_t q = 0; q < n_loc; ++q) {
-                                                    dst[q] += c_rep * unit_buf[q];
-                                                }
-                                            }
-                                            if (c_u0 != 0.0) {
-                                                double* dst0 = dst_base + ilo0_u;
-                                                for (std::size_t q = 0; q < n_loc0; ++q) {
-                                                    dst0[q] += c_u0 * u0_ptr[q];
-                                                }
-                                            }
-                                        }
-                                    }
-                                    can_rep = true;
+                                    cr.has_rep = (!cr.rep_vals.empty() && cr.rep_ihi > cr.rep_ilo);
+                                    cr.rep_e = rep_e;
+                                    cr.dth_rep = dth_rep;
+                                    cr.b_spks_v = b_spks_v;
+                                    cr.b_tpo = base_th2_plus_off[b];
+                                    cr.ilo0 = ilo0;
+                                    cr.ihi0 = ihi0;
+                                    cr.off0 = off0;
+                                    cr.mode = 1;
                                 } else {
                                     can_rep = false;
                                 }
                             }
                             if (!can_rep) {
-                                for (std::size_t e : cell_evals) {
-                                    const double inten = ev_int[e * n_r + b];
-                                    if (inten == 0.0) continue;
+                                cr.mode = 2;
+                                cr.eval_slices.resize(cell_evals.size());
+                                for (std::size_t ci = 0; ci < cell_evals.size(); ++ci) {
+                                    FlatSlotResult& es = cr.eval_slices[ci];
+                                    es.ilo = 0;
+                                    es.ihi = 0;
+                                    es.vals.clear();
+                                    const std::size_t e = cell_evals[ci];
+                                    if (ev_int[e * n_r + b] == 0.0) continue;
                                     UnbufferedInputs in_unit = base_in;
                                     in_unit.th2_0 = ev_th2_0 + e * n_r;
                                     in_unit.th2_off = ev_th2_off + e * n_r;
@@ -10487,38 +11314,127 @@ void synthesize_phase_groups_flat_omp_impl(
                                         in_unit.wppm_params = ev_wppm_params_ptr + e * ev_wppm_stride;
                                     }
                                     set_pre(in_unit, e);
-                                    std::int64_t r_ilo = 0, r_ihi = 0;
-                                    unit_buf.clear();
                                     synthesize_single_reflection_lines(
                                         b, in_unit, is_unif, x0_g, inv_dx,
-                                        r_ilo, r_ihi, unit_buf, false, nullptr
+                                        es.ilo, es.ihi, es.vals, false, nullptr
                                     );
-                                    if (!unit_buf.empty() && r_ihi > r_ilo) {
-                                        const std::size_t n_loc = static_cast<std::size_t>(r_ihi - r_ilo);
-                                        const std::size_t ilo_u = static_cast<std::size_t>(r_ilo);
-                                        double* dst = loc_bufs + e * n_x + ilo_u;
-                                        for (std::size_t q = 0; q < n_loc; ++q) {
-                                            dst[q] += inten * unit_buf[q];
+                                }
+                            }
+                        }
+                    } catch (...) {
+                        std::lock_guard<std::mutex> lk(omp_exc_mtx);
+                        if (!omp_exc) omp_exc = std::current_exception();
+                    }
+                }
+                if (!omp_exc) {
+#pragma omp for schedule(static)
+                    for (std::ptrdiff_t ri = 0; ri < static_cast<std::ptrdiff_t>(n_red_tasks); ++ri) {
+                        const std::size_t ru = static_cast<std::size_t>(ri);
+                        const std::size_t e = ru / n_tiles_x;
+                        const std::size_t tx = ru % n_tiles_x;
+                        const std::size_t t_lo = (n_x * tx) / n_tiles_x;
+                        const std::size_t t_hi = (n_x * (tx + 1)) / n_tiles_x;
+                        if (t_hi <= t_lo) continue;
+                        double* dst_base = eval_bufs + e * n_x;
+                        for (std::size_t g_i : eval_to_groups[e]) {
+                            for (std::size_t b_idx = 0; b_idx < b_cnt; ++b_idx) {
+                                const FlatSlotResult& sr = grp_slots[b_idx * n_active_groups + g_i];
+                                if (sr.vals.empty() || sr.ihi <= sr.ilo) continue;
+                                const double inten = ev_int[e * n_r + (b0 + b_idx)];
+                                if (inten == 0.0) continue;
+                                const std::size_t ov_lo = std::max(t_lo, static_cast<std::size_t>(sr.ilo));
+                                const std::size_t ov_hi = std::min(t_hi, static_cast<std::size_t>(sr.ihi));
+                                if (ov_hi > ov_lo) {
+                                    const std::size_t src_off = ov_lo - static_cast<std::size_t>(sr.ilo);
+                                    const std::size_t len = ov_hi - ov_lo;
+                                    double* dst = dst_base + ov_lo;
+                                    const double* src = sr.vals.data() + src_off;
+                                    for (std::size_t q = 0; q < len; ++q) {
+                                        dst[q] += inten * src[q];
+                                    }
+                                }
+                            }
+                        }
+                        if (use_cell_rep) {
+                            const std::int64_t ci = eval_to_cell_idx[e];
+                            if (ci >= 0) {
+                                const std::size_t cu = static_cast<std::size_t>(ci);
+                                for (std::size_t b_idx = 0; b_idx < b_cnt; ++b_idx) {
+                                    const std::size_t b = b0 + b_idx;
+                                    const double inten_e = ev_int[e * n_r + b];
+                                    if (inten_e == 0.0) continue;
+                                    const FlatCellResult& cr = cell_slots[b_idx];
+                                    if (cr.mode == 1) {
+                                        if (e == cr.rep_e) {
+                                            if (cr.has_rep) {
+                                                const std::size_t ov_lo = std::max(t_lo, static_cast<std::size_t>(cr.rep_ilo));
+                                                const std::size_t ov_hi = std::min(t_hi, static_cast<std::size_t>(cr.rep_ihi));
+                                                if (ov_hi > ov_lo) {
+                                                    const std::size_t src_off = ov_lo - static_cast<std::size_t>(cr.rep_ilo);
+                                                    const std::size_t len = ov_hi - ov_lo;
+                                                    double* dst = dst_base + ov_lo;
+                                                    const double* src = cr.rep_vals.data() + src_off;
+                                                    for (std::size_t q = 0; q < len; ++q) {
+                                                        dst[q] += inten_e * src[q];
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            const double alpha = ((ev_th2_0[e * n_r + b] + ev_th2_off[e * n_r + b]) - cr.b_tpo) / cr.dth_rep;
+                                            const double c_rep = inten_e * alpha;
+                                            const double c_u0 = inten_e * (1.0 - alpha) / cr.b_spks_v;
+                                            if (cr.has_rep && c_rep != 0.0) {
+                                                const std::size_t ov_lo = std::max(t_lo, static_cast<std::size_t>(cr.rep_ilo));
+                                                const std::size_t ov_hi = std::min(t_hi, static_cast<std::size_t>(cr.rep_ihi));
+                                                if (ov_hi > ov_lo) {
+                                                    const std::size_t src_off = ov_lo - static_cast<std::size_t>(cr.rep_ilo);
+                                                    const std::size_t len = ov_hi - ov_lo;
+                                                    double* dst = dst_base + ov_lo;
+                                                    const double* src = cr.rep_vals.data() + src_off;
+                                                    for (std::size_t q = 0; q < len; ++q) {
+                                                        dst[q] += c_rep * src[q];
+                                                    }
+                                                }
+                                            }
+                                            if (c_u0 != 0.0) {
+                                                const std::size_t ov_lo = std::max(t_lo, static_cast<std::size_t>(cr.ilo0));
+                                                const std::size_t ov_hi = std::min(t_hi, static_cast<std::size_t>(cr.ihi0));
+                                                if (ov_hi > ov_lo) {
+                                                    const std::size_t src_off = ov_lo - static_cast<std::size_t>(cr.ilo0);
+                                                    const std::size_t len = ov_hi - ov_lo;
+                                                    double* dst0 = dst_base + ov_lo;
+                                                    const double* u0_ptr = base_sl_vals + cr.off0 + src_off;
+                                                    for (std::size_t q = 0; q < len; ++q) {
+                                                        dst0[q] += c_u0 * u0_ptr[q];
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } else if (cr.mode == 2 && cu < cr.eval_slices.size()) {
+                                        const FlatSlotResult& es = cr.eval_slices[cu];
+                                        if (!es.vals.empty() && es.ihi > es.ilo) {
+                                            const std::size_t ov_lo = std::max(t_lo, static_cast<std::size_t>(es.ilo));
+                                            const std::size_t ov_hi = std::min(t_hi, static_cast<std::size_t>(es.ihi));
+                                            if (ov_hi > ov_lo) {
+                                                const std::size_t src_off = ov_lo - static_cast<std::size_t>(es.ilo);
+                                                const std::size_t len = ov_hi - ov_lo;
+                                                double* dst = dst_base + ov_lo;
+                                                const double* src = es.vals.data() + src_off;
+                                                for (std::size_t q = 0; q < len; ++q) {
+                                                    dst[q] += inten_e * src[q];
+                                                }
+                                            }
                                         }
                                     }
                                 }
                             }
                         }
                     }
-                } catch (...) {
-                    std::lock_guard<std::mutex> lk(omp_exc_mtx);
-                    if (!omp_exc) omp_exc = std::current_exception();
                 }
+                if (omp_exc) break;
             }
         }
         if (omp_exc) std::rethrow_exception(omp_exc);
-        const std::size_t tot_len = n_evals * n_x;
-        for (int tid = 0; tid < nthreads; ++tid) {
-            const double* src = tls_bufs[static_cast<std::size_t>(tid)].data();
-            for (std::size_t q = 0; q < tot_len; ++q) {
-                eval_bufs[q] += src[q];
-            }
-        }
         return;
     }
 #endif
@@ -10644,56 +11560,67 @@ void compute_sf_batch_impl(
             std::vector<std::uint8_t> used_op;
             for (std::size_t s = 0; s < n_sites; ++s) {
                 centro_offs[s] = static_cast<std::int64_t>(centro_reps.size());
-                if (is_aniso[s] == 0) {
-                    const std::int64_t e0 = o_offs[s];
-                    const std::int64_t e1 = o_offs[s + 1];
-                    const std::size_t m = static_cast<std::size_t>(std::max<std::int64_t>(0, e1 - e0));
-                    if (m >= 2 && (m % 2) == 0) {
-                        used_op.assign(m, 0);
-                        std::size_t n_pairs = 0;
-                        bool grad_ok = (compute_grad && rot_st != nullptr);
-                        const std::size_t base_r = centro_reps.size();
-                        for (std::size_t a = 0; a < m; ++a) {
-                            if (used_op[a]) continue;
-                            const std::int64_t ea = e0 + static_cast<std::int64_t>(a);
-                            const double* oa = orbs + static_cast<std::size_t>(ea) * 3;
-                            bool found = false;
-                            for (std::size_t b = a + 1; b < m; ++b) {
-                                if (used_op[b]) continue;
-                                const std::int64_t eb = e0 + static_cast<std::int64_t>(b);
-                                const double* ob = orbs + static_cast<std::size_t>(eb) * 3;
-                                const double sx = oa[0] + ob[0];
-                                const double sy = oa[1] + ob[1];
-                                const double sz = oa[2] + ob[2];
-                                if (std::abs(sx - std::round(sx)) < 1e-11
-                                    && std::abs(sy - std::round(sy)) < 1e-11
-                                    && std::abs(sz - std::round(sz)) < 1e-11) {
-                                    used_op[a] = 1;
-                                    used_op[b] = 1;
-                                    centro_reps.push_back(ea);
-                                    ++n_pairs;
-                                    if (grad_ok) {
-                                        const double* ra = rot_st + static_cast<std::size_t>(ea) * 9;
-                                        const double* rb = rot_st + static_cast<std::size_t>(eb) * 9;
-                                        for (int d = 0; d < 9; ++d) {
-                                            if (std::abs(ra[d] + rb[d]) > 1e-11) {
-                                                grad_ok = false;
-                                                break;
-                                            }
+                const std::int64_t e0 = o_offs[s];
+                const std::int64_t e1 = o_offs[s + 1];
+                const std::size_t m = static_cast<std::size_t>(std::max<std::int64_t>(0, e1 - e0));
+                const bool aniso_s = (is_aniso[s] != 0);
+                if (m >= 2 && (m % 2) == 0 && (!aniso_s || u_st != nullptr)) {
+                    used_op.assign(m, 0);
+                    std::size_t n_pairs = 0;
+                    bool grad_ok = (compute_grad && rot_st != nullptr);
+                    const std::size_t base_r = centro_reps.size();
+                    for (std::size_t a = 0; a < m; ++a) {
+                        if (used_op[a]) continue;
+                        const std::int64_t ea = e0 + static_cast<std::int64_t>(a);
+                        const double* oa = orbs + static_cast<std::size_t>(ea) * 3;
+                        const double* ua = aniso_s ? (u_st + static_cast<std::size_t>(ea) * 9) : nullptr;
+                        bool found = false;
+                        for (std::size_t b = a + 1; b < m; ++b) {
+                            if (used_op[b]) continue;
+                            const std::int64_t eb = e0 + static_cast<std::int64_t>(b);
+                            const double* ob = orbs + static_cast<std::size_t>(eb) * 3;
+                            const double sx = oa[0] + ob[0];
+                            const double sy = oa[1] + ob[1];
+                            const double sz = oa[2] + ob[2];
+                            if (std::abs(sx - std::round(sx)) < 1e-11
+                                && std::abs(sy - std::round(sy)) < 1e-11
+                                && std::abs(sz - std::round(sz)) < 1e-11) {
+                                if (aniso_s) {
+                                    const double* ub = u_st + static_cast<std::size_t>(eb) * 9;
+                                    bool u_match = true;
+                                    for (int d = 0; d < 9; ++d) {
+                                        if (std::abs(ua[d] - ub[d]) > 1e-11) {
+                                            u_match = false;
+                                            break;
                                         }
                                     }
-                                    found = true;
-                                    break;
+                                    if (!u_match) continue;
                                 }
+                                used_op[a] = 1;
+                                used_op[b] = 1;
+                                centro_reps.push_back(ea);
+                                ++n_pairs;
+                                if (grad_ok) {
+                                    const double* ra = rot_st + static_cast<std::size_t>(ea) * 9;
+                                    const double* rb = rot_st + static_cast<std::size_t>(eb) * 9;
+                                    for (int d = 0; d < 9; ++d) {
+                                        if (std::abs(ra[d] + rb[d]) > 1e-11) {
+                                            grad_ok = false;
+                                            break;
+                                        }
+                                    }
+                                }
+                                found = true;
+                                break;
                             }
-                            if (!found) break;
                         }
-                        if (n_pairs * 2 == m) {
-                            site_centro[s] = 1;
-                            if (grad_ok) site_centro_grad[s] = 1;
-                        } else {
-                            centro_reps.resize(base_r);
-                        }
+                        if (!found) break;
+                    }
+                    if (n_pairs * 2 == m) {
+                        site_centro[s] = 1;
+                        if (grad_ok) site_centro_grad[s] = 1;
+                    } else {
+                        centro_reps.resize(base_r);
                     }
                 }
             }
@@ -10748,24 +11675,71 @@ void compute_sf_batch_impl(
             double sa_b[kTile] = {}, sb_b[kTile] = {};
 
             if (is_aniso[s] != 0) {
-                for (std::int64_t e = e0; e < e1; ++e) {
-                    const double xe0 = orbs[static_cast<std::size_t>(e) * 3 + 0];
-                    const double xe1 = orbs[static_cast<std::size_t>(e) * 3 + 1];
-                    const double xe2 = orbs[static_cast<std::size_t>(e) * 3 + 2];
-                    const double* ue = u_st + static_cast<std::size_t>(e) * 9;
-                    const double u00 = ue[0], u01 = ue[1], u02 = ue[2];
-                    const double u10 = ue[3], u11 = ue[4], u12 = ue[5];
-                    const double u20 = ue[6], u21 = ue[7], u22 = ue[8];
+                double ph_b[kTile];
+                double ex_b[kTile];
+                double te_b[kTile];
+                double c_b[kTile];
+                double s_b[kTile];
+                const Eigen::Index elen = static_cast<Eigen::Index>(len);
+                if (site_centro[s] != 0) {
+                    const std::int64_t c0 = centro_offs[s];
+                    const std::int64_t c1 = centro_offs[s + 1];
+                    for (std::int64_t ci = c0; ci < c1; ++ci) {
+                        const std::int64_t e = centro_reps[static_cast<std::size_t>(ci)];
+                        const double xe0 = orbs[static_cast<std::size_t>(e) * 3 + 0];
+                        const double xe1 = orbs[static_cast<std::size_t>(e) * 3 + 1];
+                        const double xe2 = orbs[static_cast<std::size_t>(e) * 3 + 2];
+                        const double* ue = u_st + static_cast<std::size_t>(e) * 9;
+                        const double u00 = ue[0], u01 = ue[1], u02 = ue[2];
+                        const double u10 = ue[3], u11 = ue[4], u12 = ue[5];
+                        const double u20 = ue[6], u21 = ue[7], u22 = ue[8];
+                        for (std::size_t k = 0; k < len; ++k) {
+                            ph_b[k] = kTwoPi * (hi_b[k] * xe0 + ki_b[k] * xe1 + li_b[k] * xe2);
+                            const double qx = qx_b[k], qy = qy_b[k], qz = qz_b[k];
+                            const double q_u_q =
+                                qx * (u00 * qx + u01 * qy + u02 * qz) +
+                                qy * (u10 * qx + u11 * qy + u12 * qz) +
+                                qz * (u20 * qx + u21 * qy + u22 * qz);
+                            ex_b[k] = std::clamp(kMinusTwoPiSq * q_u_q, -700.0, 700.0);
+                        }
+                        Eigen::Map<const Eigen::ArrayXd> ex_m(ex_b, elen);
+                        Eigen::Map<const Eigen::ArrayXd> ph_m(ph_b, elen);
+                        Eigen::Map<Eigen::ArrayXd>(te_b, elen) = ex_m.exp();
+                        Eigen::Map<Eigen::ArrayXd>(c_b, elen) = ph_m.cos();
+                        for (std::size_t k = 0; k < len; ++k) {
+                            sa_b[k] += te_b[k] * c_b[k];
+                        }
+                    }
                     for (std::size_t k = 0; k < len; ++k) {
-                        const double ph = kTwoPi * (hi_b[k] * xe0 + ki_b[k] * xe1 + li_b[k] * xe2);
-                        const double qx = qx_b[k], qy = qy_b[k], qz = qz_b[k];
-                        const double q_u_q =
-                            qx * (u00 * qx + u01 * qy + u02 * qz) +
-                            qy * (u10 * qx + u11 * qy + u12 * qz) +
-                            qz * (u20 * qx + u21 * qy + u22 * qz);
-                        const double te = std::exp(std::clamp(kMinusTwoPiSq * q_u_q, -700.0, 700.0));
-                        sa_b[k] += te * std::cos(ph);
-                        sb_b[k] += te * std::sin(ph);
+                        sa_b[k] *= 2.0;
+                    }
+                } else {
+                    for (std::int64_t e = e0; e < e1; ++e) {
+                        const double xe0 = orbs[static_cast<std::size_t>(e) * 3 + 0];
+                        const double xe1 = orbs[static_cast<std::size_t>(e) * 3 + 1];
+                        const double xe2 = orbs[static_cast<std::size_t>(e) * 3 + 2];
+                        const double* ue = u_st + static_cast<std::size_t>(e) * 9;
+                        const double u00 = ue[0], u01 = ue[1], u02 = ue[2];
+                        const double u10 = ue[3], u11 = ue[4], u12 = ue[5];
+                        const double u20 = ue[6], u21 = ue[7], u22 = ue[8];
+                        for (std::size_t k = 0; k < len; ++k) {
+                            ph_b[k] = kTwoPi * (hi_b[k] * xe0 + ki_b[k] * xe1 + li_b[k] * xe2);
+                            const double qx = qx_b[k], qy = qy_b[k], qz = qz_b[k];
+                            const double q_u_q =
+                                qx * (u00 * qx + u01 * qy + u02 * qz) +
+                                qy * (u10 * qx + u11 * qy + u12 * qz) +
+                                qz * (u20 * qx + u21 * qy + u22 * qz);
+                            ex_b[k] = std::clamp(kMinusTwoPiSq * q_u_q, -700.0, 700.0);
+                        }
+                        Eigen::Map<const Eigen::ArrayXd> ex_m(ex_b, elen);
+                        Eigen::Map<const Eigen::ArrayXd> ph_m(ph_b, elen);
+                        Eigen::Map<Eigen::ArrayXd>(te_b, elen) = ex_m.exp();
+                        Eigen::Map<Eigen::ArrayXd>(c_b, elen) = ph_m.cos();
+                        Eigen::Map<Eigen::ArrayXd>(s_b, elen) = ph_m.sin();
+                        for (std::size_t k = 0; k < len; ++k) {
+                            sa_b[k] += te_b[k] * c_b[k];
+                            sb_b[k] += te_b[k] * s_b[k];
+                        }
                     }
                 }
             } else if (site_centro[s] != 0) {
@@ -10775,7 +11749,8 @@ void compute_sf_batch_impl(
                 for (std::size_t k = 0; k < len; ++k) {
                     t_iso_b[k] = std::exp(std::clamp(-beq_s * s2_b[k], -700.0, 700.0));
                 }
-                double ph_b[kTile], c_b[kTile];
+                double ph_b[kTile];
+                double c_b[kTile];
                 const Eigen::Index elen = static_cast<Eigen::Index>(len);
                 const std::int64_t c0 = centro_offs[s];
                 const std::int64_t c1 = centro_offs[s + 1];
@@ -10803,7 +11778,9 @@ void compute_sf_batch_impl(
                 for (std::size_t k = 0; k < len; ++k) {
                     t_iso_b[k] = std::exp(std::clamp(-beq_s * s2_b[k], -700.0, 700.0));
                 }
-                double ph_b[kTile], c_b[kTile], s_b[kTile];
+                double ph_b[kTile];
+                double c_b[kTile];
+                double s_b[kTile];
                 const Eigen::Index elen = static_cast<Eigen::Index>(len);
                 for (std::int64_t e = e0; e < e1; ++e) {
                     const double xe0 = orbs[static_cast<std::size_t>(e) * 3 + 0];
@@ -10963,7 +11940,8 @@ void compute_sf_batch_impl(
                 for (std::size_t k = 0; k < len; ++k) {
                     w_iso_b[k] = 2.0 * kTwoPi * std::exp(std::clamp(-beq_s * s2_b[k], -700.0, 700.0));
                 }
-                double ph_b[kTile], s_b[kTile];
+                double ph_b[kTile];
+                double s_b[kTile];
                 const Eigen::Index elen = static_cast<Eigen::Index>(len);
                 const std::int64_t c0 = centro_offs[s];
                 const std::int64_t c1 = centro_offs[s + 1];
@@ -11086,9 +12064,131 @@ void compute_sf_batch_impl(
                         }
                     }
                 }
+            } else if (site_centro_grad[s] != 0) {
+                double dA0_b[3][kTile] = {};
+                double dAU_b[6][kTile] = {};
+                double ph_b[kTile];
+                double ex_raw_b[kTile];
+                double ex_b[kTile];
+                double te_b[kTile];
+                double c_b[kTile];
+                double s_b[kTile];
+                const Eigen::Index elen = static_cast<Eigen::Index>(len);
+                const std::int64_t c0 = centro_offs[s];
+                const std::int64_t c1 = centro_offs[s + 1];
+                for (std::int64_t ci = c0; ci < c1; ++ci) {
+                    const std::int64_t e = centro_reps[static_cast<std::size_t>(ci)];
+                    const double xe0 = orbs[static_cast<std::size_t>(e) * 3 + 0];
+                    const double xe1 = orbs[static_cast<std::size_t>(e) * 3 + 1];
+                    const double xe2 = orbs[static_cast<std::size_t>(e) * 3 + 2];
+                    const double* ue = u_st + static_cast<std::size_t>(e) * 9;
+                    const double u00 = ue[0], u01 = ue[1], u02 = ue[2];
+                    const double u10 = ue[3], u11 = ue[4], u12 = ue[5];
+                    const double u20 = ue[6], u21 = ue[7], u22 = ue[8];
+                    const double* re_m = rot_st + static_cast<std::size_t>(e) * 9;
+                    const double r00 = re_m[0], r10 = re_m[3], r20 = re_m[6];
+                    const double r01 = re_m[1], r11 = re_m[4], r21 = re_m[7];
+                    const double r02 = re_m[2], r12 = re_m[5], r22 = re_m[8];
+                    for (std::size_t k = 0; k < len; ++k) {
+                        const double hi = hi_b[k], ki = ki_b[k], li = li_b[k];
+                        const double qx = qx_b[k], qy = qy_b[k], qz = qz_b[k];
+                        ph_b[k] = kTwoPi * (hi * xe0 + ki * xe1 + li * xe2);
+                        const double q_u_q =
+                            qx * (u00 * qx + u01 * qy + u02 * qz) +
+                            qy * (u10 * qx + u11 * qy + u12 * qz) +
+                            qz * (u20 * qx + u21 * qy + u22 * qz);
+                        const double ex_raw = kMinusTwoPiSq * q_u_q;
+                        ex_raw_b[k] = ex_raw;
+                        ex_b[k] = std::clamp(ex_raw, -700.0, 700.0);
+                    }
+                    Eigen::Map<const Eigen::ArrayXd> ex_m(ex_b, elen);
+                    Eigen::Map<const Eigen::ArrayXd> ph_m(ph_b, elen);
+                    Eigen::Map<Eigen::ArrayXd>(te_b, elen) = ex_m.exp();
+                    if (dF2_du6 != nullptr) {
+                        Eigen::Map<Eigen::ArrayXd>(c_b, elen) = ph_m.cos();
+                    }
+                    if (dF2_dxyz != nullptr) {
+                        Eigen::Map<Eigen::ArrayXd>(s_b, elen) = ph_m.sin();
+                    }
+                    for (std::size_t k = 0; k < len; ++k) {
+                        const double te = te_b[k];
+                        if (dF2_dxyz != nullptr) {
+                            const double hi = hi_b[k], ki = ki_b[k], li = li_b[k];
+                            const double ws = -2.0 * kTwoPi * te * s_b[k];
+                            dA0_b[0][k] += ws * (r00 * hi + r10 * ki + r20 * li);
+                            dA0_b[1][k] += ws * (r01 * hi + r11 * ki + r21 * li);
+                            dA0_b[2][k] += ws * (r02 * hi + r12 * ki + r22 * li);
+                        }
+                        if (dF2_du6 != nullptr && ex_raw_b[k] > -700.0 && ex_raw_b[k] < 700.0) {
+                            const double qx = qx_b[k], qy = qy_b[k], qz = qz_b[k];
+                            const double u0 = r00 * qx + r10 * qy + r20 * qz;
+                            const double u1 = r01 * qx + r11 * qy + r21 * qz;
+                            const double u2 = r02 * qx + r12 * qy + r22 * qz;
+                            const double v0 = u0 * u0, v1 = u1 * u1, v2 = u2 * u2;
+                            const double v3 = 2.0 * u0 * u1, v4 = 2.0 * u0 * u2, v5 = 2.0 * u1 * u2;
+                            const double fA = 2.0 * kMinusTwoPiSq * te * c_b[k];
+                            dAU_b[0][k] += fA * v0;
+                            dAU_b[1][k] += fA * v1;
+                            dAU_b[2][k] += fA * v2;
+                            dAU_b[3][k] += fA * v3;
+                            dAU_b[4][k] += fA * v4;
+                            dAU_b[5][k] += fA * v5;
+                        }
+                    }
+                }
+                const double* Pa = (p_adp != nullptr) ? (p_adp + s * 36) : nullptr;
+                for (std::size_t k = 0; k < len; ++k) {
+                    const std::size_t n = n0 + k;
+                    const double fr = fr_row[k], fi = fi_row[k];
+                    const double a01 = a01_b[k], a11 = a11_b[k], b01 = b01_b[k], b11 = b11_b[k];
+                    if (dF2_dbeq != nullptr) dF2_dbeq[s * n_refl + n] = 0.0;
+                    if (dF2_dxyz != nullptr) {
+                        double dA_xraw[3];
+                        if (Ps != nullptr) {
+                            for (int j = 0; j < 3; ++j) {
+                                dA_xraw[j] = Ps[0 * 3 + j] * dA0_b[0][k] + Ps[1 * 3 + j] * dA0_b[1][k] + Ps[2 * 3 + j] * dA0_b[2][k];
+                            }
+                        } else {
+                            for (int j = 0; j < 3; ++j) {
+                                dA_xraw[j] = dA0_b[j][k];
+                            }
+                        }
+                        for (int j = 0; j < 3; ++j) {
+                            dF2_dxyz[(s * 3 + static_cast<std::size_t>(j)) * n_refl + n] = chain_dF2_scalar(
+                                a01, a11, b01, b11, flack, has_flack, ignore_friedel, fr, fi, dA_xraw[j], 0.0);
+                        }
+                    }
+                    if (dF2_du6 != nullptr) {
+                        double dA_uraw[6];
+                        if (Pa != nullptr) {
+                            for (int j = 0; j < 6; ++j) {
+                                double sa_p = 0.0;
+                                for (int i = 0; i < 6; ++i) {
+                                    sa_p += Pa[i * 6 + j] * dAU_b[i][k];
+                                }
+                                dA_uraw[j] = sa_p;
+                            }
+                        } else {
+                            for (int j = 0; j < 6; ++j) {
+                                dA_uraw[j] = dAU_b[j][k];
+                            }
+                        }
+                        for (int j = 0; j < 6; ++j) {
+                            dF2_du6[(s * 6 + static_cast<std::size_t>(j)) * n_refl + n] = chain_dF2_scalar(
+                                a01, a11, b01, b11, flack, has_flack, ignore_friedel, fr, fi, dA_uraw[j], 0.0);
+                        }
+                    }
+                }
             } else {
                 double dA0_b[3][kTile] = {}, dB0_b[3][kTile] = {};
                 double dAU_b[6][kTile] = {}, dBU_b[6][kTile] = {};
+                double ph_b[kTile];
+                double ex_raw_b[kTile];
+                double ex_b[kTile];
+                double te_b[kTile];
+                double c_b[kTile];
+                double s_b[kTile];
+                const Eigen::Index elen = static_cast<Eigen::Index>(len);
                 for (std::int64_t e = e0; e < e1; ++e) {
                     const double xe0 = orbs[static_cast<std::size_t>(e) * 3 + 0];
                     const double xe1 = orbs[static_cast<std::size_t>(e) * 3 + 1];
@@ -11104,26 +12204,38 @@ void compute_sf_batch_impl(
                     for (std::size_t k = 0; k < len; ++k) {
                         const double hi = hi_b[k], ki = ki_b[k], li = li_b[k];
                         const double qx = qx_b[k], qy = qy_b[k], qz = qz_b[k];
-                        const double ph = kTwoPi * (hi * xe0 + ki * xe1 + li * xe2);
+                        ph_b[k] = kTwoPi * (hi * xe0 + ki * xe1 + li * xe2);
                         const double q_u_q =
                             qx * (u00 * qx + u01 * qy + u02 * qz) +
                             qy * (u10 * qx + u11 * qy + u12 * qz) +
                             qz * (u20 * qx + u21 * qy + u22 * qz);
                         const double ex_raw = kMinusTwoPiSq * q_u_q;
-                        const double te = std::exp(std::clamp(ex_raw, -700.0, 700.0));
-                        const double cph = std::cos(ph), sph = std::sin(ph);
-                        const double h_t0 = r00 * hi + r10 * ki + r20 * li;
-                        const double h_t1 = r01 * hi + r11 * ki + r21 * li;
-                        const double h_t2 = r02 * hi + r12 * ki + r22 * li;
-                        const double ws = -kTwoPi * te * sph;
-                        const double wc = kTwoPi * te * cph;
-                        dA0_b[0][k] += ws * h_t0;
-                        dA0_b[1][k] += ws * h_t1;
-                        dA0_b[2][k] += ws * h_t2;
-                        dB0_b[0][k] += wc * h_t0;
-                        dB0_b[1][k] += wc * h_t1;
-                        dB0_b[2][k] += wc * h_t2;
-                        if (dF2_du6 != nullptr && ex_raw > -700.0 && ex_raw < 700.0) {
+                        ex_raw_b[k] = ex_raw;
+                        ex_b[k] = std::clamp(ex_raw, -700.0, 700.0);
+                    }
+                    Eigen::Map<const Eigen::ArrayXd> ex_m(ex_b, elen);
+                    Eigen::Map<const Eigen::ArrayXd> ph_m(ph_b, elen);
+                    Eigen::Map<Eigen::ArrayXd>(te_b, elen) = ex_m.exp();
+                    Eigen::Map<Eigen::ArrayXd>(c_b, elen) = ph_m.cos();
+                    Eigen::Map<Eigen::ArrayXd>(s_b, elen) = ph_m.sin();
+                    for (std::size_t k = 0; k < len; ++k) {
+                        const double te = te_b[k], cph = c_b[k], sph = s_b[k];
+                        if (dF2_dxyz != nullptr) {
+                            const double hi = hi_b[k], ki = ki_b[k], li = li_b[k];
+                            const double h_t0 = r00 * hi + r10 * ki + r20 * li;
+                            const double h_t1 = r01 * hi + r11 * ki + r21 * li;
+                            const double h_t2 = r02 * hi + r12 * ki + r22 * li;
+                            const double ws = -kTwoPi * te * sph;
+                            const double wc = kTwoPi * te * cph;
+                            dA0_b[0][k] += ws * h_t0;
+                            dA0_b[1][k] += ws * h_t1;
+                            dA0_b[2][k] += ws * h_t2;
+                            dB0_b[0][k] += wc * h_t0;
+                            dB0_b[1][k] += wc * h_t1;
+                            dB0_b[2][k] += wc * h_t2;
+                        }
+                        if (dF2_du6 != nullptr && ex_raw_b[k] > -700.0 && ex_raw_b[k] < 700.0) {
+                            const double qx = qx_b[k], qy = qy_b[k], qz = qz_b[k];
                             const double u0 = r00 * qx + r10 * qy + r20 * qz;
                             const double u1 = r01 * qx + r11 * qy + r21 * qz;
                             const double u2 = r02 * qx + r12 * qy + r22 * qz;
@@ -12106,39 +13218,35 @@ nb::ndarray<nb::numpy, double, nb::ndim<1>, nb::c_contig> synthesize_reflection_
         const std::int64_t total_nnz = off_ptr[n_slices];
 #ifdef _OPENMP
         const int max_t = std::min(4, clamp_threads());
-        if (max_t > 1 && n_slices >= 64 && total_nnz >= 131072 && n_x <= 262144) {
-            std::vector<std::vector<double>> local_bufs(
-                static_cast<std::size_t>(max_t),
-                std::vector<double>(static_cast<std::size_t>(n_x), 0.0));
+        if (max_t > 1 && n_slices >= 64 && total_nnz >= 131072 && n_x >= static_cast<std::int64_t>(max_t)) {
 #pragma omp parallel num_threads(max_t)
             {
                 const int tid = omp_get_thread_num();
-                double* lptr = local_bufs[static_cast<std::size_t>(tid)].data();
-                const std::size_t chunk = (n_slices + static_cast<std::size_t>(max_t) - 1) / static_cast<std::size_t>(max_t);
-                const std::size_t s0 = std::min(n_slices, static_cast<std::size_t>(tid) * chunk);
-                const std::size_t s1 = std::min(n_slices, s0 + chunk);
-                for (std::size_t s = s0; s < s1; ++s) {
-                    const std::int32_t rk = r_ptr[s];
-                    if (rk < 0 || rk >= n_refl) continue;
-                    const double amp = phase_scale * ik_ptr[rk];
-                    if (amp == 0.0) continue;
-                    const std::int64_t ilo = static_cast<std::int64_t>(lo_ptr[s]);
-                    const std::int64_t ihi = static_cast<std::int64_t>(hi_ptr[s]);
-                    const std::int64_t p0 = off_ptr[s];
-                    const std::int64_t p1 = off_ptr[s + 1];
-                    const std::int64_t len = ihi - ilo;
-                    if (ilo < 0 || ihi > n_x || len <= 0 || p0 < 0 || p1 > n_flat || (p1 - p0) != len) continue;
-                    const double* src = pf_ptr + p0;
-                    double* dst = lptr + ilo;
-                    for (std::int64_t j = 0; j < len; ++j) {
-                        dst[j] += amp * src[j];
+                const std::int64_t t_lo = (n_x * static_cast<std::int64_t>(tid)) / static_cast<std::int64_t>(max_t);
+                const std::int64_t t_hi = (n_x * static_cast<std::int64_t>(tid + 1)) / static_cast<std::int64_t>(max_t);
+                if (t_hi > t_lo) {
+                    for (std::size_t s = 0; s < n_slices; ++s) {
+                        const std::int32_t rk = r_ptr[s];
+                        if (rk < 0 || rk >= n_refl) continue;
+                        const double amp = phase_scale * ik_ptr[rk];
+                        if (amp == 0.0) continue;
+                        const std::int64_t ilo = static_cast<std::int64_t>(lo_ptr[s]);
+                        const std::int64_t ihi = static_cast<std::int64_t>(hi_ptr[s]);
+                        const std::int64_t p0 = off_ptr[s];
+                        const std::int64_t p1 = off_ptr[s + 1];
+                        const std::int64_t len = ihi - ilo;
+                        if (ilo < 0 || ihi > n_x || len <= 0 || p0 < 0 || p1 > n_flat || (p1 - p0) != len) continue;
+                        const std::int64_t ov_lo = std::max(t_lo, ilo);
+                        const std::int64_t ov_hi = std::min(t_hi, ihi);
+                        if (ov_hi > ov_lo) {
+                            const double* src = pf_ptr + p0 + (ov_lo - ilo);
+                            double* dst = out_ptr + ov_lo;
+                            const std::int64_t ov_len = ov_hi - ov_lo;
+                            for (std::int64_t j = 0; j < ov_len; ++j) {
+                                dst[j] += amp * src[j];
+                            }
+                        }
                     }
-                }
-            }
-            for (int tid = 0; tid < max_t; ++tid) {
-                const double* lptr = local_bufs[static_cast<std::size_t>(tid)].data();
-                for (std::int64_t i = 0; i < n_x; ++i) {
-                    out_ptr[i] += lptr[i];
                 }
             }
         } else
@@ -12643,6 +13751,7 @@ void register_physics_kernels(nb::module_& m_physics) {
                   nb::arg("d2_arr").noconvert(),
                   nb::arg("w1_arr").noconvert(),
                   nb::arg("vec").noconvert());
+    m_physics.def("clear_physics_caches", &clear_physics_caches);
 }
 
 }  // namespace newtopas_native

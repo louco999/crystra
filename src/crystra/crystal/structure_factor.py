@@ -305,6 +305,7 @@ def _orbit_operator_rotations(
 
 _SF_PROVIDER_BY_REG_CACHE: dict[int, tuple[DataRegistry, ScatteringFactorProvider]] = {}
 _RAD_MODE_CACHE: dict[tuple[int, str], str] = {}
+_SF_ORBITS_CACHE: dict[Any, Any] = {}
 
 
 def _get_cached_sf_provider(data_reg: DataRegistry | None) -> ScatteringFactorProvider:
@@ -460,7 +461,7 @@ def compute_structure_factors(
         else:
             import weakref as _wr_hm
             hkl_mat = np.ascontiguousarray(hkls.hkl_array, dtype=np.float64)  # (N, 3)
-            if len(_hkl_mat_cache) >= 64:
+            if len(_hkl_mat_cache) >= 256:
                 _hkl_mat_cache.clear()
             try:
                 _hkl_mat_cache[(id(hkls.h), n_refl)] = (_wr_hm.ref(hkls.h), hkl_mat)
@@ -482,14 +483,14 @@ def compute_structure_factors(
             scattering_cache = _nsc_root.get(_nsc_k)
             if scattering_cache is None:
                 scattering_cache = {}
-                if len(_nsc_root) >= 32:
+                if len(_nsc_root) >= 128:
                     _nsc_root.clear()
                 _nsc_root[_nsc_k] = scattering_cache
         else:
             scattering_cache = {}
         if _sf_ck is not None:
             import weakref
-            if len(_SF_SCATT_CACHE) >= 32:
+            if len(_SF_SCATT_CACHE) >= 256:
                 _SF_SCATT_CACHE.clear()
             try:
                 _SF_SCATT_CACHE[_sf_ck] = (weakref.ref(hkls.h), hkls.d_spacing, hkl_mat, s_vals, s2_vals, q_cart, scattering_cache)
@@ -645,7 +646,7 @@ def compute_structure_factors(
                     valid_sites_and_f.append((site, occ_norm, None))
                     _valid_indices_f.append(s_i)
                 if scale_occ_f != 0.0 and _sp_re_rows_f:
-                    if len(_sf_sp_cache) > 128:
+                    if len(_sf_sp_cache) > 256:
                         _sf_sp_cache.clear()
                     _sf_sp_cache[_sp_k] = (
                         scattering_cache,
@@ -677,10 +678,10 @@ def compute_structure_factors(
                             site_f_re[idx_v] = f_re_s
                             site_f_im[idx_v] = f_im_s
                         if _sff_key is not None:
-                            if len(_sf_f_cache) > 128:
+                            if len(_sf_f_cache) > 256:
                                 _sf_f_cache.clear()
                             _sf_f_cache[_sff_key] = (site_f_re, site_f_im)
-                    if len(_sf_site_f_cache) > 128:
+                    if len(_sf_site_f_cache) > 256:
                         _sf_site_f_cache.clear()
                     _sf_site_f_cache[_ssf_k] = (
                         scattering_cache,
@@ -690,55 +691,67 @@ def compute_structure_factors(
                     )
 
         if valid_sites_and_f:
-
-            if is_pure_trans_sg and all_no_u6:
-                xyz_mat = np.array([s.xyz for s, _, _ in valid_sites_and_f], dtype=np.float64)
-                all_orbits = np.ascontiguousarray((xyz_mat[:, None, :] + t_sg[None, :, :]) % 1.0, dtype=np.float64).reshape(
-                    n_valid * n_sg_ops, 3
-                )
-                orbit_offs_arr = np.arange(0, (n_valid + 1) * n_sg_ops, n_sg_ops, dtype=np.int64)
-                is_aniso_arr = np.zeros(n_valid, dtype=np.int8)
-                beq_arr = np.array([float(s.beq) for s, _, _ in valid_sites_and_f], dtype=np.float64)
-                all_u_stack = np.zeros((n_valid * n_sg_ops, 9), dtype=np.float64)
-            else:
-                _sf_gen_fast_done = False
-                if all_no_u6 and r_non_id_sf.shape[0] > 0:
-                    _rf_ni_sf, _rf_all_sf = _get_sf_sg_r_flat(sg)
-                    xyz_mat = np.array([s.xyz for s, _, _ in valid_sites_and_f], dtype=np.float64)
-                    _diffs_all = (xyz_mat @ _rf_ni_sf).reshape(n_valid, r_non_id_sf.shape[0], 3) + t_non_id_sf[None, :, :] - xyz_mat[:, None, :]
-                    _diffs_all -= np.round(_diffs_all)
-                    if float(np.min(np.max(np.abs(_diffs_all), axis=2))) > 2.5 * site_tol:
-                        all_orbits = np.mod(
-                            (xyz_mat @ _rf_all_sf).reshape(n_valid, n_sg_ops, 3) + t_all_sf[None, :, :],
-                            1.0,
-                        ).reshape(n_valid * n_sg_ops, 3)
-                        _sf_stat_cache = globals().setdefault("_SF_GEN_STATIC_CACHE", {})
-                        _sf_st_k = (n_valid, n_sg_ops)
-                        _sf_st_hit = _sf_stat_cache.get(_sf_st_k)
-                        if _sf_st_hit is None:
-                            if len(_sf_stat_cache) > 64:
-                                _sf_stat_cache.clear()
-                            _sf_st_hit = (
-                                np.arange(0, (n_valid + 1) * n_sg_ops, n_sg_ops, dtype=np.int64),
-                                np.zeros(n_valid, dtype=np.int8),
-                                np.zeros((n_valid * n_sg_ops, 9), dtype=np.float64),
-                            )
-                            _sf_stat_cache[_sf_st_k] = _sf_st_hit
-                        orbit_offs_arr, is_aniso_arr, all_u_stack = _sf_st_hit
-                        beq_arr = np.array([float(s.beq) for s, _, _ in valid_sites_and_f], dtype=np.float64)
-                        _sf_gen_fast_done = True
-                if not _sf_gen_fast_done:
-                    _orb_cache = globals().setdefault("_SF_ORBITS_CACHE", {})
-                    _orb_ck = (
-                        id(sg),
-                        float(site_tol),
-                        bool(symmetrize_adp),
-                        tuple((tuple(float(v) for v in s.xyz), float(s.beq), tuple(float(v) for v in s.u6) if s.u6 is not None else None) for s, _, _ in valid_sites_and_f),
+            _orb_cache = globals().setdefault("_SF_ORBITS_CACHE", {})
+            _orb_ck = (
+                id(sg),
+                float(site_tol),
+                bool(symmetrize_adp),
+                tuple(
+                    (
+                        s.xyz if isinstance(s.xyz, tuple) else tuple(float(v) for v in s.xyz),
+                        float(s.beq),
+                        (s.u6 if isinstance(s.u6, tuple) else tuple(float(v) for v in s.u6)) if s.u6 is not None else None,
                     )
-                    _orb_hit = _orb_cache.get(_orb_ck)
-                    if _orb_hit is not None:
-                        all_orbits, all_u_stack, orbit_offs_arr, is_aniso_arr, beq_arr = _orb_hit
-                    else:
+                    for s, _, _ in valid_sites_and_f
+                ),
+            )
+            _orb_hit = _orb_cache.get(_orb_ck)
+            if _orb_hit is not None:
+                all_orbits, all_u_stack, orbit_offs_arr, is_aniso_arr, beq_arr = _orb_hit
+            else:
+                if is_pure_trans_sg and all_no_u6:
+                    xyz_mat = np.array([s.xyz for s, _, _ in valid_sites_and_f], dtype=np.float64)
+                    all_orbits = np.ascontiguousarray((xyz_mat[:, None, :] + t_sg[None, :, :]) % 1.0, dtype=np.float64).reshape(
+                        n_valid * n_sg_ops, 3
+                    )
+                    orbit_offs_arr = np.arange(0, (n_valid + 1) * n_sg_ops, n_sg_ops, dtype=np.int64)
+                    is_aniso_arr = np.zeros(n_valid, dtype=np.int8)
+                    beq_arr = np.array([float(s.beq) for s, _, _ in valid_sites_and_f], dtype=np.float64)
+                    all_u_stack = np.zeros((n_valid * n_sg_ops, 9), dtype=np.float64)
+                    if len(_orb_cache) > 256:
+                        _orb_cache.clear()
+                    _orb_cache[_orb_ck] = (all_orbits, all_u_stack, orbit_offs_arr, is_aniso_arr, beq_arr)
+                else:
+                    _sf_gen_fast_done = False
+                    if all_no_u6 and r_non_id_sf.shape[0] > 0:
+                        _rf_ni_sf, _rf_all_sf = _get_sf_sg_r_flat(sg)
+                        xyz_mat = np.array([s.xyz for s, _, _ in valid_sites_and_f], dtype=np.float64)
+                        _diffs_all = (xyz_mat @ _rf_ni_sf).reshape(n_valid, r_non_id_sf.shape[0], 3) + t_non_id_sf[None, :, :] - xyz_mat[:, None, :]
+                        _diffs_all -= np.round(_diffs_all)
+                        if float(np.min(np.max(np.abs(_diffs_all), axis=2))) > 2.5 * site_tol:
+                            all_orbits = np.mod(
+                                (xyz_mat @ _rf_all_sf).reshape(n_valid, n_sg_ops, 3) + t_all_sf[None, :, :],
+                                1.0,
+                            ).reshape(n_valid * n_sg_ops, 3)
+                            _sf_stat_cache = globals().setdefault("_SF_GEN_STATIC_CACHE", {})
+                            _sf_st_k = (n_valid, n_sg_ops)
+                            _sf_st_hit = _sf_stat_cache.get(_sf_st_k)
+                            if _sf_st_hit is None:
+                                if len(_sf_stat_cache) > 256:
+                                    _sf_stat_cache.clear()
+                                _sf_st_hit = (
+                                    np.arange(0, (n_valid + 1) * n_sg_ops, n_sg_ops, dtype=np.int64),
+                                    np.zeros(n_valid, dtype=np.int8),
+                                    np.zeros((n_valid * n_sg_ops, 9), dtype=np.float64),
+                                )
+                                _sf_stat_cache[_sf_st_k] = _sf_st_hit
+                            orbit_offs_arr, is_aniso_arr, all_u_stack = _sf_st_hit
+                            beq_arr = np.array([float(s.beq) for s, _, _ in valid_sites_and_f], dtype=np.float64)
+                            if len(_orb_cache) > 256:
+                                _orb_cache.clear()
+                            _orb_cache[_orb_ck] = (all_orbits, all_u_stack, orbit_offs_arr, is_aniso_arr, beq_arr)
+                            _sf_gen_fast_done = True
+                    if not _sf_gen_fast_done:
                         for idx_v, (site, f_re_s, f_im_s) in enumerate(valid_sites_and_f):
                             if is_pure_trans_sg and site.u6 is None:
                                 orbit = np.ascontiguousarray((np.asarray(site.xyz, dtype=np.float64)[None, :] + t_sg) % 1.0, dtype=np.float64)
@@ -839,7 +852,7 @@ def compute_structure_factors(
                             else np.asarray(is_aniso_list, dtype=np.int8)
                         )
                         beq_arr = np.asarray(beq_list, dtype=np.float64)
-                        if len(_orb_cache) > 128:
+                        if len(_orb_cache) > 256:
                             _orb_cache.clear()
                         _orb_cache[_orb_ck] = (all_orbits, all_u_stack, orbit_offs_arr, is_aniso_arr, beq_arr)
 
@@ -2284,3 +2297,26 @@ def assemble_sf_result(
         Q2=Q2,
         phase_angles=phase_angles,
     )
+
+
+def clear_structure_factor_caches() -> None:
+    """Clear module-level structure-factor caches at session boundaries."""
+    for _cname in (
+        "_SF_PROVIDER_BY_REG_CACHE",
+        "_RAD_MODE_CACHE",
+        "_SF_ORBITS_CACHE",
+        "_PURE_TRANS_SG_CACHE",
+        "_SG_T_CACHE",
+        "_SF_SCATT_CACHE",
+        "_FACT_STATIC_BUF_CACHE",
+        "_FACT_SCATT_CACHE",
+        "_FACT_SF_RESULT_CACHE",
+        "_FACT_BASE_CACHE",
+        "_FACT_STACK_CACHE",
+        "_SFG_SITE_F_CACHE",
+        "_SFG_SP_CACHE",
+        "_SFG_GEN_STATIC_CACHE",
+    ):
+        _cd = globals().get(_cname)
+        if isinstance(_cd, dict):
+            _cd.clear()

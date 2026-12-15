@@ -10815,7 +10815,9 @@ static int siv_coulomb_batch_impl(
         const std::size_t nat_u = static_cast<std::size_t>(n_atoms);
         const std::size_t nat3_u = nat_u * 3;
 
-        struct SivShift { double x, y, z, sn2; };
+        struct SivShiftSoA {
+            std::vector<double> x, y, z, sn2;
+        };
         const double a_norm = std::sqrt(lm[0]*lm[0] + lm[3]*lm[3] + lm[6]*lm[6]);
         const double b_norm_l = std::sqrt(lm[1]*lm[1] + lm[4]*lm[4] + lm[7]*lm[7]);
         const double c_norm = std::sqrt(lm[2]*lm[2] + lm[5]*lm[5] + lm[8]*lm[8]);
@@ -10829,11 +10831,11 @@ static int siv_coulomb_batch_impl(
             std::array<double, 9> lm{};
             int n1 = 0, n2 = 0, n3 = 0;
             double cut2 = -1.0;
-            std::vector<SivShift> shifts;
+            SivShiftSoA shifts;
         };
         static thread_local std::array<SivShiftCache, 4> siv_b_ring;
         static thread_local std::size_t siv_b_pos = 0;
-        const std::vector<SivShift>* siv_shifts_ptr = nullptr;
+        const SivShiftSoA* siv_shifts_ptr = nullptr;
         for (const auto& ce : siv_b_ring) {
             if (ce.cut2 == sh_max_cut2 && ce.n1 == n1_lim && ce.n2 == n2_lim && ce.n3 == n3_lim
                 && std::equal(lm, lm + 9, ce.lm.begin())) {
@@ -10846,11 +10848,12 @@ static int siv_coulomb_batch_impl(
             siv_b_pos = (siv_b_pos + 1) & 3;
             std::copy(lm, lm + 9, dst.lm.begin());
             dst.n1 = n1_lim; dst.n2 = n2_lim; dst.n3 = n3_lim; dst.cut2 = sh_max_cut2;
-            dst.shifts.clear();
+            struct SivShiftTmp { double x, y, z, sn2; };
+            std::vector<SivShiftTmp> tmp_sh;
             const std::size_t n_sx = static_cast<std::size_t>(2 * n1_lim + 1);
             const std::size_t n_sy = static_cast<std::size_t>(2 * n2_lim + 1);
             const std::size_t n_sz = static_cast<std::size_t>(2 * n3_lim + 1);
-            dst.shifts.reserve(n_sx * n_sy * n_sz);
+            tmp_sh.reserve(n_sx * n_sy * n_sz);
             for (int ix = -n1_lim; ix <= n1_lim; ++ix) {
                 for (int iy = -n2_lim; iy <= n2_lim; ++iy) {
                     for (int iz = -n3_lim; iz <= n3_lim; ++iz) {
@@ -10862,18 +10865,29 @@ static int siv_coulomb_batch_impl(
                         const double sz = lm[6] * fx + lm[7] * fy + lm[8] * fz;
                         const double sn2 = sx * sx + sy * sy + sz * sz;
                         if (sn2 <= sh_max_cut2) {
-                            dst.shifts.push_back(SivShift{sx, sy, sz, sn2});
+                            tmp_sh.push_back(SivShiftTmp{sx, sy, sz, sn2});
                         }
                     }
                 }
             }
-            std::sort(dst.shifts.begin(), dst.shifts.end(), [](const SivShift& u, const SivShift& v) {
+            std::sort(tmp_sh.begin(), tmp_sh.end(), [](const SivShiftTmp& u, const SivShiftTmp& v) {
                 return u.sn2 < v.sn2;
             });
+            const std::size_t m_sh = tmp_sh.size();
+            dst.shifts.x.resize(m_sh);
+            dst.shifts.y.resize(m_sh);
+            dst.shifts.z.resize(m_sh);
+            dst.shifts.sn2.resize(m_sh);
+            for (std::size_t q = 0; q < m_sh; ++q) {
+                dst.shifts.x[q] = tmp_sh[q].x;
+                dst.shifts.y[q] = tmp_sh[q].y;
+                dst.shifts.z[q] = tmp_sh[q].z;
+                dst.shifts.sn2[q] = tmp_sh[q].sn2;
+            }
             siv_shifts_ptr = &dst.shifts;
         }
-        const std::vector<SivShift>& siv_shifts = *siv_shifts_ptr;
-        const std::int64_t n_shifts = static_cast<std::int64_t>(siv_shifts.size());
+        const SivShiftSoA& siv_shifts = *siv_shifts_ptr;
+        const std::int64_t n_shifts = static_cast<std::int64_t>(siv_shifts.sn2.size());
 
         std::vector<double> rcut2_t(n_terms);
         for (std::size_t t = 0; t < n_terms; ++t) {
@@ -10900,6 +10914,12 @@ static int siv_coulomb_batch_impl(
         const double c_r3_s1 = (s1 > 0.0) ? ((inv_l4 / 48.0) * (inv_s2_3 - inv_s1_3) * inv_span) : 0.0;
         const double fc_r_s1 = (s1 > 0.0) ? (-(0.25 * inv_l3) * (inv_s2_v - inv_s1_2) * inv_span) : 0.0;
         const double fc_r2_s1 = (s1 > 0.0) ? ((inv_l4 / 16.0) * (inv_s2_3 - inv_s1_3) * inv_span) : 0.0;
+        const double v0_log_const = inv_l * (std::log(2.0 * l_max) + 1.0 / 6.0);
+        const double r_s2_cut = 2.0 * l_max * s2;
+        const double v2_r2_c = 0.125 * inv_l3 * inv_s2_v;
+        const double v2_r3_c = (inv_l4 / 48.0) * inv_s2_3;
+        const double dv2_r1_c = 0.25 * inv_l3 * inv_s2_v;
+        const double dv2_r2_c = (inv_l4 / 16.0) * inv_s2_3;
 
         std::vector<std::int64_t> active_i;
         active_i.reserve(nat_u);
@@ -11021,27 +11041,32 @@ static int siv_coulomb_batch_impl(
                         const double s_lo2 = s_lo * s_lo;
                         const double s_hi2 = s_hi * s_hi;
                         auto it_beg = (s_lo2 > 0.0)
-                            ? std::lower_bound(siv_shifts.begin(), siv_shifts.end(), s_lo2,
-                                [](const SivShift& s, double v) { return s.sn2 < v; })
-                            : siv_shifts.begin();
-                        auto it_end = std::upper_bound(it_beg, siv_shifts.end(), s_hi2,
-                            [](double v, const SivShift& s) { return v < s.sn2; });
-                        const std::size_t sh_beg = static_cast<std::size_t>(it_beg - siv_shifts.begin());
-                        const std::size_t sh_end = static_cast<std::size_t>(it_end - siv_shifts.begin());
-                        const SivShift* sh_ptr = siv_shifts.data();
+                            ? std::lower_bound(siv_shifts.sn2.begin(), siv_shifts.sn2.end(), s_lo2)
+                            : siv_shifts.sn2.begin();
+                        auto it_end = std::upper_bound(it_beg, siv_shifts.sn2.end(), s_hi2);
+                        const std::size_t sh_beg = static_cast<std::size_t>(it_beg - siv_shifts.sn2.begin());
+                        const std::size_t sh_end = static_cast<std::size_t>(it_end - siv_shifts.sn2.begin());
+                        const double* sh_x = siv_shifts.x.data();
+                        const double* sh_y = siv_shifts.y.data();
+                        const double* sh_z = siv_shifts.z.data();
 
                         if (all_same_cut) {
                             double de_acc = 0.0;
                             double dwr_x = 0.0, dwr_y = 0.0, dwr_z = 0.0;
+                            double log_r_buf[kSivTile], log_out_buf[kSivTile];
+                            std::uint16_t log_hi_idx[kSivTile];
                             for (std::size_t s0 = sh_beg; s0 < sh_end; s0 += kSivTile) {
                                 const std::size_t cnt = std::min(kSivTile, sh_end - s0);
+                                const double* sx_p = sh_x + s0;
+                                const double* sy_p = sh_y + s0;
+                                const double* sz_p = sh_z + s0;
 #if defined(__clang__)
 #pragma clang loop vectorize(enable)
 #endif
                                 for (std::size_t k = 0; k < cnt; ++k) {
-                                    const double dx = dx_base + sh_ptr[s0 + k].x;
-                                    const double dy = dy_base + sh_ptr[s0 + k].y;
-                                    const double dz = dz_base + sh_ptr[s0 + k].z;
+                                    const double dx = dx_base + sx_p[k];
+                                    const double dy = dy_base + sy_p[k];
+                                    const double dz = dz_base + sz_p[k];
                                     t_dx[k] = dx;
                                     t_dy[k] = dy;
                                     t_dz[k] = dz;
@@ -11055,98 +11080,158 @@ static int siv_coulomb_batch_impl(
                                         ++n_hit;
                                     }
                                 }
+                                if (n_hit == 0) continue;
 #if defined(__clang__)
 #pragma clang loop vectorize(enable)
 #endif
                                 for (std::size_t hi = 0; hi < n_hit; ++hi) {
                                     t_r[hi] = std::sqrt(t_r[hi]);
                                 }
-                                for (std::size_t hi = 0; hi < n_hit; ++hi) {
-                                    const std::size_t k = t_hit[hi];
-                                    const double r2 = t_d2[k];
-                                    const double r = t_r[hi];
-                                    double de_unit = 0.0;
-                                    double dw_dr = 0.0;
-                                    const bool do_f = (need_forces && r > dedup_tol);
-                                    if (s1 > 0.0 && r2 <= r_s1_cut2) {
-                                        double f_inv_r, df_inv_r = 0.0;
-                                        if (r < r0_smooth) {
-                                            const double u = r * inv_r0;
-                                            f_inv_r = (3.0 - 3.0 * u + u * u) * inv_r0;
-                                            if (do_f) df_inv_r = (-3.0 + 2.0 * u) * inv_r0_2;
-                                        } else {
-                                            const double inv_r = 1.0 / r;
-                                            f_inv_r = inv_r;
-                                            if (do_f) df_inv_r = -(inv_r * inv_r);
-                                        }
-                                        de_unit = f_inv_r + c_const_s1 + r2 * c_r2_s1 + (r2 * r) * c_r3_s1;
-                                        if (do_f) {
-                                            dw_dr = df_inv_r + r * fc_r_s1 + r2 * fc_r2_s1;
-                                        }
-                                    } else {
-                                        const double cr = r * (0.5 * inv_l);
-                                        const double a0 = (s1 >= cr) ? s1 : cr;
-                                        if (a0 >= s2) continue;
-                                        if (a0 <= 0.0) {
-                                            loc_err = 1;
+                                bool all_ge_r0 = (s1 > 0.0);
+                                if (all_ge_r0) {
+                                    for (std::size_t hi = 0; hi < n_hit; ++hi) {
+                                        if (t_r[hi] < r0_smooth || (need_forces && t_r[hi] <= dedup_tol)) {
+                                            all_ge_r0 = false;
                                             break;
                                         }
-                                        double f_inv_r, df_inv_r = 0.0;
-                                        if (r < r0_smooth) {
-                                            const double u = r * inv_r0;
-                                            f_inv_r = (3.0 - 3.0 * u + u * u) * inv_r0;
-                                            if (need_forces) df_inv_r = (-3.0 + 2.0 * u) * inv_r0_2;
-                                        } else {
-                                            const double inv_r = 1.0 / r;
-                                            f_inv_r = inv_r;
-                                            if (need_forces) df_inv_r = -(inv_r * inv_r);
-                                        }
-                                        const double ra3 = r2 * r;
-                                        const double v2 = (
-                                            s2 * f_inv_r
-                                            - inv_l * log_s2
-                                            - r2 * (0.125 * inv_l3) * inv_s2_v
-                                            + ra3 * (inv_l4 / 48.0) * inv_s2_3
-                                        );
-                                        const double inv_a2 = 1.0 / (a0 * a0);
-                                        const double inv_a3 = inv_a2 / a0;
-                                        const double v0 = (
-                                            a0 * f_inv_r
-                                            - inv_l * std::log(a0)
-                                            - r2 * (0.125 * inv_l3) * inv_a2
-                                            + ra3 * (inv_l4 / 48.0) * inv_a3
-                                        );
-                                        de_unit = (v2 - v0) * inv_span;
-                                        if (do_f) {
-                                            const double dv2 = (
-                                                s2 * df_inv_r
-                                                - r * (0.25 * inv_l3) * inv_s2_v
-                                                + r2 * (inv_l4 / 16.0) * inv_s2_3
-                                            );
-                                            double dv0 = (
-                                                a0 * df_inv_r
-                                                - r * (0.25 * inv_l3) * inv_a2
-                                                + r2 * (inv_l4 / 16.0) * inv_a3
-                                            );
-                                            if (cr > s1) {
-                                                const double inv_a4 = inv_a3 / a0;
-                                                const double phi_a0 = (
-                                                    f_inv_r
-                                                    - inv_l / a0
-                                                    + r2 * (0.25 * inv_l3) * inv_a3
-                                                    - ra3 * (inv_l4 / 16.0) * inv_a4
-                                                );
-                                                dv0 += phi_a0 * (0.5 * inv_l);
-                                            }
-                                            dw_dr = (dv2 - dv0) * inv_span;
+                                    }
+                                }
+                                if (all_ge_r0) {
+                                    std::size_t n_log = 0;
+                                    for (std::size_t hi = 0; hi < n_hit; ++hi) {
+                                        const double r = t_r[hi];
+                                        if (r > r_s1_cut && r < r_s2_cut) {
+                                            log_hi_idx[n_log] = static_cast<std::uint16_t>(hi);
+                                            log_r_buf[n_log] = r;
+                                            ++n_log;
                                         }
                                     }
-                                    de_acc += de_unit;
-                                    if (do_f) {
-                                        const double dw_over_r = dw_dr / r;
-                                        dwr_x += dw_over_r * t_dx[k];
-                                        dwr_y += dw_over_r * t_dy[k];
-                                        dwr_z += dw_over_r * t_dz[k];
+                                    if (n_log > 0) {
+                                        Eigen::Map<Eigen::ArrayXd>(log_out_buf, static_cast<Eigen::Index>(n_log)) =
+                                            Eigen::Map<const Eigen::ArrayXd>(log_r_buf, static_cast<Eigen::Index>(n_log)).log();
+                                        for (std::size_t li = 0; li < n_log; ++li) {
+                                            const std::size_t hi = log_hi_idx[li];
+                                            const std::size_t k = t_hit[hi];
+                                            const double r2 = t_d2[k];
+                                            const double r = t_r[hi];
+                                            const double inv_r = 1.0 / r;
+                                            const double v2 = s2 * inv_r - inv_l * log_s2 - r2 * v2_r2_c + (r2 * r) * v2_r3_c;
+                                            const double v0 = v0_log_const - inv_l * log_out_buf[li];
+                                            de_acc += (v2 - v0) * inv_span;
+                                            if (need_forces) {
+                                                const double dv2 = -s2 * (inv_r * inv_r) - r * dv2_r1_c + r2 * dv2_r2_c;
+                                                const double dw_dr = (dv2 + inv_l * inv_r) * inv_span;
+                                                const double dw_over_r = dw_dr * inv_r;
+                                                dwr_x += dw_over_r * t_dx[k];
+                                                dwr_y += dw_over_r * t_dy[k];
+                                                dwr_z += dw_over_r * t_dz[k];
+                                            }
+                                        }
+                                    }
+                                    for (std::size_t hi = 0; hi < n_hit; ++hi) {
+                                        const std::size_t k = t_hit[hi];
+                                        const double r2 = t_d2[k];
+                                        if (r2 <= r_s1_cut2) {
+                                            const double r = t_r[hi];
+                                            const double inv_r = 1.0 / r;
+                                            de_acc += inv_r + c_const_s1 + r2 * c_r2_s1 + (r2 * r) * c_r3_s1;
+                                            if (need_forces) {
+                                                const double dw_dr = -(inv_r * inv_r) + r * fc_r_s1 + r2 * fc_r2_s1;
+                                                const double dw_over_r = dw_dr * inv_r;
+                                                dwr_x += dw_over_r * t_dx[k];
+                                                dwr_y += dw_over_r * t_dy[k];
+                                                dwr_z += dw_over_r * t_dz[k];
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    for (std::size_t hi = 0; hi < n_hit; ++hi) {
+                                        const std::size_t k = t_hit[hi];
+                                        const double r2 = t_d2[k];
+                                        const double r = t_r[hi];
+                                        double de_unit = 0.0;
+                                        double dw_dr = 0.0;
+                                        const bool do_f = (need_forces && r > dedup_tol);
+                                        if (s1 > 0.0 && r2 <= r_s1_cut2) {
+                                            double f_inv_r, df_inv_r = 0.0;
+                                            if (r < r0_smooth) {
+                                                const double u = r * inv_r0;
+                                                f_inv_r = (3.0 - 3.0 * u + u * u) * inv_r0;
+                                                if (do_f) df_inv_r = (-3.0 + 2.0 * u) * inv_r0_2;
+                                            } else {
+                                                const double inv_r = 1.0 / r;
+                                                f_inv_r = inv_r;
+                                                if (do_f) df_inv_r = -(inv_r * inv_r);
+                                            }
+                                            de_unit = f_inv_r + c_const_s1 + r2 * c_r2_s1 + (r2 * r) * c_r3_s1;
+                                            if (do_f) {
+                                                dw_dr = df_inv_r + r * fc_r_s1 + r2 * fc_r2_s1;
+                                            }
+                                        } else {
+                                            const double cr = r * (0.5 * inv_l);
+                                            const double a0 = (s1 >= cr) ? s1 : cr;
+                                            if (a0 >= s2) continue;
+                                            if (a0 <= 0.0) {
+                                                loc_err = 1;
+                                                break;
+                                            }
+                                            double f_inv_r, df_inv_r = 0.0;
+                                            if (r < r0_smooth) {
+                                                const double u = r * inv_r0;
+                                                f_inv_r = (3.0 - 3.0 * u + u * u) * inv_r0;
+                                                if (need_forces) df_inv_r = (-3.0 + 2.0 * u) * inv_r0_2;
+                                            } else {
+                                                const double inv_r = 1.0 / r;
+                                                f_inv_r = inv_r;
+                                                if (need_forces) df_inv_r = -(inv_r * inv_r);
+                                            }
+                                            const double ra3 = r2 * r;
+                                            const double v2 = (
+                                                s2 * f_inv_r
+                                                - inv_l * log_s2
+                                                - r2 * (0.125 * inv_l3) * inv_s2_v
+                                                + ra3 * (inv_l4 / 48.0) * inv_s2_3
+                                            );
+                                            const double inv_a2 = 1.0 / (a0 * a0);
+                                            const double inv_a3 = inv_a2 / a0;
+                                            const double v0 = (
+                                                a0 * f_inv_r
+                                                - inv_l * std::log(a0)
+                                                - r2 * (0.125 * inv_l3) * inv_a2
+                                                + ra3 * (inv_l4 / 48.0) * inv_a3
+                                            );
+                                            de_unit = (v2 - v0) * inv_span;
+                                            if (do_f) {
+                                                const double dv2 = (
+                                                    s2 * df_inv_r
+                                                    - r * (0.25 * inv_l3) * inv_s2_v
+                                                    + r2 * (inv_l4 / 16.0) * inv_s2_3
+                                                );
+                                                double dv0 = (
+                                                    a0 * df_inv_r
+                                                    - r * (0.25 * inv_l3) * inv_a2
+                                                    + r2 * (inv_l4 / 16.0) * inv_a3
+                                                );
+                                                if (cr > s1) {
+                                                    const double inv_a4 = inv_a3 / a0;
+                                                    const double phi_a0 = (
+                                                        f_inv_r
+                                                        - inv_l / a0
+                                                        + r2 * (0.25 * inv_l3) * inv_a3
+                                                        - ra3 * (inv_l4 / 16.0) * inv_a4
+                                                    );
+                                                    dv0 += phi_a0 * (0.5 * inv_l);
+                                                }
+                                                dw_dr = (dv2 - dv0) * inv_span;
+                                            }
+                                        }
+                                        de_acc += de_unit;
+                                        if (do_f) {
+                                            const double dw_over_r = dw_dr / r;
+                                            dwr_x += dw_over_r * t_dx[k];
+                                            dwr_y += dw_over_r * t_dy[k];
+                                            dwr_z += dw_over_r * t_dz[k];
+                                        }
                                     }
                                 }
                                 if (loc_err != 0) break;
@@ -11195,9 +11280,9 @@ static int siv_coulomb_batch_impl(
                                 }
                             }
                             for (std::size_t s = sh_beg; s < sh_end; ++s) {
-                                const double dx = dx_base + sh_ptr[s].x;
-                                const double dy = dy_base + sh_ptr[s].y;
-                                const double dz = dz_base + sh_ptr[s].z;
+                                const double dx = dx_base + sh_x[s];
+                                const double dy = dy_base + sh_y[s];
+                                const double dz = dz_base + sh_z[s];
                                 const double r2 = dx * dx + dy * dy + dz * dz;
                                 if (r2 >= rcut2_pair) continue;
                                 const double r = std::sqrt(r2);
@@ -12385,6 +12470,512 @@ eval_repulsion_pairs_native(
     }
 
     return std::make_tuple(e_rep, forces, ok_flag);
+}
+
+template <bool PerTermForces>
+static int eval_repulsion_pairs_batch_impl(
+    const NbArray2DConst<double>& fracs,
+    const NbArray2DConst<double>& carts,
+    const NbArray2DConst<double>& l_mat,
+    const NbArray2DConst<std::uint8_t>& in_a_terms,
+    const NbArray2DConst<std::uint8_t>& in_b_terms,
+    const NbArray1DConst<std::int32_t>& group_ids,
+    const NbArray1DConst<double>& r_cut2_terms,
+    const NbArray1DConst<std::uint8_t>& no_self_terms,
+    const NbArray1DConst<double>& pair_wt_terms,
+    int n1_lim, int n2_lim, int n3_lim,
+    double r_cut2_max,
+    bool is_siv_mode,
+    bool need_forces,
+    const NbArray1DConst<std::int32_t>& term_op_offs,
+    const NbArray1DConst<std::int32_t>& flat_opcodes,
+    const NbArray1DConst<std::int32_t>& term_cnst_offs,
+    const NbArray1DConst<double>& flat_consts,
+    double* e_out_p,
+    double* f_out_p
+) {
+    const std::int64_t n_atoms = static_cast<std::int64_t>(fracs.shape(0));
+    const std::size_t n_terms = in_a_terms.shape(0);
+    if (n_atoms == 0 || n_terms == 0) {
+        return 1;
+    }
+
+    int ok_flag = 1;
+    {
+        nb::gil_scoped_release release;
+        const double* fp = fracs.data();
+        const double* cp = carts.data();
+        const double* lm = l_mat.data();
+        const std::uint8_t* iap = in_a_terms.data();
+        const std::uint8_t* ibp = in_b_terms.data();
+        const std::int32_t* gids = group_ids.data();
+        const double* rcut2_p = r_cut2_terms.data();
+        const std::uint8_t* noself_p = no_self_terms.data();
+        const double* pwt_p = pair_wt_terms.data();
+        const std::int32_t* op_offs_p = term_op_offs.data();
+        const std::int32_t* ops_base = flat_opcodes.data();
+        const std::int32_t* cnst_offs_p = term_cnst_offs.data();
+        const double* cnst_base = flat_consts.data();
+        const std::size_t nat_u = static_cast<std::size_t>(n_atoms);
+        const std::size_t nat3_u = nat_u * 3;
+
+        struct RepShiftSoA {
+            std::vector<int> ix, iy, iz;
+            std::vector<double> sx, sy, sz, sn2;
+        };
+        const double a_norm = std::sqrt(lm[0]*lm[0] + lm[3]*lm[3] + lm[6]*lm[6]);
+        const double b_norm_l = std::sqrt(lm[1]*lm[1] + lm[4]*lm[4] + lm[7]*lm[7]);
+        const double c_norm = std::sqrt(lm[2]*lm[2] + lm[5]*lm[5] + lm[8]*lm[8]);
+        const double half_cell_sum = 0.5 * (a_norm + b_norm_l + c_norm) + 1e-6;
+        const double r_cut_v = std::sqrt(std::max(0.0, r_cut2_max));
+        const double sh_max_cut = r_cut_v + half_cell_sum;
+        const double sh_max_cut2 = sh_max_cut * sh_max_cut;
+
+        struct RepShiftCache {
+            std::array<double, 9> lm{};
+            int n1 = 0, n2 = 0, n3 = 0;
+            double cut2 = -1.0;
+            RepShiftSoA shifts;
+        };
+        static thread_local std::array<RepShiftCache, 4> rep_sh_ring;
+        static thread_local std::size_t rep_sh_pos = 0;
+        const RepShiftSoA* shifts_ptr = nullptr;
+        for (const auto& ce : rep_sh_ring) {
+            if (ce.cut2 == sh_max_cut2 && ce.n1 == n1_lim && ce.n2 == n2_lim && ce.n3 == n3_lim
+                && std::equal(lm, lm + 9, ce.lm.begin())) {
+                shifts_ptr = &ce.shifts;
+                break;
+            }
+        }
+        if (shifts_ptr == nullptr) {
+            RepShiftCache& dst = rep_sh_ring[rep_sh_pos & 3];
+            rep_sh_pos = (rep_sh_pos + 1) & 3;
+            std::copy(lm, lm + 9, dst.lm.begin());
+            dst.n1 = n1_lim; dst.n2 = n2_lim; dst.n3 = n3_lim; dst.cut2 = sh_max_cut2;
+            struct ShiftTmp { int ix, iy, iz; double sx, sy, sz, sn2; };
+            std::vector<ShiftTmp> tmp_sh;
+            const std::size_t n_sx = static_cast<std::size_t>(2 * n1_lim + 1);
+            const std::size_t n_sy = static_cast<std::size_t>(2 * n2_lim + 1);
+            const std::size_t n_sz = static_cast<std::size_t>(2 * n3_lim + 1);
+            tmp_sh.reserve(n_sx * n_sy * n_sz);
+            for (int ix = -n1_lim; ix <= n1_lim; ++ix) {
+                for (int iy = -n2_lim; iy <= n2_lim; ++iy) {
+                    for (int iz = -n3_lim; iz <= n3_lim; ++iz) {
+                        const double fx = static_cast<double>(ix);
+                        const double fy = static_cast<double>(iy);
+                        const double fz = static_cast<double>(iz);
+                        const double sx = lm[0] * fx + lm[1] * fy + lm[2] * fz;
+                        const double sy = lm[3] * fx + lm[4] * fy + lm[5] * fz;
+                        const double sz = lm[6] * fx + lm[7] * fy + lm[8] * fz;
+                        const double sn2 = sx * sx + sy * sy + sz * sz;
+                        if (sn2 <= sh_max_cut2) {
+                            tmp_sh.push_back(ShiftTmp{ix, iy, iz, sx, sy, sz, sn2});
+                        }
+                    }
+                }
+            }
+            std::sort(tmp_sh.begin(), tmp_sh.end(), [](const ShiftTmp& u, const ShiftTmp& v) {
+                return u.sn2 < v.sn2;
+            });
+            const std::size_t m_sh = tmp_sh.size();
+            dst.shifts.ix.resize(m_sh);
+            dst.shifts.iy.resize(m_sh);
+            dst.shifts.iz.resize(m_sh);
+            dst.shifts.sx.resize(m_sh);
+            dst.shifts.sy.resize(m_sh);
+            dst.shifts.sz.resize(m_sh);
+            dst.shifts.sn2.resize(m_sh);
+            for (std::size_t q = 0; q < m_sh; ++q) {
+                dst.shifts.ix[q] = tmp_sh[q].ix;
+                dst.shifts.iy[q] = tmp_sh[q].iy;
+                dst.shifts.iz[q] = tmp_sh[q].iz;
+                dst.shifts.sx[q] = tmp_sh[q].sx;
+                dst.shifts.sy[q] = tmp_sh[q].sy;
+                dst.shifts.sz[q] = tmp_sh[q].sz;
+                dst.shifts.sn2[q] = tmp_sh[q].sn2;
+            }
+            shifts_ptr = &dst.shifts;
+        }
+        const RepShiftSoA& shifts = *shifts_ptr;
+        const std::int64_t n_shifts = static_cast<std::int64_t>(shifts.sn2.size());
+
+        std::vector<std::int64_t> active_i;
+        active_i.reserve(nat_u);
+        for (std::int64_t i = 0; i < n_atoms; ++i) {
+            bool any_t = false;
+            for (std::size_t t = 0; t < n_terms; ++t) {
+                const std::size_t idx_tn = t * nat_u + static_cast<std::size_t>(i);
+                if (iap[idx_tn] != 0 || ibp[idx_tn] != 0) {
+                    any_t = true;
+                    break;
+                }
+            }
+            if (any_t) active_i.push_back(i);
+        }
+        const std::int64_t n_act_i = static_cast<std::int64_t>(active_i.size());
+        if (n_act_i > 0) {
+            const std::int64_t work_est = n_act_i * n_act_i * n_shifts / 2;
+            const int nthreads = (n_act_i > 1 && work_est >= (need_forces ? 32768 : 131072))
+                ? std::min<int>(clamp_threads(), static_cast<int>(n_act_i))
+                : 1;
+
+            const std::size_t f_stride = PerTermForces ? (n_terms * nat3_u) : nat3_u;
+            struct RepBatchTls {
+                std::vector<double> e;
+                std::vector<double> f;
+            };
+            static thread_local std::vector<RepBatchTls> rep_tbufs;
+            static thread_local std::vector<int> rep_ok_tl;
+            if (static_cast<int>(rep_tbufs.size()) < nthreads) rep_tbufs.resize(static_cast<std::size_t>(nthreads));
+            if (static_cast<int>(rep_ok_tl.size()) < nthreads) rep_ok_tl.resize(static_cast<std::size_t>(nthreads), 1);
+            auto* rep_tb_p = rep_tbufs.data();
+            int* ok_tl_p = rep_ok_tl.data();
+
+#ifdef _OPENMP
+#pragma omp parallel num_threads(nthreads) if(nthreads > 1)
+#endif
+            {
+#ifdef _OPENMP
+                const int tid = (nthreads > 1) ? omp_get_thread_num() : 0;
+#else
+                const int tid = 0;
+#endif
+                auto& tb = rep_tb_p[static_cast<std::size_t>(tid)];
+                if (tb.e.size() < n_terms) tb.e.resize(n_terms);
+                std::fill_n(tb.e.data(), n_terms, 0.0);
+                if (need_forces) {
+                    if (tb.f.size() < f_stride) tb.f.resize(f_stride);
+                    std::fill_n(tb.f.data(), f_stride, 0.0);
+                }
+                int loc_ok = 1;
+                double* eloc = tb.e.data();
+                double* floc = need_forces ? tb.f.data() : nullptr;
+                std::array<double, 256> stack_buf{};
+                std::array<double, 128> locals_buf{};
+                std::vector<std::size_t> active_ts;
+                active_ts.reserve(n_terms);
+                constexpr std::size_t kRepTile = 64;
+                double t_dx[kRepTile], t_dy[kRepTile], t_dz[kRepTile], t_d2[kRepTile], t_r[kRepTile];
+                std::uint16_t t_hit[kRepTile];
+                const int* ix_base = shifts.ix.data();
+                const int* iy_base = shifts.iy.data();
+                const int* iz_base = shifts.iz.data();
+                const double* sx_base = shifts.sx.data();
+                const double* sy_base = shifts.sy.data();
+                const double* sz_base = shifts.sz.data();
+
+#ifdef _OPENMP
+#pragma omp for schedule(static, 2)
+#endif
+                for (std::int64_t ai_step = 0; ai_step < n_act_i; ++ai_step) {
+                    const std::int64_t ai = (ai_step & 1) ? (n_act_i - 1 - (ai_step >> 1)) : (ai_step >> 1);
+                    if (!loc_ok) continue;
+                    const std::int64_t i = active_i[static_cast<std::size_t>(ai)];
+                    const std::size_t iu = static_cast<std::size_t>(i);
+                    const double fi0 = fp[i * 3 + 0], fi1 = fp[i * 3 + 1], fi2 = fp[i * 3 + 2];
+                    const double ci0 = cp[i * 3 + 0], ci1 = cp[i * 3 + 1], ci2 = cp[i * 3 + 2];
+                    const std::int32_t gi = gids[i];
+
+                    for (std::int64_t aj = ai; aj < n_act_i; ++aj) {
+                        const std::int64_t j = active_i[static_cast<std::size_t>(aj)];
+                        if (is_siv_mode && i == j) continue;
+                        const std::size_t ju = static_cast<std::size_t>(j);
+                        active_ts.clear();
+                        const bool same_grp = (gi == gids[j]);
+                        double rcut2_pair = 0.0;
+                        for (std::size_t t = 0; t < n_terms; ++t) {
+                            if (noself_p[t] != 0 && same_grp) continue;
+                            const std::size_t row_off = t * nat_u;
+                            const bool a_i = iap[row_off + iu] != 0;
+                            const bool b_i = ibp[row_off + iu] != 0;
+                            const bool a_j = iap[row_off + ju] != 0;
+                            const bool b_j = ibp[row_off + ju] != 0;
+                            if ((a_i && b_j) || (b_i && a_j)) {
+                                active_ts.push_back(t);
+                                if (rcut2_p[t] > rcut2_pair) rcut2_pair = rcut2_p[t];
+                            }
+                        }
+                        if (active_ts.empty()) continue;
+                        const double rcut_pair = std::sqrt(std::max(0.0, rcut2_pair));
+                        const double sym_mult = (i == j) ? 1.0 : 2.0;
+
+                        const double bs0 = std::rint(fi0 - fp[j * 3 + 0]);
+                        const double bs1 = std::rint(fi1 - fp[j * 3 + 1]);
+                        const double bs2 = std::rint(fi2 - fp[j * 3 + 2]);
+                        const double dx_b = cp[j * 3 + 0] + (lm[0] * bs0 + lm[1] * bs1 + lm[2] * bs2) - ci0;
+                        const double dy_b = cp[j * 3 + 1] + (lm[3] * bs0 + lm[4] * bs1 + lm[5] * bs2) - ci1;
+                        const double dz_b = cp[j * 3 + 2] + (lm[6] * bs0 + lm[7] * bs1 + lm[8] * bs2) - ci2;
+                        const double bn = std::sqrt(dx_b * dx_b + dy_b * dy_b + dz_b * dz_b);
+                        const double s_lo = (bn > rcut_pair) ? (bn - rcut_pair) : 0.0;
+                        const double s_hi = rcut_pair + bn;
+                        const double s_lo2 = s_lo * s_lo;
+                        const double s_hi2 = s_hi * s_hi;
+                        auto it_beg = (s_lo2 > 0.0)
+                            ? std::lower_bound(shifts.sn2.begin(), shifts.sn2.end(), s_lo2)
+                            : shifts.sn2.begin();
+                        auto it_end = std::upper_bound(it_beg, shifts.sn2.end(), s_hi2);
+                        const std::size_t sh_beg = static_cast<std::size_t>(it_beg - shifts.sn2.begin());
+                        const std::size_t sh_end = static_cast<std::size_t>(it_end - shifts.sn2.begin());
+
+                        for (std::size_t s0 = sh_beg; s0 < sh_end; s0 += kRepTile) {
+                            const std::size_t cnt = std::min(kRepTile, sh_end - s0);
+                            const double* sx_p = sx_base + s0;
+                            const double* sy_p = sy_base + s0;
+                            const double* sz_p = sz_base + s0;
+#if defined(__clang__)
+#pragma clang loop vectorize(enable)
+#endif
+                            for (std::size_t k = 0; k < cnt; ++k) {
+                                const double dx = dx_b + sx_p[k];
+                                const double dy = dy_b + sy_p[k];
+                                const double dz = dz_b + sz_p[k];
+                                t_dx[k] = dx;
+                                t_dy[k] = dy;
+                                t_dz[k] = dz;
+                                t_d2[k] = dx * dx + dy * dy + dz * dz;
+                            }
+                            std::size_t n_hit = 0;
+                            for (std::size_t k = 0; k < cnt; ++k) {
+                                if (t_d2[k] <= rcut2_pair) {
+                                    if (i == j &&
+                                        std::abs(static_cast<double>(ix_base[s0 + k]) + bs0) < 0.5 &&
+                                        std::abs(static_cast<double>(iy_base[s0 + k]) + bs1) < 0.5 &&
+                                        std::abs(static_cast<double>(iz_base[s0 + k]) + bs2) < 0.5) {
+                                        continue;
+                                    }
+                                    t_hit[n_hit] = static_cast<std::uint16_t>(k);
+                                    t_r[n_hit] = t_d2[k];
+                                    ++n_hit;
+                                }
+                            }
+                            if (n_hit == 0) continue;
+#if defined(__clang__)
+#pragma clang loop vectorize(enable)
+#endif
+                            for (std::size_t hi = 0; hi < n_hit; ++hi) {
+                                t_r[hi] = std::sqrt(t_r[hi]);
+                            }
+                            for (std::size_t hi = 0; hi < n_hit; ++hi) {
+                                const std::size_t k = t_hit[hi];
+                                const double d2 = t_d2[k];
+                                const double r = t_r[hi];
+                                const double h = std::max(1e-6, 1e-6 * r);
+                                const double r_lo = std::max(1e-12, r - h);
+                                const double r_hi = r + h;
+                                for (std::size_t t : active_ts) {
+                                    if (d2 > rcut2_p[t]) continue;
+                                    const std::int32_t op0 = op_offs_p[t];
+                                    const std::int32_t n_insts = (op_offs_p[t + 1] - op0) / 2;
+                                    const std::int32_t* ops = ops_base + op0;
+                                    const std::int32_t c0 = cnst_offs_p[t];
+                                    const std::int32_t n_consts = cnst_offs_p[t + 1] - c0;
+                                    const double* cnst = cnst_base + c0;
+                                    double v_rep = 0.0;
+                                    if (!eval_rpn(ops, n_insts, cnst, n_consts, r, 0.0,
+                                                  stack_buf.data(), stack_buf.size(),
+                                                  locals_buf.data(), locals_buf.size(), v_rep)) {
+                                        loc_ok = 0;
+                                        break;
+                                    }
+                                    const double wt = sym_mult * pwt_p[t];
+                                    eloc[t] += wt * v_rep;
+                                    if (need_forces && i != j && r > 1e-12) {
+                                        double v_lo = 0.0, v_hi = 0.0;
+                                        if (!eval_rpn(ops, n_insts, cnst, n_consts, r_lo, 0.0,
+                                                      stack_buf.data(), stack_buf.size(),
+                                                      locals_buf.data(), locals_buf.size(), v_lo) ||
+                                            !eval_rpn(ops, n_insts, cnst, n_consts, r_hi, 0.0,
+                                                      stack_buf.data(), stack_buf.size(),
+                                                      locals_buf.data(), locals_buf.size(), v_hi)) {
+                                            loc_ok = 0;
+                                            break;
+                                        }
+                                        const double dv_dr = (v_hi - v_lo) / (r_hi - r_lo);
+                                        if (std::abs(dv_dr) > 0.0) {
+                                            const double cf = wt * dv_dr / r;
+                                            const double fx = cf * t_dx[k];
+                                            const double fy = cf * t_dy[k];
+                                            const double fz = cf * t_dz[k];
+                                            if constexpr (PerTermForces) {
+                                                const std::size_t toff = t * nat3_u;
+                                                floc[toff + iu * 3 + 0] += fx;
+                                                floc[toff + iu * 3 + 1] += fy;
+                                                floc[toff + iu * 3 + 2] += fz;
+                                                floc[toff + ju * 3 + 0] -= fx;
+                                                floc[toff + ju * 3 + 1] -= fy;
+                                                floc[toff + ju * 3 + 2] -= fz;
+                                            } else {
+                                                floc[iu * 3 + 0] += fx;
+                                                floc[iu * 3 + 1] += fy;
+                                                floc[iu * 3 + 2] += fz;
+                                                floc[ju * 3 + 0] -= fx;
+                                                floc[ju * 3 + 1] -= fy;
+                                                floc[ju * 3 + 2] -= fz;
+                                            }
+                                        }
+                                    }
+                                }
+                                if (!loc_ok) break;
+                            }
+                            if (!loc_ok) break;
+                        }
+                        if (!loc_ok) break;
+                    }
+                }
+                ok_tl_p[static_cast<std::size_t>(tid)] = loc_ok;
+            }
+            for (int t = 0; t < nthreads; ++t) {
+                if (!ok_tl_p[static_cast<std::size_t>(t)]) {
+                    ok_flag = 0;
+                    break;
+                }
+            }
+            if (ok_flag != 0) {
+                for (int thr = 0; thr < nthreads; ++thr) {
+                    const double* el = rep_tb_p[static_cast<std::size_t>(thr)].e.data();
+                    for (std::size_t t = 0; t < n_terms; ++t) {
+                        e_out_p[t] += el[t];
+                    }
+                }
+                if (need_forces) {
+                    for (int thr = 0; thr < nthreads; ++thr) {
+                        const double* fl = rep_tb_p[static_cast<std::size_t>(thr)].f.data();
+                        for (std::size_t idx = 0; idx < f_stride; ++idx) {
+                            f_out_p[idx] += fl[idx];
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    return ok_flag;
+}
+
+std::tuple<
+    nb::ndarray<nb::numpy, double, nb::ndim<1>, nb::c_contig>,
+    nb::ndarray<nb::numpy, double, nb::ndim<2>, nb::c_contig>,
+    int
+>
+eval_repulsion_pairs_batch_native(
+    const NbArray2DConst<double>& fracs,
+    const NbArray2DConst<double>& carts,
+    const NbArray2DConst<double>& l_mat,
+    const NbArray2DConst<std::uint8_t>& in_a_terms,
+    const NbArray2DConst<std::uint8_t>& in_b_terms,
+    const NbArray1DConst<std::int32_t>& group_ids,
+    const NbArray1DConst<double>& r_cut2_terms,
+    const NbArray1DConst<std::uint8_t>& no_self_terms,
+    const NbArray1DConst<double>& pair_wt_terms,
+    int n1_lim, int n2_lim, int n3_lim,
+    double r_cut2_max,
+    bool is_siv_mode,
+    bool need_forces,
+    const NbArray1DConst<std::int32_t>& term_op_offs,
+    const NbArray1DConst<std::int32_t>& flat_opcodes,
+    const NbArray1DConst<std::int32_t>& term_cnst_offs,
+    const NbArray1DConst<double>& flat_consts
+) {
+    check_ptr_2d(fracs, "fracs");
+    check_ptr_2d(carts, "carts");
+    check_ptr_2d(l_mat, "l_mat");
+    check_ptr_2d(in_a_terms, "in_a_terms");
+    check_ptr_2d(in_b_terms, "in_b_terms");
+    check_ptr_1d(group_ids, "group_ids");
+    check_ptr_1d(r_cut2_terms, "r_cut2_terms");
+    check_ptr_1d(no_self_terms, "no_self_terms");
+    check_ptr_1d(pair_wt_terms, "pair_wt_terms");
+    check_ptr_1d(term_op_offs, "term_op_offs");
+    check_ptr_1d(flat_opcodes, "flat_opcodes");
+    check_ptr_1d(term_cnst_offs, "term_cnst_offs");
+    check_ptr_1d(flat_consts, "flat_consts");
+
+    const std::int64_t n_atoms = static_cast<std::int64_t>(fracs.shape(0));
+    const std::size_t n_terms = in_a_terms.shape(0);
+    if (fracs.shape(1) != 3 || carts.shape(0) != static_cast<std::size_t>(n_atoms) || carts.shape(1) != 3 ||
+        l_mat.shape(0) != 3 || l_mat.shape(1) != 3 ||
+        in_a_terms.shape(1) != static_cast<std::size_t>(n_atoms) ||
+        in_b_terms.shape(0) != n_terms || in_b_terms.shape(1) != static_cast<std::size_t>(n_atoms) ||
+        static_cast<std::int64_t>(group_ids.shape(0)) != n_atoms ||
+        r_cut2_terms.shape(0) != n_terms || no_self_terms.shape(0) != n_terms ||
+        pair_wt_terms.shape(0) != n_terms ||
+        term_op_offs.shape(0) != n_terms + 1 || term_cnst_offs.shape(0) != n_terms + 1) {
+        throw std::invalid_argument("eval_repulsion_pairs_batch_native shape mismatch");
+    }
+
+    auto e_out = make_numpy_1d<double>(n_terms);
+    auto forces = make_numpy_2d<double>(static_cast<std::size_t>(n_atoms), 3);
+    const int ok_flag = eval_repulsion_pairs_batch_impl<false>(
+        fracs, carts, l_mat, in_a_terms, in_b_terms, group_ids,
+        r_cut2_terms, no_self_terms, pair_wt_terms,
+        n1_lim, n2_lim, n3_lim, r_cut2_max, is_siv_mode, need_forces,
+        term_op_offs, flat_opcodes, term_cnst_offs, flat_consts,
+        e_out.data(), forces.data()
+    );
+    return std::make_tuple(e_out, forces, ok_flag);
+}
+
+std::tuple<
+    nb::ndarray<nb::numpy, double, nb::ndim<1>, nb::c_contig>,
+    nb::ndarray<nb::numpy, double, nb::ndim<2>, nb::c_contig>,
+    int
+>
+eval_repulsion_pairs_batch_term_forces_native(
+    const NbArray2DConst<double>& fracs,
+    const NbArray2DConst<double>& carts,
+    const NbArray2DConst<double>& l_mat,
+    const NbArray2DConst<std::uint8_t>& in_a_terms,
+    const NbArray2DConst<std::uint8_t>& in_b_terms,
+    const NbArray1DConst<std::int32_t>& group_ids,
+    const NbArray1DConst<double>& r_cut2_terms,
+    const NbArray1DConst<std::uint8_t>& no_self_terms,
+    const NbArray1DConst<double>& pair_wt_terms,
+    int n1_lim, int n2_lim, int n3_lim,
+    double r_cut2_max,
+    bool is_siv_mode,
+    bool need_forces,
+    const NbArray1DConst<std::int32_t>& term_op_offs,
+    const NbArray1DConst<std::int32_t>& flat_opcodes,
+    const NbArray1DConst<std::int32_t>& term_cnst_offs,
+    const NbArray1DConst<double>& flat_consts
+) {
+    check_ptr_2d(fracs, "fracs");
+    check_ptr_2d(carts, "carts");
+    check_ptr_2d(l_mat, "l_mat");
+    check_ptr_2d(in_a_terms, "in_a_terms");
+    check_ptr_2d(in_b_terms, "in_b_terms");
+    check_ptr_1d(group_ids, "group_ids");
+    check_ptr_1d(r_cut2_terms, "r_cut2_terms");
+    check_ptr_1d(no_self_terms, "no_self_terms");
+    check_ptr_1d(pair_wt_terms, "pair_wt_terms");
+    check_ptr_1d(term_op_offs, "term_op_offs");
+    check_ptr_1d(flat_opcodes, "flat_opcodes");
+    check_ptr_1d(term_cnst_offs, "term_cnst_offs");
+    check_ptr_1d(flat_consts, "flat_consts");
+
+    const std::int64_t n_atoms = static_cast<std::int64_t>(fracs.shape(0));
+    const std::size_t n_terms = in_a_terms.shape(0);
+    if (fracs.shape(1) != 3 || carts.shape(0) != static_cast<std::size_t>(n_atoms) || carts.shape(1) != 3 ||
+        l_mat.shape(0) != 3 || l_mat.shape(1) != 3 ||
+        in_a_terms.shape(1) != static_cast<std::size_t>(n_atoms) ||
+        in_b_terms.shape(0) != n_terms || in_b_terms.shape(1) != static_cast<std::size_t>(n_atoms) ||
+        static_cast<std::int64_t>(group_ids.shape(0)) != n_atoms ||
+        r_cut2_terms.shape(0) != n_terms || no_self_terms.shape(0) != n_terms ||
+        pair_wt_terms.shape(0) != n_terms ||
+        term_op_offs.shape(0) != n_terms + 1 || term_cnst_offs.shape(0) != n_terms + 1) {
+        throw std::invalid_argument("eval_repulsion_pairs_batch_term_forces_native shape mismatch");
+    }
+
+    auto e_out = make_numpy_1d<double>(n_terms);
+    auto forces = make_numpy_2d<double>(n_terms, static_cast<std::size_t>(n_atoms) * 3);
+    const int ok_flag = eval_repulsion_pairs_batch_impl<true>(
+        fracs, carts, l_mat, in_a_terms, in_b_terms, group_ids,
+        r_cut2_terms, no_self_terms, pair_wt_terms,
+        n1_lim, n2_lim, n3_lim, r_cut2_max, is_siv_mode, need_forces,
+        term_op_offs, flat_opcodes, term_cnst_offs, flat_consts,
+        e_out.data(), forces.data()
+    );
+    return std::make_tuple(e_out, forces, ok_flag);
 }
 
 std::tuple<
@@ -14901,9 +15492,12 @@ std::tuple<double, double, double> find_best_origin_shift_impl(
     std::int64_t nl
 ) {
     const std::size_t n_vox = static_cast<std::size_t>(nh) * static_cast<std::size_t>(nk) * static_cast<std::size_t>(nl);
-    std::vector<std::complex<double>> corr_grid(n_vox, std::complex<double>(0.0, 0.0));
-    std::vector<std::int64_t> nz_dh;
-    std::vector<std::complex<double>> nz_c;
+    thread_local std::vector<std::complex<double>> corr_grid;
+    thread_local std::vector<std::int64_t> nz_dh;
+    thread_local std::vector<std::complex<double>> nz_c;
+    corr_grid.assign(n_vox, std::complex<double>(0.0, 0.0));
+    nz_dh.clear();
+    nz_c.clear();
 
     if (n_pairs > 0) {
         nz_dh.reserve(static_cast<std::size_t>(n_pairs) * 3);
@@ -15214,7 +15808,8 @@ cf_step_native(
         double* rho = rho_out.data();
 
         // 1. Place E_work on half-complex grid & IFFT to direct space
-        std::vector<std::complex<double>> f_half(half_sz, std::complex<double>(0.0, 0.0));
+        thread_local std::vector<std::complex<double>> f_half;
+        f_half.assign(half_sz, std::complex<double>(0.0, 0.0));
         f_half[0] = std::complex<double>(scale_f000, 0.0);
         for (std::int64_t p = 0; p < n_p1; ++p) {
             if (!act_ptr[p]) continue;
@@ -15256,7 +15851,8 @@ cf_step_native(
         if (has_user_threshold) {
             delta = user_threshold;
         } else {
-            std::vector<double> qbuf(n_vox_u);
+            thread_local std::vector<double> qbuf;
+            qbuf.resize(n_vox_u);
             if (flip_neutron) {
                 for (std::size_t i = 0; i < n_vox_u; ++i) qbuf[i] = std::abs(rho[i]);
             } else {
@@ -15290,8 +15886,12 @@ cf_step_native(
                 : (has_scalar_sb ? scalar_sb : -1.0));
         const double above_mult = (flip_regime == 3) ? (1.0 + 0.25 * flip_regime_w) : 1.0;
 
-        std::vector<double> rho_flip(n_vox_u);
-        std::vector<double> rho_pos(n_vox_u);
+        thread_local std::vector<double> rho_flip;
+        thread_local std::vector<double> rho_pos;
+        rho_flip.resize(n_vox_u);
+        rho_pos.resize(n_vox_u);
+        double* __restrict rf_ptr = rho_flip.data();
+        double* __restrict rp_ptr = rho_pos.data();
         const int vthreads = (n_vox >= 4096) ? clamp_threads() : 1;
 #ifdef _OPENMP
 #pragma omp parallel for num_threads(vthreads) schedule(static)
@@ -15303,8 +15903,8 @@ cf_step_native(
             if (has_insert && keep && rv >= ins_thresh) {
                 rf *= ins_scale;
             }
-            rho_flip[static_cast<std::size_t>(i)] = rf;
-            rho_pos[static_cast<std::size_t>(i)] = keep ? rv : 0.0;
+            rf_ptr[static_cast<std::size_t>(i)] = rf;
+            rp_ptr[static_cast<std::size_t>(i)] = keep ? rv : 0.0;
         }
 
         // 3. Forward 3D FFT of rho_flip -> e_calc_p1
@@ -15318,7 +15918,8 @@ cf_step_native(
             return std::conj(f_half[static_cast<std::size_t>((ihn[p] * nk + ikn[p]) * nl_h + iln[p])]);
         };
 
-        std::vector<std::complex<double>> e_calc_p1(static_cast<std::size_t>(n_p1));
+        thread_local std::vector<std::complex<double>> e_calc_p1;
+        e_calc_p1.resize(static_cast<std::size_t>(n_p1));
         for (std::int64_t p = 0; p < n_p1; ++p) {
             e_calc_p1[static_cast<std::size_t>(p)] = read_p1_from_half(p);
         }
@@ -15327,7 +15928,8 @@ cf_step_native(
         fft3d_real_to_half_parallel(rho_pos.data(), f_half.data(), nh, nk, nl, fwd_scale);
         double num_kk = 0.0, den_kk = 0.0, sum_ref = 0.0;
         std::int64_t n_obs_act = 0;
-        std::vector<double> ec_obs_abs(static_cast<std::size_t>(n_p1));
+        thread_local std::vector<double> ec_obs_abs;
+        ec_obs_abs.resize(static_cast<std::size_t>(n_p1));
         for (std::int64_t p = 0; p < n_p1; ++p) {
             if (obs_ptr[p] && act_ptr[p]) {
                 const double ec = std::abs(read_p1_from_half(p));
@@ -15353,7 +15955,8 @@ cf_step_native(
         }
 
         // 5. Phase extraction + Tangent + weak shift
-        std::vector<double> phi_new(static_cast<std::size_t>(n_p1));
+        thread_local std::vector<double> phi_new;
+        phi_new.resize(static_cast<std::size_t>(n_p1));
         for (std::int64_t p = 0; p < n_p1; ++p) {
             const std::complex<double> ec = e_calc_p1[static_cast<std::size_t>(p)];
             phi_new[static_cast<std::size_t>(p)] = std::atan2(ec.imag(), ec.real());
@@ -15361,6 +15964,14 @@ cf_step_native(
 
         const std::int64_t n_trip_h = static_cast<std::int64_t>(trip_hp.shape(0));
         if (n_trip_h > 0 && t_scale > 1e-6) {
+            thread_local std::vector<double> cos_phi, sin_phi;
+            cos_phi.resize(static_cast<std::size_t>(n_p1));
+            sin_phi.resize(static_cast<std::size_t>(n_p1));
+            for (std::int64_t p = 0; p < n_p1; ++p) {
+                const double ph = phi_new[static_cast<std::size_t>(p)];
+                cos_phi[static_cast<std::size_t>(p)] = std::cos(ph);
+                sin_phi[static_cast<std::size_t>(p)] = std::sin(ph);
+            }
             const std::int64_t* hp_arr = trip_hp.data();
             const std::int64_t* toff = trip_offsets.data();
             const double* tw = trip_w.data();
@@ -15372,16 +15983,25 @@ cf_step_native(
                 const std::int64_t hp_i = hp_arr[ti];
                 double sv = 0.0, cv = 0.0;
                 for (std::int64_t e = toff[ti]; e < toff[ti + 1]; ++e) {
-                    const double ang = static_cast<double>(tks[e]) * phi_new[static_cast<std::size_t>(tk[e])]
-                                     + static_cast<double>(tms[e]) * phi_new[static_cast<std::size_t>(tm[e])];
-                    sv += tw[e] * std::sin(ang);
-                    cv += tw[e] * std::cos(ang);
+                    const std::size_t ki = static_cast<std::size_t>(tk[e]);
+                    const std::size_t mi = static_cast<std::size_t>(tm[e]);
+                    const double sk = static_cast<double>(tks[e]);
+                    const double sm = static_cast<double>(tms[e]);
+                    const double ck = cos_phi[ki];
+                    const double s_k = sk * sin_phi[ki];
+                    const double cm = cos_phi[mi];
+                    const double s_m = sm * sin_phi[mi];
+                    sv += tw[e] * (s_k * cm + ck * s_m);
+                    cv += tw[e] * (ck * cm - s_k * s_m);
                 }
                 if (std::abs(sv) + std::abs(cv) > 1e-12) {
                     const double phi_tan = std::atan2(sv, cv);
                     const double x = phi_tan - phi_new[static_cast<std::size_t>(hp_i)] + kPi;
                     const double d_phi = x - kTwoPi * std::floor(x / kTwoPi) - kPi;
-                    phi_new[static_cast<std::size_t>(hp_i)] += t_scale * d_phi;
+                    const double updated = phi_new[static_cast<std::size_t>(hp_i)] + t_scale * d_phi;
+                    phi_new[static_cast<std::size_t>(hp_i)] = updated;
+                    cos_phi[static_cast<std::size_t>(hp_i)] = std::cos(updated);
+                    sin_phi[static_cast<std::size_t>(hp_i)] = std::sin(updated);
                 }
             }
         }
@@ -16775,6 +17395,52 @@ void register_domain_kernels(nb::module_& m_domain) {
         nb::arg("need_forces"),
         nb::arg("opcodes").noconvert(),
         nb::arg("consts").noconvert()
+    );
+    m_domain.def(
+        "eval_repulsion_pairs_batch_native",
+        &eval_repulsion_pairs_batch_native,
+        nb::arg("fracs").noconvert(),
+        nb::arg("carts").noconvert(),
+        nb::arg("l_mat").noconvert(),
+        nb::arg("in_a_terms").noconvert(),
+        nb::arg("in_b_terms").noconvert(),
+        nb::arg("group_ids").noconvert(),
+        nb::arg("r_cut2_terms").noconvert(),
+        nb::arg("no_self_terms").noconvert(),
+        nb::arg("pair_wt_terms").noconvert(),
+        nb::arg("n1_lim"),
+        nb::arg("n2_lim"),
+        nb::arg("n3_lim"),
+        nb::arg("r_cut2_max"),
+        nb::arg("is_siv_mode"),
+        nb::arg("need_forces"),
+        nb::arg("term_op_offs").noconvert(),
+        nb::arg("flat_opcodes").noconvert(),
+        nb::arg("term_cnst_offs").noconvert(),
+        nb::arg("flat_consts").noconvert()
+    );
+    m_domain.def(
+        "eval_repulsion_pairs_batch_term_forces_native",
+        &eval_repulsion_pairs_batch_term_forces_native,
+        nb::arg("fracs").noconvert(),
+        nb::arg("carts").noconvert(),
+        nb::arg("l_mat").noconvert(),
+        nb::arg("in_a_terms").noconvert(),
+        nb::arg("in_b_terms").noconvert(),
+        nb::arg("group_ids").noconvert(),
+        nb::arg("r_cut2_terms").noconvert(),
+        nb::arg("no_self_terms").noconvert(),
+        nb::arg("pair_wt_terms").noconvert(),
+        nb::arg("n1_lim"),
+        nb::arg("n2_lim"),
+        nb::arg("n3_lim"),
+        nb::arg("r_cut2_max"),
+        nb::arg("is_siv_mode"),
+        nb::arg("need_forces"),
+        nb::arg("term_op_offs").noconvert(),
+        nb::arg("flat_opcodes").noconvert(),
+        nb::arg("term_cnst_offs").noconvert(),
+        nb::arg("flat_consts").noconvert()
     );
     m_domain.def(
         "ai_anti_bump_eval_native",

@@ -889,11 +889,14 @@ class SingleCrystalEngine:
             np.ndarray,
         ]:
             th_arr = np.asarray(theta, dtype=np.float64)
-            th_key = (th_arr.tobytes(), callbacks is callbacks_map)
-            if callbacks is None or callbacks is callbacks_map:
-                th_cached = getattr(rt, "_last_eval_th_cache", None)
-                if th_cached is not None and th_cached[0] == th_key:
-                    return th_cached[1]
+            cb_flag = callbacks is callbacks_map
+            th_bytes = th_arr.tobytes()
+            if callbacks is None or cb_flag:
+                th_cache_map = getattr(rt, "_last_eval_th_cache_map", None)
+                if isinstance(th_cache_map, dict):
+                    th_cached = th_cache_map.get(cb_flag)
+                    if th_cached is not None and th_cached[0] == th_bytes:
+                        return th_cached[1]
             id_vals, extra_st = _unpack_theta(th_arr)
             state_map: dict[str, Any] = dict(extra_st)
             state_map.update(_unref_st_base)
@@ -1269,8 +1272,12 @@ class SingleCrystalEngine:
                         spks_arr[r_i] = float(rt.scale_pks_param.expr.eval_float(sp_ctx))
             y_calc = i_no_scale * spks_arr
             res_tuple = (cell, tuple(constrained_sites), occ_by_site, scale_val, flack_val, sf_res, i_no_scale, spks_arr, y_calc)
-            if callbacks is None or callbacks is callbacks_map:
-                setattr(rt, "_last_eval_th_cache", (th_key, res_tuple))
+            if callbacks is None or cb_flag:
+                th_cache_map = getattr(rt, "_last_eval_th_cache_map", None)
+                if not isinstance(th_cache_map, dict):
+                    th_cache_map = {}
+                    setattr(rt, "_last_eval_th_cache_map", th_cache_map)
+                th_cache_map[cb_flag] = (th_bytes, res_tuple)
             return res_tuple
 
         quot_cache: dict[str, Any] = {"key": None, "map": {}, "ctx": None}
@@ -2294,8 +2301,6 @@ def _collect_scr_rt_dep_refs(
                 for _sp_n, op in occs:
                     if isinstance(op, ParamDef):
                         _push_p(op, nd)
-            for pd_o in doc.params.params_by_owner(nd):
-                _push_p(pd_o, nd)
 
     if rt.scale_pks_param is not None:
         _push_p(rt.scale_pks_param, rt.scr_node)
@@ -3226,43 +3231,108 @@ def _eval_scr_jacobian_fast(
                             for _j_d in _d_act_t:
                                 if _j_d in _scr_union_dep:
                                     _dep_terms_scr.setdefault(_j_d, []).append(_t_i)
-                        for _j_d in sorted(_dep_terms_scr):
-                            _t_list_s = _dep_terms_scr[_j_d]
-                            _seed_s = _slot_by_act_scr.get(_j_d, -1)
-                            if _seed_s < 0:
-                                for _t_i in _t_list_s:
-                                    _pid_t = _scr_orig_to_pid[_scr_sb.term_to_orig[_t_i]]
-                                    _scr_shared_failed_cols.setdefault(_pid_t, set()).add(_j_d)
-                                continue
-                            _t_idx_s = np.asarray(_t_list_s, dtype=np.int32)
-                            _out_dx_s = np.empty(len(_t_list_s), dtype=np.float64)
-                            _out_ok_s = np.empty(len(_t_list_s), dtype=np.int8)
-                            _ok_sc_call = vm_mod.eval_dual_terms_shared(
-                                _scr_sb.program,
-                                _scr_sb.pc_starts,
-                                _scr_sb.pc_ends,
-                                _scr_sb.max_locs,
-                                _base_prms_scr,
-                                _seed_s,
-                                _t_idx_s,
-                                _rs_scr,
-                                _out_dx_s,
-                                _out_ok_s,
-                            )
-                            if not _ok_sc_call:
-                                for _t_i in _t_list_s:
-                                    _pid_t = _scr_orig_to_pid[_scr_sb.term_to_orig[_t_i]]
-                                    _scr_shared_ready_pids.discard(_pid_t)
-                                continue
-                            _dm_j = _scr_shared_derivs.setdefault(_j_d, {})
-                            for _k_res, _t_i in enumerate(_t_list_s):
-                                _pid_t = _scr_orig_to_pid[_scr_sb.term_to_orig[_t_i]]
-                                if _out_ok_s[_k_res] == 0:
-                                    _scr_shared_failed_cols.setdefault(_pid_t, set()).add(_j_d)
+                        _eval_multi_scr = getattr(vm_mod, "eval_dual_terms_shared_multi", None)
+                        _sorted_j_d = sorted(_dep_terms_scr)
+                        if _eval_multi_scr is not None and len(_sorted_j_d) > 1:
+                            _seed_slots_s: list[int] = []
+                            _term_offs_s: list[int] = [0]
+                            _flat_t_s: list[int] = []
+                            _flat_jd_s: list[int] = []
+                            _flat_pid_s: list[int] = []
+                            _seed_slices_s: list[tuple[int, int, list[int]]] = []
+                            for _j_d in _sorted_j_d:
+                                _t_list_s = _dep_terms_scr[_j_d]
+                                _seed_s = _slot_by_act_scr.get(_j_d, -1)
+                                if _seed_s < 0:
+                                    for _t_i in _t_list_s:
+                                        _pid_t = _scr_orig_to_pid[_scr_sb.term_to_orig[_t_i]]
+                                        _scr_shared_failed_cols.setdefault(_pid_t, set()).add(_j_d)
+                                    continue
+                                _lo_s = len(_flat_t_s)
+                                _seed_slots_s.append(_seed_s)
+                                _flat_t_s.extend(_t_list_s)
+                                _flat_jd_s.extend([_j_d] * len(_t_list_s))
+                                _pids_t_s = [_scr_orig_to_pid[_scr_sb.term_to_orig[_t_i]] for _t_i in _t_list_s]
+                                _flat_pid_s.extend(_pids_t_s)
+                                _hi_s = len(_flat_t_s)
+                                _term_offs_s.append(_hi_s)
+                                _seed_slices_s.append((_lo_s, _hi_s, _pids_t_s))
+                            if _seed_slots_s:
+                                _n_fl_s = len(_flat_t_s)
+                                _out_dx_s = np.empty(_n_fl_s, dtype=np.float64)
+                                _out_ok_s = np.empty(_n_fl_s, dtype=np.int8)
+                                _seed_ok_s = np.empty(len(_seed_slots_s), dtype=np.int8)
+                                _ok_sc_m = _eval_multi_scr(
+                                    _scr_sb.program,
+                                    _scr_sb.pc_starts,
+                                    _scr_sb.pc_ends,
+                                    _scr_sb.max_locs,
+                                    _base_prms_scr,
+                                    np.asarray(_seed_slots_s, dtype=np.int32),
+                                    np.asarray(_term_offs_s, dtype=np.int32),
+                                    np.asarray(_flat_t_s, dtype=np.int32),
+                                    _rs_scr,
+                                    _out_dx_s,
+                                    _out_ok_s,
+                                    _seed_ok_s,
+                                )
+                                if not _ok_sc_m:
+                                    for _, _, _pids_l in _seed_slices_s:
+                                        for _pid_t in _pids_l:
+                                            _scr_shared_ready_pids.discard(_pid_t)
                                 else:
-                                    _dx_v = float(_out_dx_s[_k_res])
-                                    if _dx_v != 0.0:
-                                        _dm_j[_pid_t] = _dx_v
+                                    for _si_m, (_lo_s, _hi_s, _pids_l) in enumerate(_seed_slices_s):
+                                        if _seed_ok_s[_si_m] == 0:
+                                            for _pid_t in _pids_l:
+                                                _scr_shared_ready_pids.discard(_pid_t)
+                                        else:
+                                            for _k_res in range(_lo_s, _hi_s):
+                                                _j_d = _flat_jd_s[_k_res]
+                                                _pid_t = _flat_pid_s[_k_res]
+                                                if _out_ok_s[_k_res] == 0:
+                                                    _scr_shared_failed_cols.setdefault(_pid_t, set()).add(_j_d)
+                                                else:
+                                                    _dx_v = float(_out_dx_s[_k_res])
+                                                    if _dx_v != 0.0:
+                                                        _scr_shared_derivs.setdefault(_j_d, {})[_pid_t] = _dx_v
+                        else:
+                            for _j_d in _sorted_j_d:
+                                _t_list_s = _dep_terms_scr[_j_d]
+                                _seed_s = _slot_by_act_scr.get(_j_d, -1)
+                                if _seed_s < 0:
+                                    for _t_i in _t_list_s:
+                                        _pid_t = _scr_orig_to_pid[_scr_sb.term_to_orig[_t_i]]
+                                        _scr_shared_failed_cols.setdefault(_pid_t, set()).add(_j_d)
+                                    continue
+                                _t_idx_s = np.asarray(_t_list_s, dtype=np.int32)
+                                _out_dx_s = np.empty(len(_t_list_s), dtype=np.float64)
+                                _out_ok_s = np.empty(len(_t_list_s), dtype=np.int8)
+                                _ok_sc_call = vm_mod.eval_dual_terms_shared(
+                                    _scr_sb.program,
+                                    _scr_sb.pc_starts,
+                                    _scr_sb.pc_ends,
+                                    _scr_sb.max_locs,
+                                    _base_prms_scr,
+                                    _seed_s,
+                                    _t_idx_s,
+                                    _rs_scr,
+                                    _out_dx_s,
+                                    _out_ok_s,
+                                )
+                                if not _ok_sc_call:
+                                    for _t_i in _t_list_s:
+                                        _pid_t = _scr_orig_to_pid[_scr_sb.term_to_orig[_t_i]]
+                                        _scr_shared_ready_pids.discard(_pid_t)
+                                    continue
+                                _dm_j = _scr_shared_derivs.setdefault(_j_d, {})
+                                for _k_res, _t_i in enumerate(_t_list_s):
+                                    _pid_t = _scr_orig_to_pid[_scr_sb.term_to_orig[_t_i]]
+                                    if _out_ok_s[_k_res] == 0:
+                                        _scr_shared_failed_cols.setdefault(_pid_t, set()).add(_j_d)
+                                    else:
+                                        _dx_v = float(_out_dx_s[_k_res])
+                                        if _dx_v != 0.0:
+                                            _dm_j[_pid_t] = _dx_v
 
             site_to_sf_idx = grad_info["site_to_sf_idx"]
             sp_to_row = grad_info["sp_to_row"]
@@ -3294,7 +3364,12 @@ def _eval_scr_jacobian_fast(
                     doc=doc,
                 )
 
+            _sc_ready_here = (_scr_shared_scope is rt.str_node)
             for j in site_cols:
+                _sp_j = active_specs[j]
+                _sp_pid_j = int(_sp_j.param_def.id) if _sp_j.param_def is not None else (int(_sp_j.param_id) if _sp_j.param_id is not None else -1)
+                _sp_nm_j = _sp_j.name if (_sp_j.name and not _sp_j.name.startswith("__anon_")) else ""
+                _dm_j_fast = _scr_shared_derivs.get(j) if _sc_ready_here else None
                 act = param_rt_plan[j][r_idx]
                 affected_sites = list(act[1])
                 r_cp = rigid_j_to_cpos.get(j, -1)
@@ -3346,7 +3421,14 @@ def _eval_scr_jacobian_fast(
                         for ax_i, coord_k in enumerate(("x", "y", "z")):
                             pv = sn.node_params.get(coord_k)
                             if isinstance(pv, ParamDef):
-                                ok_d, dv = _eval_param_deriv_vm(pv, rt.str_node, j, phase_res)
+                                if pv.expr is None:
+                                    ok_d = True
+                                    dv = 1.0 if (pv.id == _sp_pid_j or (not pv.is_anonymous and not pv.is_local and _sp_nm_j and pv.name == _sp_nm_j)) else 0.0
+                                elif _sc_ready_here and pv.id in _scr_shared_ready_pids and pv.id not in _scr_shared_failed_cols:
+                                    ok_d = True
+                                    dv = _dm_j_fast.get(pv.id, 0.0) if _dm_j_fast is not None else 0.0
+                                else:
+                                    ok_d, dv = _eval_param_deriv_vm(pv, rt.str_node, j, phase_res)
                                 if not ok_d:
                                     col_ok = False
                                     break
@@ -3379,7 +3461,14 @@ def _eval_scr_jacobian_fast(
                         for u_i, uk in enumerate(_ADP_KEYS):
                             pv = adp_p.get(uk)
                             if isinstance(pv, ParamDef):
-                                ok_d, dv = _eval_param_deriv_vm(pv, rt.str_node, j, phase_res)
+                                if pv.expr is None:
+                                    ok_d = True
+                                    dv = 1.0 if (pv.id == _sp_pid_j or (not pv.is_anonymous and not pv.is_local and _sp_nm_j and pv.name == _sp_nm_j)) else 0.0
+                                elif _sc_ready_here and pv.id in _scr_shared_ready_pids and pv.id not in _scr_shared_failed_cols:
+                                    ok_d = True
+                                    dv = _dm_j_fast.get(pv.id, 0.0) if _dm_j_fast is not None else 0.0
+                                else:
+                                    ok_d, dv = _eval_param_deriv_vm(pv, rt.str_node, j, phase_res)
                                 if not ok_d:
                                     col_ok = False
                                     break
@@ -3391,7 +3480,14 @@ def _eval_scr_jacobian_fast(
                     else:
                         pv = sn.node_params.get("beq")
                         if isinstance(pv, ParamDef):
-                            ok_d, dv = _eval_param_deriv_vm(pv, rt.str_node, j, phase_res)
+                            if pv.expr is None:
+                                ok_d = True
+                                dv = 1.0 if (pv.id == _sp_pid_j or (not pv.is_anonymous and not pv.is_local and _sp_nm_j and pv.name == _sp_nm_j)) else 0.0
+                            elif _sc_ready_here and pv.id in _scr_shared_ready_pids and pv.id not in _scr_shared_failed_cols:
+                                ok_d = True
+                                dv = _dm_j_fast.get(pv.id, 0.0) if _dm_j_fast is not None else 0.0
+                            else:
+                                ok_d, dv = _eval_param_deriv_vm(pv, rt.str_node, j, phase_res)
                             if not ok_d:
                                 col_ok = False
                             elif dv != 0.0:
@@ -3402,7 +3498,14 @@ def _eval_scr_jacobian_fast(
                     # Occupancies
                     for sp_i, (_sp_n, op) in enumerate(sn.occupancies):
                         if isinstance(op, ParamDef):
-                            ok_d, dv = _eval_param_deriv_vm(op, rt.str_node, j, phase_res)
+                            if op.expr is None:
+                                ok_d = True
+                                dv = 1.0 if (op.id == _sp_pid_j or (not op.is_anonymous and not op.is_local and _sp_nm_j and op.name == _sp_nm_j)) else 0.0
+                            elif _sc_ready_here and op.id in _scr_shared_ready_pids and op.id not in _scr_shared_failed_cols:
+                                ok_d = True
+                                dv = _dm_j_fast.get(op.id, 0.0) if _dm_j_fast is not None else 0.0
+                            else:
+                                ok_d, dv = _eval_param_deriv_vm(op, rt.str_node, j, phase_res)
                             if not ok_d:
                                 col_ok = False
                                 break

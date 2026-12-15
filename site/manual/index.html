@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Overview & Quick Start — Crystra v0.1.0 User Manual</title>
+  <title>Overview & Quick Start — Crystra v0.2.0 User Manual</title>
   <link rel="stylesheet" href="../assets/style.css" />
 </head>
 <body>
@@ -33,7 +33,7 @@
 
   <div class="docs-shell">
     <aside class="docs-sidebar" aria-label="Manual navigation">
-      <div class="docs-sidebar-title">User Manual · v0.1.0</div>
+      <div class="docs-sidebar-title">User Manual · v0.2.0</div>
       <ul class="docs-nav">
           <li><a href="index.html" class="active">1. Overview & Quick Start</a></li>
           <li><a href="installation.html">2. Installation (Win / Mac / Linux)</a></li>
@@ -45,16 +45,16 @@
       </ul>
       <div style="margin-top:18px; padding:12px 10px 0; border-top:1px solid #e2e8f0; font-size:0.82rem; color:#64748b;">
         <a href="../">&larr; Back to Bilingual Home</a><br/>
-        <a href="https://github.com/louco999/crystra/releases/tag/v0.1.0" target="_blank" rel="noopener">Download v0.1.0 Wheels</a>
+        <a href="https://github.com/louco999/crystra/releases/tag/v0.2.0" target="_blank" rel="noopener">Download v0.2.0 Release</a>
       </div>
     </aside>
 
     <article class="docs-content">
-      <h1>Crystra v0.1.0 User Manual</h1>
+      <h1>Crystra v0.2.0 User Manual</h1>
 <p>Welcome to the official English user manual for <strong>Crystra</strong> (<em>Crystallographic Refinement &amp; Analysis</em>) — an open-source, cross-platform diffraction refinement engine and interactive PyQt6 + OpenGL desktop workbench released under the <strong>Apache-2.0 License</strong>.</p>
 
 <div class="callout">
-  <strong>Release Scope Note (<code>v0.1.0</code>):</strong> This inaugural public release ships Crystra's rock-solid core refinement suite (Rietveld with FPA/TCHZ/PV, Pawley, Le Bail, QPA, Microstructure, Powder Indexing, Single-Crystal, Rigid Bodies/Restraints, Fourier Density Maps, and Desktop Workbench). Advanced modalities still finishing full-corpus validation (Stacking Faults, PDF <em>G</em>(<em>r</em>), Charge Flipping / Simulated Annealing, WPPM, Magnetic Structures, TOF/Laue/EDXRD, and &gt;50-phase 3D surfaces) are scheduled for <code>v0.2.0</code>. See <a href="roadmap.html">Section 7: Scope &amp; Roadmap</a>.
+  <strong>What's New in <code>v0.2.0</code>:</strong> All advanced crystallographic modalities are now unlocked — including real-space <strong>PDF <em>G</em>(<em>r</em>)</strong>, <strong>Ab-Initio Charge Flipping &amp; Simulated Annealing (<code>Auto_T</code>) / GRS-MD</strong>, <strong>WPPM</strong>, all 1,651 <strong>Shubnikov magnetic space groups</strong>, <strong>Neutron TOF / Laue / EDXRD</strong>, <strong>Markov stacking faults</strong>, and <strong>&gt;50-phase parametric 3D refinements</strong> — together with <strong>17 categorized Apache-2.0 examples across 9 categories</strong> (see <a href="tutorials.html">Section 6: Worked Tutorials</a>).
 </div>
 
 <h2>Architecture at a Glance</h2>
@@ -67,7 +67,7 @@
 
 <h2>5-Minute Quick Start</h2>
 <h3>Windows Desktop Users (Zero Command Line)</h3>
-<p>Install <strong>Crystra-0.1.0-Windows-x64-Setup.exe</strong> (see <a href="installation.html">Installation</a>), double-click the <strong>Crystra</strong> icon on your Desktop, select <strong>File &rarr; Open Example &rarr; Multi-Phase QPA</strong>, and click <strong>Send &amp; Run</strong> (<code>F5</code>).</p>
+<p>Install <strong>Crystra-0.2.0-Windows-x64-Setup.exe</strong> (see <a href="installation.html">Installation</a>), double-click the <strong>Crystra</strong> icon on your Desktop, select <strong>File &rarr; Open Example &rarr; 02 Quantitative QPA &rarr; 3-Phase QPA</strong> (or any of the 9 categories), and click <strong>Send &amp; Run</strong> (<code>F5</code>).</p>
 
 <h3>CLI / macOS / Linux Quick Start</h3>
 <h3>Step 1 — Verify Your Installation</h3>
@@ -79,13 +79,13 @@
 cd crystra
 
 # Syntax &amp; data validation only
-crystra check examples/corundum_fpa/corundum_fpa.inp
+crystra check examples/01_rietveld/corundum_fpa/corundum_fpa.inp
 
-# Run refinement (writes examples/corundum_fpa/corundum_fpa.out)
-crystra run examples/corundum_fpa/corundum_fpa.inp</pre></div>
+# Run refinement (writes examples/01_rietveld/corundum_fpa/corundum_fpa.out)
+crystra run examples/01_rietveld/corundum_fpa/corundum_fpa.inp</pre></div>
 
 <h3>Step 3 — Launch the Interactive Desktop Workbench</h3>
-<div class="code-wrap"><pre>crystra-gui examples/multiphase_qpa/multiphase_quant.inp</pre></div>
+<div class="code-wrap"><pre>crystra-gui examples/02_quantitative_qpa/multiphase_qpa/multiphase_quant.inp</pre></div>
 
 <figure class="docs-figure">
   <img src="../assets/images/workbench.png" alt="Crystra Main Workbench" data-zoom data-zoom-cap="Crystra PyQt6 + PyOpenGL Desktop Workbench on 3-phase QPA refinement"/>
@@ -100,7 +100,7 @@ crystra run examples/corundum_fpa/corundum_fpa.inp</pre></div>
 
   <footer>
     <div class="container footer-inner">
-      <div><strong>Crystra v0.1.0 User Manual (English)</strong> · Apache-2.0 License</div>
+      <div><strong>Crystra v0.2.0 User Manual (English)</strong> · Apache-2.0 License</div>
       <div style="display:flex; gap:18px; flex-wrap:wrap;">
         <a href="../">Bilingual Home</a>
         <a href="installation.html">Installation</a>

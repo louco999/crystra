@@ -1,0 +1,22 @@
+/*
+   Crystra 0.2.0 - Ab-Initio Charge Flipping Structure Solution Demo
+   Phase: Rutile TiO2 (Space Group P4_2/mnm, a = 4.5937 A, c = 2.9587 A)
+*/
+iters 120
+seed 42
+
+charge_flipping
+   cf_hkl_file rutile_cf.hkl
+   space_group P42/mnm
+   a 4.5937
+   b 4.5937
+   c 2.9587
+   min_grid_spacing 0.22
+   fraction_reflections_weak 0.15
+   symmetry_obey_0_to_1 = Ramp(0.5, 1.0, 10);
+   Pick(4)
+   load f_atom_type f_atom_quantity
+   {
+      Ti = 2;
+      O  = 4;
+   }

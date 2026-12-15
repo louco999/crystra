@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Scope, Roadmap & FAQ — Crystra v0.1.0 User Manual</title>
+  <title>Scope, Roadmap &amp; FAQ — Crystra v0.2.0 User Manual</title>
   <link rel="stylesheet" href="../assets/style.css" />
 </head>
 <body>
@@ -33,53 +33,54 @@
 
   <div class="docs-shell">
     <aside class="docs-sidebar" aria-label="Manual navigation">
-      <div class="docs-sidebar-title">User Manual · v0.1.0</div>
+      <div class="docs-sidebar-title">User Manual · v0.2.0</div>
       <ul class="docs-nav">
-          <li><a href="index.html">1. Overview & Quick Start</a></li>
+          <li><a href="index.html">1. Overview &amp; Quick Start</a></li>
           <li><a href="installation.html">2. Installation (Win / Mac / Linux)</a></li>
           <li><a href="gui.html">3. Desktop Workbench (GUI)</a></li>
-          <li><a href="cli.html">4. CLI & Python API</a></li>
-          <li><a href="inp-reference.html">5. .inp Script & Macro Reference</a></li>
+          <li><a href="cli.html">4. CLI &amp; Python API</a></li>
+          <li><a href="inp-reference.html">5. .inp Script &amp; Macro Reference</a></li>
           <li><a href="tutorials.html">6. Worked Tutorials</a></li>
-          <li><a href="roadmap.html" class="active">7. Scope, Roadmap & FAQ</a></li>
+          <li><a href="roadmap.html" class="active">7. Scope, Roadmap &amp; FAQ</a></li>
       </ul>
       <div style="margin-top:18px; padding:12px 10px 0; border-top:1px solid #e2e8f0; font-size:0.82rem; color:#64748b;">
         <a href="../">&larr; Back to Bilingual Home</a><br/>
-        <a href="https://github.com/louco999/crystra/releases/tag/v0.1.0" target="_blank" rel="noopener">Download v0.1.0 Wheels</a>
+        <a href="https://github.com/louco999/crystra/releases/tag/v0.2.0" target="_blank" rel="noopener">Download v0.2.0 Release</a>
       </div>
     </aside>
 
     <article class="docs-content">
-      <h1>v0.1.0 Feature Scope, Roadmap &amp; FAQ</h1>
+      <h1>v0.2.0 Feature Matrix, Roadmap &amp; FAQ</h1>
 
-<h2>1. What Is Included vs. Deferred</h2>
-<p>Crystra follows a strict quality-first release discipline: modalities ship in a public release only after clearing full numerical parity, memory, and speed gates. If an input script invokes a deferred modality in <code>v0.1.0</code>, Crystra raises a clear <code>UnsupportedInV01Error</code> rather than producing silent inaccuracies.</p>
+<h2>1. Full Modality Support Matrix</h2>
+<p><code>v0.2.0</code> unlocks every advanced diffraction and scattering modality previously deferred from <code>v0.1.0</code>, backed by 17 categorized Apache-2.0 examples across 9 themes.</p>
 
 <div class="table-wrap">
   <table>
-    <thead><tr><th>Modality</th><th>Status</th><th>Target</th></tr></thead>
+    <thead><tr><th>Modality</th><th>Status</th><th>Shipped In</th></tr></thead>
     <tbody>
       <tr><td>Rietveld Refinement (CW X-Ray &amp; Neutron, FPA / TCHZ / PV / Split-PV)</td><td><span class="pill pill-green">Included</span></td><td><code>v0.1.0</code></td></tr>
       <tr><td>Pawley &amp; Le Bail Whole-Pattern Decomposition</td><td><span class="pill pill-green">Included</span></td><td><code>v0.1.0</code></td></tr>
-      <tr><td>Quantitative Phase Analysis (Hill–Howard, Brindley, Internal Standard, CAS)</td><td><span class="pill pill-green">Included</span></td><td><code>v0.1.0</code></td></tr>
+      <tr><td>Quantitative Phase Analysis (Hill–Howard, Brindley, Internal Standard, K-Factor, CAS)</td><td><span class="pill pill-green">Included</span></td><td><code>v0.1.0</code></td></tr>
       <tr><td>Microstructure (LVol-IB / LVol-FWHM, Microstrain, Stephens Anisotropic)</td><td><span class="pill pill-green">Included</span></td><td><code>v0.1.0</code></td></tr>
       <tr><td>Powder Indexing (LSI / <em>Lp</em>-Search) &amp; Single-Crystal (HKL4/HKLF4)</td><td><span class="pill pill-green">Included</span></td><td><code>v0.1.0</code></td></tr>
       <tr><td>Rigid Bodies, Restraints/Penalties &amp; 3D Fourier Density Maps</td><td><span class="pill pill-green">Included</span></td><td><code>v0.1.0</code></td></tr>
       <tr><td>PyQt6 + OpenGL Desktop Workbench &amp; Publication Exporters</td><td><span class="pill pill-green">Included</span></td><td><code>v0.1.0</code></td></tr>
-      <tr><td>Stacking Faults / Planar Disorder Modeling</td><td><span class="pill pill-amber">Deferred</span></td><td><code>v0.2.0</code></td></tr>
-      <tr><td>Pair Distribution Function (PDF / <em>G</em>(<em>r</em>)) Total Scattering</td><td><span class="pill pill-amber">Deferred</span></td><td><code>v0.2.0</code></td></tr>
-      <tr><td>Charge Flipping &amp; Simulated Annealing (<code>Auto_T</code>) / GRS-MD</td><td><span class="pill pill-amber">Deferred</span></td><td><code>v0.2.0</code></td></tr>
-      <tr><td>Whole Powder Pattern Modelling (WPPM)</td><td><span class="pill pill-amber">Deferred</span></td><td><code>v0.2.0</code></td></tr>
-      <tr><td>Magnetic Structure Refinement (Shubnikov / <em>k</em>-vector)</td><td><span class="pill pill-amber">Deferred</span></td><td><code>v0.2.0</code></td></tr>
-      <tr><td>Neutron TOF, Polychromatic Laue &amp; EDXRD</td><td><span class="pill pill-amber">Deferred</span></td><td><code>v0.2.0</code></td></tr>
-      <tr><td>Large Parametric 3D Multi-Surface Refinements (&gt;50 Phases)</td><td><span class="pill pill-amber">Deferred</span></td><td><code>v0.2.0</code></td></tr>
+      <tr><td>Stacking Faults / Planar Disorder Modeling (Supercells &amp; Markov Chains)</td><td><span class="pill pill-green">Included</span></td><td><code>v0.2.0</code></td></tr>
+      <tr><td>Pair Distribution Function (PDF / <em>G</em>(<em>r</em>)) Total Scattering</td><td><span class="pill pill-green">Included</span></td><td><code>v0.2.0</code></td></tr>
+      <tr><td>Charge Flipping &amp; Simulated Annealing (<code>Auto_T</code>) / GRS-MD</td><td><span class="pill pill-green">Included</span></td><td><code>v0.2.0</code></td></tr>
+      <tr><td>Whole Powder Pattern Modelling (WPPM)</td><td><span class="pill pill-green">Included</span></td><td><code>v0.2.0</code></td></tr>
+      <tr><td>Magnetic Structure Refinement (1,651 Shubnikov Groups / <em>k</em>-Vector)</td><td><span class="pill pill-green">Included</span></td><td><code>v0.2.0</code></td></tr>
+      <tr><td>Neutron TOF, Polychromatic Laue &amp; EDXRD</td><td><span class="pill pill-green">Included</span></td><td><code>v0.2.0</code></td></tr>
+      <tr><td>Large Parametric 3D Multi-Surface Refinements (&gt;50 Phases)</td><td><span class="pill pill-green">Included</span></td><td><code>v0.2.0</code></td></tr>
+      <tr><td>PyPI Prebuilt Native Wheels (Win / Mac / Linux), macOS <code>.dmg</code>, AI Assistant</td><td><span class="pill pill-amber">Planned</span></td><td><code>v1.0.0</code></td></tr>
     </tbody>
   </table>
 </div>
 
 <h2>2. Frequently Asked Questions (FAQ)</h2>
 <h3>Why does <code>crystra info</code> say <code>PURE-PYTHON FALLBACK</code>?</h3>
-<p>If you installed the universal wheel (<code>crystra-0.1.0-py3-none-any.whl</code>), Crystra runs its pure-Python / NumPy / SciPy backend automatically. All <code>v0.1.0</code> refinements work identically. For 2.3&times;–50.4&times; higher throughput, install the Windows prebuilt native wheel or compile locally with <code>python tools/build_native.py --verify</code> (see <a href="installation.html">Installation</a>).</p>
+<p>If you installed the universal wheel (<code>crystra-0.2.0-py3-none-any.whl</code>), Crystra runs its pure-Python / NumPy / SciPy backend automatically. All <code>v0.2.0</code> modalities work identically. For 2.3&times;–50.4&times; higher throughput, install the Windows Desktop Installer / prebuilt native wheel or compile locally with <code>python tools/build_native.py --verify</code> (see <a href="installation.html">Installation</a>).</p>
 
 <h3>Linux GUI fails with Qt platform plugin <code>xcb</code> error</h3>
 <p>Install the missing Qt6 XCB/OpenGL libraries: on Ubuntu/Debian run <code>sudo apt install -y libgl1 libegl1 libxkbcommon0 libxcb-cursor0</code>.</p>
@@ -96,7 +97,7 @@
   title   = {Crystra: An Open-Source C++20/Python Crystallographic Refinement Engine and Desktop Workbench},
   author  = {Louco and Crystra Contributors},
   year    = {2026},
-  version = {0.1.0},
+  version = {0.2.0},
   url     = {https://github.com/louco999/crystra}
 }</pre></div>
       <div class="docs-pager">
@@ -108,7 +109,7 @@
 
   <footer>
     <div class="container footer-inner">
-      <div><strong>Crystra v0.1.0 User Manual (English)</strong> · Apache-2.0 License</div>
+      <div><strong>Crystra v0.2.0 User Manual (English)</strong> · Apache-2.0 License</div>
       <div style="display:flex; gap:18px; flex-wrap:wrap;">
         <a href="../">Bilingual Home</a>
         <a href="installation.html">Installation</a>

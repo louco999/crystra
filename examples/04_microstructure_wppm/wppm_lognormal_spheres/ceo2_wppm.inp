@@ -1,0 +1,20 @@
+/*
+   Crystra 0.2.0 - Whole Powder Pattern Modelling (WPPM) Demo
+   Phase: Spherical Nanocrystalline CeO2 with Lognormal Size Distribution (mu = 2.15, sigma = 0.30)
+*/
+r_wp 0.0
+do_errors
+
+xdd ceo2_wppm.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   lam ymin_on_ymax 1e-5 la 1.0 lo 1.540596 lh 0.0001
+   LP_Factor(27)
+   bkg @ 100.0 0.0
+
+   STR(F_m_-3_m, CeO2_WPPM)
+      Cubic(@ 5.408)
+      scale @ 0.0030
+      WPPM_Sphere_Ln_Normal(wppm_mu, 1.75, wppm_sigma, 0.22)
+      prm d_mean_nm = Exp(wppm_mu + 0.5 * wppm_sigma^2); : 0
+      site Ce x 0.00 y 0.00 z 0.00 occ Ce+4 1.0 beq 0.45
+      site O  x 0.25 y 0.25 z 0.25 occ O-2  1.0 beq 0.70

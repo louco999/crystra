@@ -1293,15 +1293,15 @@ class InpDocument:
 
     def _lookup_param_in_scope(self, name: str, scope_node: AstNode | None) -> ParamDef | None:
         if name not in ("Rs", "Rp", "lebail"):
-            _ver = (self.params._version, len(self.params.all_params))
-            try:
-                _sc_ver, _sc_cache = self._scope_lookup_state  # type: ignore[attr-defined]
-            except AttributeError:
-                _sc_ver = None
-                _sc_cache = None
-            if _sc_cache is None or _sc_ver != _ver:
+            _p_reg = self.params
+            _pv = _p_reg._version
+            _pn = len(_p_reg.all_params)
+            _sc_cache = getattr(self, "_scope_lookup_dict", None)
+            if _sc_cache is None or getattr(self, "_scope_lookup_v", -1) != _pv or getattr(self, "_scope_lookup_n", -1) != _pn:
                 _sc_cache = {}
-                object.__setattr__(self, "_scope_lookup_state", (_ver, _sc_cache))
+                object.__setattr__(self, "_scope_lookup_dict", _sc_cache)
+                object.__setattr__(self, "_scope_lookup_v", _pv)
+                object.__setattr__(self, "_scope_lookup_n", _pn)
             _ck = (id(scope_node), name)
             _hit = _sc_cache.get(_ck, self)
             if _hit is not self:

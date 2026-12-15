@@ -1,0 +1,30 @@
+/*
+   Crystra 0.2.0 - Molecular Rigid-Body Z-Matrix Refinement Demo
+   Refines C-C bond length (true 1.54 A) and rigid-body rotation (true 22 deg) with ESD propagation
+*/
+r_wp 0.0
+do_errors
+iters 80
+
+xdd rigid_body_zmatrix.xy
+   lam ymin_on_ymax 0.0001 la 1.0 lo 1.540596 lh 0.0001
+   LP_Factor(0)
+   bkg @ 130.0 0.0
+
+   str
+      phase_name Rigid_Fragment
+      space_group P1
+      a 10.0 b 10.0 c 10.0
+      scale @ 0.65
+      peak_type pv pv_lor 0.5 pv_fwhm 0.18
+      site C1 x 0.25 y 0.25 z 0.25 occ C 1.0 beq 0.6
+      site C2 x 0.40 y 0.25 z 0.25 occ C 1.0 beq 0.6
+      site C3 x 0.30 y 0.39 z 0.25 occ C 1.0 beq 0.6
+      prm r_cc 1.40 min 1.1 max 2.0
+      prm rot_x 10.0 min -90 max 90
+      rigid
+         z_matrix C1
+         z_matrix C2 C1 = r_cc;
+         z_matrix C3 C2 1.50 C1 109.47
+         Rotate_about_axies(= rot_x;, 0.0, 0.0)
+         Translate(0.25, 0.25, 0.25)

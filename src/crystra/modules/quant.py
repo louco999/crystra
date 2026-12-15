@@ -1981,38 +1981,121 @@ class QuantCalculator:
     @staticmethod
     def _collect_extra_qpa_equations(doc: InpDocument) -> list[ParamDef]:
         """Collect equation ParamDefs whose expressions reference QPA attributes or params."""
-        qpa_markers = (
-            "smv",
-            "sum_smvs",
-            "sum_smvs_minus_this",
-            "weight_percent",
-            "corrected_weight_percent",
-            "weight_percent_amorphous",
-            "cell_mass",
-            "cell_volume",
-            "phase_MAC",
-            "Phase_Density",
-            "Phase_LAC",
-            "mixture_MAC",
-            "mixture_density",
-            "Mixture_LAC",
-            "k_factor_",
-            "spiked_phase_measured_weight_percent",
-            "Get_Element_Weight",
+        _cached_eq = getattr(doc, "_cached_extra_qpa_equations", None)
+        _n_ap = len(doc.params.all_params)
+        _ver_ap = getattr(doc.params, "_version", 0)
+        if _cached_eq is not None and _cached_eq[0] == _n_ap and _cached_eq[1] == _ver_ap:
+            return list(_cached_eq[2])
+        qpa_markers_exact = frozenset(
+            {
+                "smv",
+                "sum_smvs",
+                "sum_smvs_minus_this",
+                "weight_percent",
+                "corrected_weight_percent",
+                "weight_percent_amorphous",
+                "cell_mass",
+                "cell_volume",
+                "phase_MAC",
+                "Phase_Density",
+                "Phase_LAC",
+                "mixture_MAC",
+                "mixture_density",
+                "Mixture_LAC",
+                "spiked_phase_measured_weight_percent",
+                "Get_Element_Weight",
+            }
         )
         out: list[ParamDef] = []
         memo: dict[tuple[str, Any, int], bool] = {}
-        for p in doc.params.all_params:
-            if not p.is_equation or p.expr is None or p.readback_span is None:
-                continue
-            if p.keyword in ("out_eqn", "scale", "x", "y", "z", "beq", "occ"):
-                continue
-            if p.name in ("k_factor_wp_", "k_factor_sum_wps_"):
-                continue
-            es = repr(p.expr)
-            sc = p.owner_node or p.scope_node or doc.root
-            if any(m in es for m in qpa_markers) or _expr_references_live_qpa(p.expr, doc, sc, set(), memo=memo):
-                out.append(p)
+        marker_memo: dict[int, bool] = {}
+        live_hit_memo: dict[int, bool] = {}
+
+        def _has_qpa_marker_ast(nd: Any, *, include_live_get: bool = False) -> bool:
+            if nd is None:
+                return False
+            nid = id(nd)
+            _mm = live_hit_memo if include_live_get else marker_memo
+            cached_m = _mm.get(nid)
+            if cached_m is not None:
+                return cached_m
+            hit = False
+            if isinstance(nd, VarNode):
+                nm = nd.name
+                hit = nm in qpa_markers_exact or nm.startswith("k_factor_")
+            elif isinstance(nd, CallNode):
+                fn = nd.func
+                if (
+                    fn in qpa_markers_exact
+                    or fn.startswith("k_factor_")
+                    or (
+                        include_live_get
+                        and fn == "Get"
+                        and bool(nd.args)
+                        and isinstance(nd.args[0], VarNode)
+                        and nd.args[0].name in _LIVE_QPA_GET_KEYS
+                    )
+                    or any(_has_qpa_marker_ast(a, include_live_get=include_live_get) for a in nd.args)
+                ):
+                    hit = True
+            elif isinstance(nd, UnaryOpNode):
+                hit = _has_qpa_marker_ast(nd.operand, include_live_get=include_live_get)
+            elif isinstance(nd, BinaryOpNode):
+                hit = (
+                    _has_qpa_marker_ast(nd.left, include_live_get=include_live_get)
+                    or _has_qpa_marker_ast(nd.right, include_live_get=include_live_get)
+                )
+            elif isinstance(nd, (ConstantNode, ScopedExprNode)):
+                hit = _has_qpa_marker_ast(nd.inner, include_live_get=include_live_get)
+            elif isinstance(nd, (ReturnStmt, AssignNode)):
+                hit = _has_qpa_marker_ast(nd.value, include_live_get=include_live_get)
+            else:
+                for attr in ("cond", "true_expr", "false_expr", "expr", "inner", "value", "body"):
+                    ch = getattr(nd, attr, None)
+                    if ch is not None and _has_qpa_marker_ast(ch, include_live_get=include_live_get):
+                        hit = True
+                        break
+                if not hit:
+                    for seq_attr in ("args", "stmts", "else_stmts"):
+                        seq = getattr(nd, seq_attr, None)
+                        if seq and any(_has_qpa_marker_ast(x, include_live_get=include_live_get) for x in seq):
+                            hit = True
+                            break
+                if not hit:
+                    branches = getattr(nd, "branches", None)
+                    if branches:
+                        for c_b, b_sts in branches:
+                            if _has_qpa_marker_ast(c_b, include_live_get=include_live_get) or any(
+                                _has_qpa_marker_ast(s_b, include_live_get=include_live_get) for s_b in b_sts
+                            ):
+                                hit = True
+                                break
+            _mm[nid] = hit
+            return hit
+
+        any_qpa_in_doc = any(
+            (p.keyword in _LIVE_QPA_PARAM_KEYWORDS and p.expr is not None)
+            or (p.keyword != "out_eqn" and p.expr is not None and _has_qpa_marker_ast(p.expr, include_live_get=True))
+            for p in doc.params.all_params
+        ) or any(
+            _has_qpa_marker_ast(fn.body, include_live_get=True)
+            for fn in doc.functions.values()
+        )
+        if any_qpa_in_doc:
+            for p in doc.params.all_params:
+                if not p.is_equation or p.expr is None or p.readback_span is None:
+                    continue
+                if p.keyword in ("out_eqn", "scale", "x", "y", "z", "beq", "occ"):
+                    continue
+                if p.name in ("k_factor_wp_", "k_factor_sum_wps_"):
+                    continue
+                sc = p.owner_node or p.scope_node or doc.root
+                if _has_qpa_marker_ast(p.expr) or _expr_references_live_qpa(p.expr, doc, sc, set(), memo=memo):
+                    out.append(p)
+        try:
+            setattr(doc, "_cached_extra_qpa_equations", (_n_ap, _ver_ap, tuple(out)))
+        except Exception:
+            pass
         return out
 
     def _eval_equation_with_qpa(
@@ -2467,12 +2550,39 @@ class QuantCalculator:
                             if _sg_m is None or len(_sg_m.ops) <= 1:
                                 may_change_mult = False
                             elif sites_m:
-                                may_change_mult = any(
-                                    abs((float(u) % 1.0) - round((float(u) % 1.0) * d) / d) <= 5e-5
-                                    for sd_m in sites_m
-                                    for u in (sd_m.get("xyz") or (0.137, 0.273, 0.419))
-                                    for d in (1, 2, 3, 4, 6, 8, 12)
-                                )
+                                _nid_cache = globals().setdefault("_QUANT_NON_ID_OPS_CACHE", {})
+                                _nid_hit = _nid_cache.get(id(_sg_m))
+                                if _nid_hit is not None and _nid_hit[0] is _sg_m:
+                                    non_id_ops = _nid_hit[1]
+                                else:
+                                    _eye3_q = np.eye(3)
+                                    non_id_ops = tuple(
+                                        op_m
+                                        for op_m in _sg_m.ops
+                                        if not (np.allclose(op_m.R, _eye3_q, atol=1e-9) and np.allclose(op_m.t % 1.0, 0.0, atol=1e-9))
+                                    )
+                                    if len(_nid_cache) > 128:
+                                        _nid_cache.clear()
+                                    _nid_cache[id(_sg_m)] = (_sg_m, non_id_ops)
+                                if not non_id_ops:
+                                    may_change_mult = False
+                                else:
+                                    may_change_mult = False
+                                    for sd_m in sites_m:
+                                        xyz_m = sd_m.get("xyz")
+                                        if xyz_m is None and "x" in sd_m and "y" in sd_m and "z" in sd_m:
+                                            xyz_m = (sd_m["x"], sd_m["y"], sd_m["z"])
+                                        if xyz_m is None:
+                                            may_change_mult = True
+                                            break
+                                        u_vec = np.asarray(xyz_m, dtype=np.float64)
+                                        for op_m in non_id_ops:
+                                            diff_m = ((op_m.R @ u_vec + op_m.t - u_vec + 0.5) % 1.0) - 0.5
+                                            if float(np.max(np.abs(diff_m))) <= 5e-4:
+                                                may_change_mult = True
+                                                break
+                                        if may_change_mult:
+                                            break
                         dep_pids_q: set[int] = set()
                         dep_names_q: set[str] = set()
                         dq_q: list[tuple[ParamDef, AstNode]] = []
@@ -3011,6 +3121,78 @@ def refresh_qpa_equation_params(
         "__get_element_weight_ctx__": gew_cb,
         "Get_Element_Weight": lambda sym, _cb=gew_cb: _cb(sym, None),
     }
+
+    post_marker_memo: dict[int, bool] = {}
+
+    def _has_postfit_marker_ast(nd: Any) -> bool:
+        if nd is None:
+            return False
+        nid = id(nd)
+        hit_m = post_marker_memo.get(nid)
+        if hit_m is not None:
+            return hit_m
+        hit = False
+        if isinstance(nd, CallNode):
+            fn = nd.func
+            if (
+                fn == "Get_Element_Weight"
+                or (
+                    fn == "Get"
+                    and bool(nd.args)
+                    and isinstance(nd.args[0], VarNode)
+                    and nd.args[0].name in _POSTFIT_QPA_GET_KEYS
+                )
+                or any(_has_postfit_marker_ast(a) for a in nd.args)
+            ):
+                hit = True
+        elif isinstance(nd, UnaryOpNode):
+            hit = _has_postfit_marker_ast(nd.operand)
+        elif isinstance(nd, BinaryOpNode):
+            hit = _has_postfit_marker_ast(nd.left) or _has_postfit_marker_ast(nd.right)
+        elif isinstance(nd, (ConstantNode, ScopedExprNode)):
+            hit = _has_postfit_marker_ast(nd.inner)
+        elif isinstance(nd, (ReturnStmt, AssignNode)):
+            hit = _has_postfit_marker_ast(nd.value)
+        else:
+            for attr in ("cond", "true_expr", "false_expr", "expr", "inner", "value", "body"):
+                ch = getattr(nd, attr, None)
+                if ch is not None and _has_postfit_marker_ast(ch):
+                    hit = True
+                    break
+            if not hit:
+                for seq_attr in ("args", "stmts", "else_stmts"):
+                    seq = getattr(nd, seq_attr, None)
+                    if seq and any(_has_postfit_marker_ast(x) for x in seq):
+                        hit = True
+                        break
+            if not hit:
+                branches = getattr(nd, "branches", None)
+                if branches:
+                    for b_c, b_s in branches:
+                        if _has_postfit_marker_ast(b_c) or any(_has_postfit_marker_ast(s) for s in b_s):
+                            hit = True
+                            break
+            if not hit:
+                decls = getattr(nd, "declarations", None)
+                if decls:
+                    for _dn, _di in decls:
+                        if _di is not None and _has_postfit_marker_ast(_di):
+                            hit = True
+                            break
+            if not hit:
+                fn_def = getattr(nd, "fn_def", None)
+                if fn_def is not None and _has_postfit_marker_ast(getattr(fn_def, "body", None)):
+                    hit = True
+        post_marker_memo[nid] = hit
+        return hit
+
+    any_postfit_marker = (
+        bool(updated_ids)
+        or any(_has_postfit_marker_ast(fn.body) for fn in doc.functions.values())
+        or any(_has_postfit_marker_ast(pdef.expr) for pdef in doc.params.all_params if pdef.expr is not None)
+    )
+    if not any_postfit_marker:
+        return
 
     qpa_memo: dict[tuple[str, Any, int], bool] = {}
     for pdef in doc.params.all_params:

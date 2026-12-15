@@ -17,7 +17,17 @@ if TYPE_CHECKING:
     from crystra.solver.errors_svd import ErrorAnalysisResult
 
 from crystra.inp.ast_nodes import ParamDef
-from crystra.inp.expr import CallNode, EvalContext, ExprEvalError
+from crystra.inp.expr import (
+    BinaryOpNode,
+    CallNode,
+    ConstantNode,
+    EvalContext,
+    ExprEvalError,
+    LiteralNode,
+    ScopedExprNode,
+    UnaryOpNode,
+    VarNode,
+)
 from crystra.solver.problem import (
     FitStats,
     IterationSnapshot,
@@ -103,6 +113,8 @@ class _NativeCscView:
         return out
 
     def diagonal(self) -> np.ndarray:
+        if self._dense_backing is not None:
+            return np.diag(self._dense_backing).copy()
         nrows, ncols = self.shape
         n = min(nrows, ncols)
         diag = np.zeros(n, dtype=np.float64)
@@ -198,7 +210,7 @@ class _NativeCscView:
         return _NativeCscView(data_out, idx_out, indptr_out, (k, k))
 
 
-def _dense_to_native_csc(arr: np.ndarray) -> _NativeCscView:
+def _dense_to_native_csc(arr: np.ndarray, *, dense_backing: np.ndarray | None = None) -> _NativeCscView:
     """Convert dense 2D array to `_NativeCscView` without importing scipy."""
     nrows, ncols = arr.shape
     nz_c, nz_r = np.nonzero(arr.T)
@@ -208,7 +220,7 @@ def _dense_to_native_csc(arr: np.ndarray) -> _NativeCscView:
     indptr = np.empty(ncols + 1, dtype=np.int64)
     indptr[0] = 0
     np.cumsum(counts, out=indptr[1:])
-    return _NativeCscView(data, indices, indptr, (nrows, ncols))
+    return _NativeCscView(data, indices, indptr, (nrows, ncols), dense_backing=dense_backing)
 
 
 def _clamp_step_caps(
@@ -739,7 +751,10 @@ def _solve_bounded_step_core(
             if not has_native_chol and p > 512:
                 from scipy import linalg as sp_linalg
 
-            a_dense = a_mat.toarray() if isinstance(a_mat, _NativeCscView) else np.asarray(a_mat, dtype=np.float64)
+            if isinstance(a_mat, _NativeCscView):
+                a_dense = a_mat._dense_backing if a_mat._dense_backing is not None else a_mat.toarray()
+            else:
+                a_dense = np.asarray(a_mat, dtype=np.float64)
             free_mask = np.ones(p, dtype=bool)
             at_min_mask = np.zeros(p, dtype=bool)
             at_max_mask = np.zeros(p, dtype=bool)
@@ -783,7 +798,10 @@ def _solve_bounded_step_core(
 
             def _factor_equilibrated(f_idx: np.ndarray) -> tuple[Any, np.ndarray, np.ndarray, np.ndarray, float, np.ndarray] | None:
                 n_s = int(f_idx.size)
-                a_sub = np.array(a_dense[np.ix_(f_idx, f_idx)], dtype=np.float64, copy=True)
+                if n_s == p and a_dense.shape == (p, p):
+                    a_sub = np.array(a_dense, dtype=np.float64, copy=True)
+                else:
+                    a_sub = np.array(a_dense[np.ix_(f_idx, f_idx)], dtype=np.float64, copy=True)
                 ovr_sub = diag_ovr_arr[f_idx] if diag_ovr_arr is not None else None
                 d_vec, d_max = _build_d_vec(np.diag(a_sub), ovr_sub)
                 a_sub.flat[:: n_s + 1] += float(lam) * d_vec
@@ -1383,6 +1401,7 @@ def _populate_params_and_equations(
             err_cb = make_error_callback(cov_matrix, param_names, param_ids, doc=doc)  # type: ignore[arg-type]
 
         resolve_env = getattr(problem, "resolve_scope_eval_env", None)
+        _env_by_scope_pop: dict[int, tuple[Any, Any, Any]] = {}
         pop_eval_caches: dict[tuple[Any, Any], dict[int, float]] = {}
         _static_esd = getattr(problem, "_esd_static_cache", None)
         if _static_esd is None:
@@ -1517,6 +1536,7 @@ def _populate_params_and_equations(
             if sp.param_id is not None
         }
         vm_dep_esds: dict[int, float] = {}
+        vm_dep_vals: dict[int, float] = {}
         _pwe_list = [
             pd
             for pd in doc.params.all_params
@@ -1555,7 +1575,61 @@ def _populate_params_and_equations(
                     for _sp_u in problem.unrefined_params:
                         if _sp_u.param_def is None and _sp_u.name and not _sp_u.name.startswith("__anon_"):
                             _extra_st_vm.setdefault(_sp_u.name, float(_sp_u.value))
-                    _esd_groups: dict[tuple[int, Any, Any, int], tuple[AstNode, dict[str, float], list[ParamDef]]] = {}
+                    _esd_groups: dict[tuple[Any, Any, int], tuple[AstNode, dict[str, float], list[ParamDef]]] = {}
+                    _str_r_by_sc_e: dict[int, Any] = {}
+                    _env_res_keys_e = frozenset({
+                        "X1", "X2", "Lam", "Peak_Calculation_Step",
+                        "a", "b", "c", "al", "be", "ga", "cell_volume",
+                        "A_star", "B_star", "C_star", "Lpa", "Lpb", "Lpc",
+                    }) | frozenset((getattr(problem, "default_reserved", {}) or {}).keys())
+                    _doc_fns_e = getattr(doc, "functions", None) or {}
+                    _res_dep_memo_e: dict[tuple[int, int], bool] = {}
+                    _res_active_e: set[int] = set()
+
+                    def _expr_uses_env_res_e(nd_r: Any, sc_r: AstNode) -> bool:
+                        if nd_r is None:
+                            return False
+                        rk_e = (id(nd_r), id(sc_r))
+                        cached_r = _res_dep_memo_e.get(rk_e)
+                        if cached_r is not None:
+                            return cached_r
+                        hit_r = False
+                        if isinstance(nd_r, LiteralNode):
+                            hit_r = False
+                        elif isinstance(nd_r, VarNode):
+                            if nd_r.name in _env_res_keys_e:
+                                hit_r = True
+                            else:
+                                pd_sub = doc._lookup_param_in_scope(nd_r.name, sc_r)
+                                if pd_sub is not None and pd_sub.expr is not None:
+                                    if pd_sub.id in _res_active_e:
+                                        return True
+                                    _res_active_e.add(pd_sub.id)
+                                    try:
+                                        hit_r = _expr_uses_env_res_e(
+                                            pd_sub.expr, pd_sub.owner_node or pd_sub.scope_node or sc_r
+                                        )
+                                    finally:
+                                        _res_active_e.discard(pd_sub.id)
+                        elif isinstance(nd_r, CallNode):
+                            if nd_r.func in _doc_fns_e:
+                                hit_r = True
+                            else:
+                                for _a_r in nd_r.args:
+                                    if _expr_uses_env_res_e(_a_r, sc_r):
+                                        hit_r = True
+                                        break
+                        elif isinstance(nd_r, UnaryOpNode):
+                            hit_r = _expr_uses_env_res_e(nd_r.operand, sc_r)
+                        elif isinstance(nd_r, BinaryOpNode):
+                            hit_r = _expr_uses_env_res_e(nd_r.left, sc_r) or _expr_uses_env_res_e(nd_r.right, sc_r)
+                        elif isinstance(nd_r, (ConstantNode, ScopedExprNode)):
+                            hit_r = _expr_uses_env_res_e(nd_r.inner, getattr(nd_r, "scope_node", None) or sc_r)
+                        else:
+                            hit_r = True
+                        _res_dep_memo_e[rk_e] = hit_r
+                        return hit_r
+
                     for _pd_e in doc.params.all_params:
                         if (
                             _pd_e.id in params_out
@@ -1566,12 +1640,27 @@ def _populate_params_and_equations(
                         ):
                             continue
                         _sc_e = _pd_e.owner_node or _pd_e.scope_node or doc.root
-                        if callable(resolve_env):
-                            _xr_e, _, _lam_e = resolve_env(_sc_e)
+                        _sc_id_e = id(_sc_e)
+                        if not _expr_uses_env_res_e(_pd_e.expr, _sc_e):
+                            _xr_e = None
+                            _lam_e = None
+                            _str_r_e = None
+                            _gk_e = (None, None, 0)
                         else:
-                            _xr_e, _lam_e = problem.x_range, None
-                        _str_r_e = _get_str_cell_reserved(_sc_e)
-                        _gk_e = (_xr_e, _lam_e, id(_str_r_e) if _str_r_e is not None else 0)
+                            if callable(resolve_env):
+                                _env_c_e = _env_by_scope_pop.get(_sc_id_e)
+                                if _env_c_e is None:
+                                    _env_c_e = resolve_env(_sc_e)
+                                    _env_by_scope_pop[_sc_id_e] = _env_c_e
+                                _xr_e, _, _lam_e = _env_c_e
+                            else:
+                                _xr_e, _lam_e = problem.x_range, None
+                            if _sc_id_e in _str_r_by_sc_e:
+                                _str_r_e = _str_r_by_sc_e[_sc_id_e]
+                            else:
+                                _str_r_e = _get_str_cell_reserved(_sc_e)
+                                _str_r_by_sc_e[_sc_id_e] = _str_r_e
+                            _gk_e = (_xr_e, _lam_e, id(_str_r_e) if _str_r_e is not None else 0)
                         if _gk_e not in _esd_groups:
                             _rc_e: dict[str, float] = dict(getattr(problem, "default_reserved", {}) or {})
                             _rc_e.setdefault("Peak_Calculation_Step", 0.01)
@@ -1604,7 +1693,7 @@ def _populate_params_and_equations(
                         _sb_e = _esd_vm_cache.get(_sb_ck_e)
                         if _sb_e is None and _sb_ck_e not in _esd_vm_cache:
                             _sb_e = compile_shared_scalar_batch_to_vm(
-                                [(_pd_e.expr, _sc_e) for _pd_e in _pd_list_e],
+                                [(_pd_e.expr, _pd_e.owner_node or _pd_e.scope_node or doc.root) for _pd_e in _pd_list_e],
                                 doc,
                                 scalar_res_keys=_rc_keys_e,
                                 active_id_to_idx=_act_id_to_idx,
@@ -1684,25 +1773,44 @@ def _populate_params_and_equations(
                                         if _k >= _n_act_cov:
                                             _v_e += _gv * _gv * _pwe_var_map.get(_k, 0.0)
                                 vm_dep_esds[_pd_list_e[_orig_i_e].id] = math.sqrt(max(0.0, _v_e))
+                        _val_arr_e = np.empty(_n_terms_e, dtype=np.float64)
+                        if _vm_esd.eval_terms_shared(
+                            _sb_e.program, _sb_e.pc_starts, _sb_e.pc_ends, _sb_e.max_locs,
+                            _bp_e, _rs_e, _val_arr_e,
+                        ):
+                            for _orig_i_e, _ti_e in _sb_e.orig_to_term.items():
+                                _pd_v_e = _pd_list_e[_orig_i_e]
+                                _vv_e = float(_val_arr_e[_ti_e])
+                                if math.isfinite(_vv_e):
+                                    vm_dep_vals[_pd_v_e.id] = _vv_e
             except Exception:
                 vm_dep_esds.clear()
+                vm_dep_vals.clear()
         for pdef in doc.params.all_params:
             if pdef.id in params_out:
                 continue
             scope = pdef.owner_node or pdef.scope_node or doc.root
-            if callable(resolve_env):
-                eff_x_range, eff_yobs_dx_cb, eff_lam_a = resolve_env(scope)
-            else:
-                eff_x_range = problem.x_range
-                eff_yobs_dx_cb = getattr(problem, "_yobs_dx_cb", None)
-                eff_lam_a = None
 
-            str_cell_res = _get_str_cell_reserved(scope, eff_x_range=eff_x_range, eff_yobs_dx_cb=eff_yobs_dx_cb, eff_lam_a=eff_lam_a)
-            str_id_k = id(str_cell_res) if str_cell_res is not None else 0
-            env_key = (eff_x_range, eff_lam_a, str_id_k)
-            ctx_cache_key = (id(scope), env_key)
-            ctx = ctx_cache.get(ctx_cache_key)
-            if ctx is None:
+            def _get_pop_ctx() -> EvalContext:
+                if callable(resolve_env):
+                    _sc_id_pop = id(scope)
+                    _env_cached_pop = _env_by_scope_pop.get(_sc_id_pop)
+                    if _env_cached_pop is None:
+                        _env_cached_pop = resolve_env(scope)
+                        _env_by_scope_pop[_sc_id_pop] = _env_cached_pop
+                    eff_x_range, eff_yobs_dx_cb, eff_lam_a = _env_cached_pop
+                else:
+                    eff_x_range = problem.x_range
+                    eff_yobs_dx_cb = getattr(problem, "_yobs_dx_cb", None)
+                    eff_lam_a = None
+
+                str_cell_res = _get_str_cell_reserved(scope, eff_x_range=eff_x_range, eff_yobs_dx_cb=eff_yobs_dx_cb, eff_lam_a=eff_lam_a)
+                str_id_k = id(str_cell_res) if str_cell_res is not None else 0
+                env_key = (eff_x_range, eff_lam_a, str_id_k)
+                ctx_cache_key = (id(scope), env_key)
+                ctx_hit = ctx_cache.get(ctx_cache_key)
+                if ctx_hit is not None:
+                    return ctx_hit
                 res_ctx: dict[str, float] = dict(getattr(problem, "default_reserved", {}) or {})
                 res_ctx.setdefault("Peak_Calculation_Step", 0.01)
                 if eff_x_range is not None:
@@ -1721,7 +1829,7 @@ def _populate_params_and_equations(
                     cbs_ctx.setdefault("Yobs_dx_at", eff_yobs_dx_cb)
 
                 pop_eval_cache = pop_eval_caches.setdefault(env_key, {})
-                ctx = build_scoped_eval_context(
+                ctx_new = build_scoped_eval_context(
                     doc,
                     id_values,
                     name_overrides=name_overrides or None,
@@ -1733,9 +1841,10 @@ def _populate_params_and_equations(
                     eval_cache=pop_eval_cache,
                     shared_eval_cache=False,
                 )
-                setattr(ctx, "_solver_param_names", param_names)
-                setattr(ctx, "_solver_param_ids", param_ids)
-                ctx_cache[ctx_cache_key] = ctx
+                setattr(ctx_new, "_solver_param_names", param_names)
+                setattr(ctx_new, "_solver_param_ids", param_ids)
+                ctx_cache[ctx_cache_key] = ctx_new
+                return ctx_new
 
             val = float(pdef.initial_value)
             if pdef.expr is not None:
@@ -1744,9 +1853,11 @@ def _populate_params_and_equations(
                     cached_rs_v = restraint_expr_vals.get(id(pdef.expr))
                 if cached_rs_v is not None:
                     val = cached_rs_v if math.isfinite(cached_rs_v) else float(pdef.initial_value)
+                elif pdef.id in vm_dep_vals:
+                    val = vm_dep_vals[pdef.id]
                 else:
                     try:
-                        raw = pdef.expr.eval(ctx)
+                        raw = pdef.expr.eval(_get_pop_ctx())
                         if isinstance(raw, (int, float)) and not isinstance(raw, bool):
                             val = float(raw)
                             if not math.isfinite(val):
@@ -1774,7 +1885,7 @@ def _populate_params_and_equations(
                             cov_matrix,
                             param_names,
                             param_ids,  # type: ignore[arg-type]
-                            ctx,
+                            _get_pop_ctx(),
                             doc=doc,
                             scope_node=scope,
                             sens_cache=sym_sens_cache,
@@ -2055,6 +2166,9 @@ def run_lm(
             _bounds_are_static = True
             problem._all_bounds_static_ok = True  # type: ignore[attr-defined]
 
+    j0: np.ndarray | None = None
+    _j_ref_b: np.ndarray | None = None
+
     for it in range(1, max_iters + 1):
         if problem.should_stop is not None and problem.should_stop():
             converged = False
@@ -2124,44 +2238,13 @@ def run_lm(
             a_base_pre: Any = None
             rep_pre: dict[str, Any] | None = None
             native_solver_lm: Any = None
-            j0: np.ndarray | None = None
+            use_chunked_ne = False
             if cfg.only_penalties:
                 j_eff = np.zeros((0, p), dtype=np.float64)
                 r_eff = np.zeros(0, dtype=np.float64)
                 a0_diag = np.zeros(p, dtype=np.float64)
                 g0 = np.zeros(p, dtype=np.float64)
             else:
-                last_exact_jac = None
-                if j0 is not None and j0.nbytes > 256 * 1024 * 1024:
-                    j0 = None
-                    gc.collect()
-                else:
-                    j0 = None
-                j_eff = np.zeros((0, p), dtype=np.float64)
-                r_eff = np.zeros(0, dtype=np.float64)
-                try:
-                    j0 = problem.compute_jacobian(theta, r0=r_cur)
-                    _keep_last_jac_iter = bool(
-                        (cfg.approximate_a and j0.nbytes <= 256 * 1024 * 1024)
-                        or (cfg.randomize_on_errors and j0.nbytes <= 32 * 1024 * 1024)
-                        or (
-                            compute_errors
-                            and (
-                                cfg.do_errors
-                                or cfg.c_matrix_normalized
-                                or cfg.c_matrix
-                                or cfg.a_matrix
-                                or cfg.a_matrix_normalized
-                            )
-                        )
-                    )
-                    if _keep_last_jac_iter:
-                        last_exact_jac = (theta.copy(), j0, r_cur.copy())
-                except SolverCancelled:
-                    converged = False
-                    stop_reason = "cancelled"
-                    break
-                native_solver_lm = _get_native_solver()
                 use_approx_a_pre = bool(cfg.approximate_a or (cfg.only_penalties and not cfg.no_normal_equations))
                 has_data_or_rest_pre = bool(r_cur.size > 0 or problem.eval_restraints is not None)
                 reset_period_pre = 6 if has_data_or_rest_pre else max(25, 3 * p)
@@ -2173,103 +2256,238 @@ def run_lm(
                 skip_native_assemble = bool(
                     use_approx_a_pre and a_approx is not None and (it % reset_period_pre != 0)
                 )
-                if (
-                    native_solver_lm is not None
-                    and not cfg.no_normal_equations
-                    and not skip_native_assemble
-                    and p > 0
-                    and r_cur.size > 0
-                    and (
-                        r_cur.size * p >= 8_000_000
-                        or (
-                            not use_approx_a_pre
-                            and (p > 128 or r_cur.size * p > 1_500_000)
-                        )
+                _had_big_jac = (
+                    (j0 is not None and j0.nbytes > 256 * 1024 * 1024)
+                    or (_j_ref_b is not None and _j_ref_b.nbytes > 256 * 1024 * 1024)
+                    or (
+                        not skip_native_assemble
+                        and last_exact_jac is not None
+                        and last_exact_jac[1].nbytes > 256 * 1024 * 1024
                     )
-                ):
-                    if use_approx_a_pre or need_pruning_or_sparse:
-                        mem_lim = float(cfg.a_matrix_memory_mb) if cfg.a_matrix_memory_mb is not None else -1.0
-                        (
-                            a_dense_pre,
-                            g0,
-                            a0_diag,
-                            is_sp_pre,
-                            csc_d_pre,
-                            csc_i_pre,
-                            csc_p_pre,
-                            nz_pre,
-                            pz_pre,
-                            pnz_pre,
-                        ) = native_solver_lm.assemble_normal_eqs(
-                            np.ascontiguousarray(j0, dtype=np.float64),
-                            np.ascontiguousarray(r_cur, dtype=np.float64),
-                            np.ascontiguousarray(w_cur, dtype=np.float64),
-                            float(cfg.a_matrix_element_tol),
-                            float(cfg.percent_zeros_before_sparse_a),
-                            bool(use_approx_a_pre),
-                            mem_lim,
-                            False,
+                )
+                if not skip_native_assemble:
+                    last_exact_jac = None
+                _j_ref_b = None
+                j0 = None
+                if _had_big_jac:
+                    gc.collect()
+                j_eff = np.zeros((0, p), dtype=np.float64)
+                r_eff = np.zeros(0, dtype=np.float64)
+                native_solver_lm = _get_native_solver()
+                use_chunked_ne = bool(
+                    problem.eval_normal_eqs is not None
+                    and not cfg.no_normal_equations
+                    and not cfg.only_penalties
+                    and r_cur.size > 0
+                    and p > 0
+                    and (
+                        (cfg.conserve_memory and r_cur.size * p * 8 > 32 * 1024 * 1024)
+                        or (r_cur.size * p * 8 > 512 * 1024 * 1024)
+                    )
+                )
+                _pre_a_fresh_ne: np.ndarray | None = None
+                if use_chunked_ne:
+                    try:
+                        if skip_native_assemble:
+                            _need_diag_ne = bool(
+                                problem.eval_restraints is not None
+                                or problem.eval_penalties is not None
+                                or problem.eval_penalty_scalars is not None
+                            )
+                            _can_refresh_poor_pre = bool(
+                                has_data_or_rest_pre
+                                and not cfg.only_penalties
+                                and prev_grad_approx is not None
+                                and prev_accepted_delta is not None
+                                and (p > 128 or r_cur.size * p > 1_500_000)
+                                and p * p * 8 <= 256 * 1024 * 1024
+                            )
+                            _pre_a_fresh_ne, g0, a0_diag = problem.eval_normal_eqs(
+                                theta,
+                                w_cur,
+                                r_cur,
+                                need_a=_can_refresh_poor_pre,
+                                need_g=True,
+                                need_diag=_need_diag_ne,
+                            )
+                        else:
+                            a0_unpruned_native, g0, a0_diag = problem.eval_normal_eqs(
+                                theta,
+                                w_cur,
+                                r_cur,
+                                need_a=True,
+                                need_g=True,
+                                need_diag=True,
+                            )
+                            if (use_approx_a_pre or need_pruning_or_sparse) and a0_unpruned_native is not None:
+                                if cfg.a_matrix_element_tol > 0.0 and p > 1:
+                                    a_work_ne = a0_unpruned_native.copy()
+                                    diag_ne = np.abs(np.diag(a_work_ne))
+                                    denom_ne = np.sqrt(np.outer(diag_ne, diag_ne))
+                                    off_diag_ne = ~np.eye(p, dtype=bool)
+                                    prune_ne = off_diag_ne & (
+                                        (denom_ne <= 0.0)
+                                        | (np.abs(a_work_ne) < (float(cfg.a_matrix_element_tol) * denom_ne))
+                                    )
+                                    a_work_ne[prune_ne] = 0.0
+                                    a_work_ne = 0.5 * (a_work_ne + a_work_ne.T)
+                                    a0_unpruned_native = None
+                                else:
+                                    a_work_ne = a0_unpruned_native
+                                nz_ne = int(np.count_nonzero(a_work_ne))
+                                tot_ne = max(1, p * p)
+                                pz_ne = 100.0 * (tot_ne - nz_ne) / tot_ne
+                                pnz_ne = 100.0 - pz_ne
+                                is_sp_ne = bool(pz_ne >= cfg.percent_zeros_before_sparse_a and p > 0)
+                                if is_sp_ne:
+                                    if native_solver_lm is not None:
+                                        a_base_pre = _dense_to_native_csc(a_work_ne, dense_backing=a_work_ne)
+                                    else:
+                                        from scipy import sparse as sp_sparse
+
+                                        a_base_pre = sp_sparse.csc_matrix(a_work_ne)
+                                else:
+                                    a_base_pre = a_work_ne
+                                if cfg.a_matrix_memory_mb is not None and cfg.a_matrix_memory_mb > 0.0:
+                                    mem_bytes_pre = max(8 * p, int(cfg.a_matrix_memory_mb * 1024.0 * 1024.0))
+                                    block_rows_pre = max(1, min(r_cur.size, mem_bytes_pre // (8 * max(p, 1))))
+                                else:
+                                    block_rows_pre = r_cur.size
+                                rep_pre = {
+                                    "shape": (p, p),
+                                    "nonzero_count": nz_ne,
+                                    "total_count": int(p * p),
+                                    "percent_zeros": float(pz_ne),
+                                    "percent_nonzero": float(pnz_ne),
+                                    "is_sparse": is_sp_ne,
+                                    "block_rows": int(block_rows_pre),
+                                    "report_text": f"Non-zero elements in A matrix {float(pnz_ne):.3f}%",
+                                }
+                    except SolverCancelled:
+                        converged = False
+                        stop_reason = "cancelled"
+                        break
+                else:
+                    try:
+                        j0 = problem.compute_jacobian(theta, r0=r_cur)
+                        _keep_last_jac_iter = bool(
+                            (cfg.approximate_a and j0.nbytes <= 256 * 1024 * 1024)
+                            or (cfg.randomize_on_errors and j0.nbytes <= 32 * 1024 * 1024)
+                            or (
+                                compute_errors
+                                and (
+                                    cfg.do_errors
+                                    or cfg.c_matrix_normalized
+                                    or cfg.c_matrix
+                                    or cfg.a_matrix
+                                    or cfg.a_matrix_normalized
+                                )
+                            )
                         )
-                        if cfg.a_matrix_element_tol == 0.0:
-                            a0_unpruned_native = a_dense_pre
-                        if is_sp_pre:
-                            a_base_pre = _NativeCscView(
+                        if _keep_last_jac_iter:
+                            last_exact_jac = (theta.copy(), j0, r_cur.copy())
+                    except SolverCancelled:
+                        converged = False
+                        stop_reason = "cancelled"
+                        break
+                    if (
+                        native_solver_lm is not None
+                        and not cfg.no_normal_equations
+                        and not skip_native_assemble
+                        and p > 0
+                        and r_cur.size > 0
+                        and (
+                            r_cur.size * p >= 8_000_000
+                            or (p >= 256 and r_cur.size * p >= 2_000_000)
+                            or (
+                                not use_approx_a_pre
+                                and (p > 128 or r_cur.size * p > 1_500_000)
+                            )
+                        )
+                    ):
+                        if use_approx_a_pre or need_pruning_or_sparse:
+                            mem_lim = float(cfg.a_matrix_memory_mb) if cfg.a_matrix_memory_mb is not None else -1.0
+                            (
+                                a_dense_pre,
+                                g0,
+                                a0_diag,
+                                is_sp_pre,
                                 csc_d_pre,
                                 csc_i_pre,
                                 csc_p_pre,
-                                shape=(p, p),
-                                dense_backing=a0_unpruned_native,
+                                nz_pre,
+                                pz_pre,
+                                pnz_pre,
+                            ) = native_solver_lm.assemble_normal_eqs(
+                                np.ascontiguousarray(j0, dtype=np.float64),
+                                np.ascontiguousarray(r_cur, dtype=np.float64),
+                                np.ascontiguousarray(w_cur, dtype=np.float64),
+                                float(cfg.a_matrix_element_tol),
+                                float(cfg.percent_zeros_before_sparse_a),
+                                bool(use_approx_a_pre),
+                                mem_lim,
+                                False,
                             )
+                            if cfg.a_matrix_element_tol == 0.0:
+                                a0_unpruned_native = a_dense_pre
+                            if is_sp_pre:
+                                a_base_pre = _NativeCscView(
+                                    csc_d_pre,
+                                    csc_i_pre,
+                                    csc_p_pre,
+                                    shape=(p, p),
+                                    dense_backing=a0_unpruned_native,
+                                )
+                            else:
+                                a_base_pre = a_dense_pre
+                            if cfg.a_matrix_memory_mb is not None and cfg.a_matrix_memory_mb > 0.0:
+                                mem_bytes_pre = max(8 * p, int(cfg.a_matrix_memory_mb * 1024.0 * 1024.0))
+                                block_rows_pre = max(1, min(r_cur.size, mem_bytes_pre // (8 * max(p, 1))))
+                            else:
+                                block_rows_pre = r_cur.size
+                            rep_pre = {
+                                "shape": (p, p),
+                                "nonzero_count": int(nz_pre),
+                                "total_count": int(p * p),
+                                "percent_zeros": float(pz_pre),
+                                "percent_nonzero": float(pnz_pre),
+                                "is_sparse": bool(is_sp_pre),
+                                "block_rows": int(block_rows_pre),
+                                "report_text": f"Non-zero elements in A matrix {float(pnz_pre):.3f}%",
+                            }
                         else:
-                            a_base_pre = a_dense_pre
-                        if cfg.a_matrix_memory_mb is not None and cfg.a_matrix_memory_mb > 0.0:
-                            mem_bytes_pre = max(8 * p, int(cfg.a_matrix_memory_mb * 1024.0 * 1024.0))
-                            block_rows_pre = max(1, min(r_cur.size, mem_bytes_pre // (8 * max(p, 1))))
+                            a0_unpruned_native, g0, a0_diag, *_ = native_solver_lm.assemble_normal_eqs(
+                                np.ascontiguousarray(j0, dtype=np.float64),
+                                np.ascontiguousarray(r_cur, dtype=np.float64),
+                                np.ascontiguousarray(w_cur, dtype=np.float64),
+                                0.0,
+                                100.0,
+                                False,
+                                -1.0,
+                                True,
+                            )
+                        j_eff = np.zeros((0, p), dtype=np.float64)
+                        r_eff = np.zeros(0, dtype=np.float64)
+                    elif skip_native_assemble and not cfg.no_normal_equations:
+                        w_safe = np.where(np.isfinite(w_cur) & (w_cur > 0.0), w_cur, 0.0)
+                        g0 = j0.T @ (w_safe * r_cur)
+                        if (
+                            problem.eval_restraints is not None
+                            or problem.eval_penalties is not None
+                            or problem.eval_penalty_scalars is not None
+                        ):
+                            a0_diag = np.einsum("i,ij,ij->j", w_safe, j0, j0)
                         else:
-                            block_rows_pre = r_cur.size
-                        rep_pre = {
-                            "shape": (p, p),
-                            "nonzero_count": int(nz_pre),
-                            "total_count": int(p * p),
-                            "percent_zeros": float(pz_pre),
-                            "percent_nonzero": float(pnz_pre),
-                            "is_sparse": bool(is_sp_pre),
-                            "block_rows": int(block_rows_pre),
-                            "report_text": f"Non-zero elements in A matrix {float(pnz_pre):.3f}%",
-                        }
+                            a0_diag = np.zeros(p, dtype=np.float64)
+                        j_eff = np.zeros((0, p), dtype=np.float64)
+                        r_eff = np.zeros(0, dtype=np.float64)
                     else:
-                        a0_unpruned_native, g0, a0_diag, *_ = native_solver_lm.assemble_normal_eqs(
-                            np.ascontiguousarray(j0, dtype=np.float64),
-                            np.ascontiguousarray(r_cur, dtype=np.float64),
-                            np.ascontiguousarray(w_cur, dtype=np.float64),
-                            0.0,
-                            100.0,
-                            False,
-                            -1.0,
-                            True,
-                        )
-                    j_eff = np.zeros((0, p), dtype=np.float64)
-                    r_eff = np.zeros(0, dtype=np.float64)
-                elif skip_native_assemble and not cfg.no_normal_equations:
-                    w_safe = np.where(np.isfinite(w_cur) & (w_cur > 0.0), w_cur, 0.0)
-                    g0 = j0.T @ (w_safe * r_cur)
-                    if (
-                        problem.eval_restraints is not None
-                        or problem.eval_penalties is not None
-                        or problem.eval_penalty_scalars is not None
-                    ):
-                        a0_diag = np.einsum("i,ij,ij->j", w_safe, j0, j0)
-                    else:
-                        a0_diag = np.zeros(p, dtype=np.float64)
-                    j_eff = np.zeros((0, p), dtype=np.float64)
-                    r_eff = np.zeros(0, dtype=np.float64)
-                else:
-                    w_safe = np.where(np.isfinite(w_cur) & (w_cur > 0.0), w_cur, 0.0)
-                    w_sqrt = np.sqrt(w_safe)
-                    j_eff = w_sqrt[:, None] * j0
-                    r_eff = w_sqrt * r_cur
-                    a0_diag = np.einsum("ij,ij->j", j_eff, j_eff)
-                    g0 = j_eff.T @ r_eff
+                        w_safe = np.where(np.isfinite(w_cur) & (w_cur > 0.0), w_cur, 0.0)
+                        w_sqrt = np.sqrt(w_safe)
+                        j_eff = w_sqrt[:, None] * j0
+                        r_eff = w_sqrt * r_cur
+                        a0_diag = np.einsum("ij,ij->j", j_eff, j_eff)
+                        g0 = j_eff.T @ r_eff
 
             _need_pen_hess_cur = not (
                 cfg.only_penalties
@@ -2444,8 +2662,7 @@ def run_lm(
                     if (
                         has_data_or_rest
                         and not cfg.only_penalties
-                        and _j_ref_b is not None
-                        and _j_ref_b.shape[0] > 0
+                        and ((_j_ref_b is not None and _j_ref_b.shape[0] > 0) or use_chunked_ne)
                         and r_cur.size > 0
                         and (p > 128 or r_cur.size * p > 1_500_000)
                     ):
@@ -2465,7 +2682,20 @@ def run_lm(
                                 or float(np.linalg.norm(_y_wb - _as_wb)) > 0.75 * max(_yn_wb, _asn_wb, 1e-30)
                             )
                         ):
-                            if native_solver_lm is not None and r_cur.size * p >= 8_000_000:
+                            if use_chunked_ne and problem.eval_normal_eqs is not None:
+                                if _pre_a_fresh_ne is not None:
+                                    a0_unpruned_native = _pre_a_fresh_ne
+                                    _pre_a_fresh_ne = None
+                                else:
+                                    a0_unpruned_native, _, _ = problem.eval_normal_eqs(
+                                        theta,
+                                        w_cur,
+                                        r_cur,
+                                        need_a=True,
+                                        need_g=False,
+                                        need_diag=False,
+                                    )
+                            elif native_solver_lm is not None and (r_cur.size * p >= 8_000_000 or (p >= 256 and r_cur.size * p >= 2_000_000)):
                                 a0_unpruned_native, *_ = native_solver_lm.assemble_normal_eqs(
                                     np.ascontiguousarray(_j_ref_b, dtype=np.float64),
                                     None,
@@ -2476,16 +2706,30 @@ def run_lm(
                                     -1.0,
                                     True,
                                 )
+                            elif r_cur.size * p >= 2_000_000:
+                                assert _j_ref_b is not None
+                                _a_bnm_b, _ = build_normal_matrix(
+                                    _j_ref_b,
+                                    weights=w_cur,
+                                    element_tol=0.0,
+                                    percent_zeros_threshold=100.0,
+                                    approximate_a=False,
+                                    memory_limit_mb=cfg.a_matrix_memory_mb or 128.0,
+                                )
+                                a0_unpruned_native = np.asarray(_a_bnm_b, dtype=np.float64)
                             else:
+                                assert _j_ref_b is not None
                                 _w_s_b = np.where(np.isfinite(w_cur) & (w_cur > 0.0), w_cur, 0.0)
                                 _j_w_b = np.sqrt(_w_s_b)[:, None] * _j_ref_b
                                 a0_unpruned_native = _j_w_b.T @ _j_w_b
                                 a0_unpruned_native = 0.5 * (a0_unpruned_native + a0_unpruned_native.T)
+                            assert a0_unpruned_native is not None
                             a_approx = a0_unpruned_native + a_rest + np.diag(a_pen_diag)
                             exact_reset_this_iter = True
                             _did_refresh_poor = True
                     if not _did_refresh_poor:
                         a_approx = bfgs_update_a(a_approx, prev_accepted_delta, _y_bfgs)
+                _pre_a_fresh_ne = None
 
                 a_pruned = a_approx.copy()
                 if cfg.a_matrix_element_tol > 0.0 and p > 1:
@@ -2509,7 +2753,7 @@ def run_lm(
                     pct_z = 100.0 * (n_tot - n_nz) / max(1, n_tot)
                     if pct_z >= cfg.percent_zeros_before_sparse_a and diag_v.size > 0:
                         if native_solver_lm is not None:
-                            a_mat_cur = _dense_to_native_csc(a_pruned)
+                            a_mat_cur = _dense_to_native_csc(a_pruned, dense_backing=a_pruned)
                         else:
                             from scipy import sparse as sp_sparse
 
@@ -2549,7 +2793,8 @@ def run_lm(
                     a_matrix_report = rep
                     if isinstance(a_base, _NativeCscView):
                         if np.any(a_rest != 0.0) or np.any(a_pen_diag != 0.0):
-                            a_mat_cur = _dense_to_native_csc(a_base.toarray() + a_rest + np.diag(a_pen_diag))
+                            a_sum_b = a_base.toarray() + a_rest + np.diag(a_pen_diag)
+                            a_mat_cur = _dense_to_native_csc(a_sum_b, dense_backing=a_sum_b)
                         else:
                             a_mat_cur = a_base
                     elif not isinstance(a_base, np.ndarray):
@@ -2574,7 +2819,7 @@ def run_lm(
 
             if a_mat_cur is not None:
                 if isinstance(a_mat_cur, _NativeCscView):
-                    last_a_dense = a_mat_cur.toarray()
+                    last_a_dense = a_mat_cur._dense_backing if a_mat_cur._dense_backing is not None else a_mat_cur.toarray()
                 elif not isinstance(a_mat_cur, np.ndarray):
                     from scipy import sparse as sp_sparse
 
@@ -2802,12 +3047,37 @@ def run_lm(
             fixed_scale_caps: dict[int, float] = {}
             if allow_lattice_caps:
                 if r_cur.size > 0 and stats_cur.r_wp > 15.0:
-                    for j_lc, spec_lc in enumerate(problem.params):
-                        pdef_lc = spec_lc.param_def
-                        has_min_lc = pdef_lc is not None and "min" in pdef_lc.attrs
-                        has_max_lc = pdef_lc is not None and "max" in pdef_lc.attrs
-                        if has_min_lc and has_max_lc:
-                            continue
+                    _lc_idxs = getattr(problem, "_lm_lc_cap_indices", None)
+                    if _lc_idxs is None or getattr(problem, "_lm_cap_params_ref", None) is not problem.params:
+                        _lc_list: list[int] = []
+                        _sc_list: list[int] = []
+                        _soller_kws = (
+                            "secondary_soller_angle",
+                            "primary_soller_angle",
+                            "slit_secondary_soller_angle",
+                            "slit_primary_soller_angle",
+                        )
+                        for _j_cp, _sp_cp in enumerate(problem.params):
+                            _pd_cp = _sp_cp.param_def
+                            if not (_pd_cp is not None and "min" in _pd_cp.attrs and "max" in _pd_cp.attrs):
+                                if _sp_cp.keyword in ("a", "b", "c") or _sp_cp.lattice_step_links:
+                                    _lc_list.append(_j_cp)
+                            if (
+                                _sp_cp.keyword in ("scale", "march_dollase")
+                                or int(_sp_cp.scale_collapse_sign) != 0
+                                or _sp_cp.keyword in _soller_kws
+                                or _sp_cp.is_width_driver
+                            ):
+                                _sc_list.append(_j_cp)
+                        _lc_idxs = tuple(_lc_list)
+                        try:
+                            setattr(problem, "_lm_lc_cap_indices", _lc_idxs)
+                            setattr(problem, "_lm_sc_cap_indices", tuple(_sc_list))
+                            setattr(problem, "_lm_cap_params_ref", problem.params)
+                        except Exception:
+                            pass
+                    for j_lc in _lc_idxs:
+                        spec_lc = problem.params[j_lc]
                         if spec_lc.keyword in ("a", "b", "c"):
                             cap_lc = 0.005 * abs(float(theta[j_lc])) + 0.005
                             if abs(float(raw_step[j_lc])) > cap_lc:
@@ -2830,9 +3100,39 @@ def run_lm(
                     include_non_scale: bool = True,
                 ) -> dict[int, float]:
                     newly: dict[int, float] = {}
-                    for j_sc, spec_sc in enumerate(problem.params):
+                    _sc_idxs = getattr(problem, "_lm_sc_cap_indices", None)
+                    if _sc_idxs is None or getattr(problem, "_lm_cap_params_ref", None) is not problem.params:
+                        _lc_list2: list[int] = []
+                        _sc_list2: list[int] = []
+                        _soller_kws2 = (
+                            "secondary_soller_angle",
+                            "primary_soller_angle",
+                            "slit_secondary_soller_angle",
+                            "slit_primary_soller_angle",
+                        )
+                        for _j_cp, _sp_cp in enumerate(problem.params):
+                            _pd_cp = _sp_cp.param_def
+                            if not (_pd_cp is not None and "min" in _pd_cp.attrs and "max" in _pd_cp.attrs):
+                                if _sp_cp.keyword in ("a", "b", "c") or _sp_cp.lattice_step_links:
+                                    _lc_list2.append(_j_cp)
+                            if (
+                                _sp_cp.keyword in ("scale", "march_dollase")
+                                or int(_sp_cp.scale_collapse_sign) != 0
+                                or _sp_cp.keyword in _soller_kws2
+                                or _sp_cp.is_width_driver
+                            ):
+                                _sc_list2.append(_j_cp)
+                        _sc_idxs = tuple(_sc_list2)
+                        try:
+                            setattr(problem, "_lm_lc_cap_indices", tuple(_lc_list2))
+                            setattr(problem, "_lm_sc_cap_indices", _sc_idxs)
+                            setattr(problem, "_lm_cap_params_ref", problem.params)
+                        except Exception:
+                            pass
+                    for j_sc in _sc_idxs:
                         if j_sc in cur_fixed:
                             continue
+                        spec_sc = problem.params[j_sc]
                         is_soller = spec_sc.keyword in (
                             "secondary_soller_angle",
                             "primary_soller_angle",
@@ -2978,14 +3278,13 @@ def run_lm(
                                 allow_lattice_caps=allow_lattice_caps,
                             )
                             if r_cur.size > 0 and stats_cur.r_wp > 15.0:
-                                for j_lc, spec_lc in enumerate(problem.params):
+                                _lc_idxs2 = getattr(problem, "_lm_lc_cap_indices", None)
+                                if _lc_idxs2 is None or getattr(problem, "_lm_cap_params_ref", None) is not problem.params:
+                                    _lc_idxs2 = range(p)
+                                for j_lc in _lc_idxs2:
                                     if j_lc in fixed_scale_caps:
                                         continue
-                                    pdef_lc = spec_lc.param_def
-                                    has_min_lc = pdef_lc is not None and "min" in pdef_lc.attrs
-                                    has_max_lc = pdef_lc is not None and "max" in pdef_lc.attrs
-                                    if has_min_lc and has_max_lc:
-                                        continue
+                                    spec_lc = problem.params[j_lc]
                                     if spec_lc.keyword in ("a", "b", "c"):
                                         cap_lc = 0.005 * abs(float(theta[j_lc])) + 0.005
                                         if abs(float(dx_cand[j_lc])) > cap_lc:
@@ -3215,10 +3514,24 @@ def run_lm(
             ):
                 if (
                     a0_unpruned_native is None
+                    and use_chunked_ne
+                    and problem.eval_normal_eqs is not None
+                    and r_cur.size > 0
+                ):
+                    a0_unpruned_native, _, _ = problem.eval_normal_eqs(
+                        theta,
+                        w_cur,
+                        r_cur,
+                        need_a=True,
+                        need_g=False,
+                        need_diag=False,
+                    )
+                elif (
+                    a0_unpruned_native is None
                     and native_solver_lm is not None
                     and j0 is not None
-                    and r_cur.size * p >= 8_000_000
                     and r_cur.size > 0
+                    and (r_cur.size * p >= 8_000_000 or (p >= 256 and r_cur.size * p >= 2_000_000))
                 ):
                     a0_unpruned_native, *_ = native_solver_lm.assemble_normal_eqs(
                         np.ascontiguousarray(j0, dtype=np.float64),
@@ -3235,10 +3548,21 @@ def run_lm(
                 elif j_eff.shape[0] > 0:
                     a_approx = (j_eff.T @ j_eff) + a_rest + np.diag(a_pen_diag)
                 elif j0 is not None and r_cur.size > 0:
-                    w_safe_r = np.where(np.isfinite(w_cur) & (w_cur > 0.0), w_cur, 0.0)
-                    w_sqrt_r = np.sqrt(w_safe_r)
-                    j_eff_r = w_sqrt_r[:, None] * j0
-                    a_approx = (j_eff_r.T @ j_eff_r) + a_rest + np.diag(a_pen_diag)
+                    if r_cur.size * p >= 2_000_000:
+                        _a_bnm_r, _ = build_normal_matrix(
+                            j0,
+                            weights=w_cur,
+                            element_tol=0.0,
+                            percent_zeros_threshold=100.0,
+                            approximate_a=False,
+                            memory_limit_mb=cfg.a_matrix_memory_mb or 128.0,
+                        )
+                        a_approx = np.asarray(_a_bnm_r, dtype=np.float64) + a_rest + np.diag(a_pen_diag)
+                    else:
+                        w_safe_r = np.where(np.isfinite(w_cur) & (w_cur > 0.0), w_cur, 0.0)
+                        w_sqrt_r = np.sqrt(w_safe_r)
+                        j_eff_r = w_sqrt_r[:, None] * j0
+                        a_approx = (j_eff_r.T @ j_eff_r) + a_rest + np.diag(a_pen_diag)
                 if cfg.only_penalties and p > 0:
                     np.fill_diagonal(a_approx, np.maximum(np.diag(a_approx), 1e-6))
                 a_ref = a_approx.copy()
@@ -3262,7 +3586,7 @@ def run_lm(
                     pct_zr = 100.0 * (n_tot_r - n_nz_r) / max(1, n_tot_r)
                     if pct_zr >= cfg.percent_zeros_before_sparse_a and diag_r.size > 0:
                         if native_solver_lm is not None:
-                            a_mat_cur = _dense_to_native_csc(a_ref)
+                            a_mat_cur = _dense_to_native_csc(a_ref, dense_backing=a_ref)
                         else:
                             from scipy import sparse as sp_sparse
 
@@ -3303,18 +3627,19 @@ def run_lm(
                     cur_d_vec = _build_diag_scale(diag_vec, step_diag_scale)
                     updated_trust = False
                     lam_eff_tr = max(lam_try, 1e-6)
-                    for j_tr in range(p):
-                        spec_tr = problem.params[j_tr]
-                        if spec_tr.keyword == "bkg" or spec_tr.keyword.startswith("bkg_"):
-                            continue
-                        abs_th = float(abs_theta[j_tr])
-                        ref_abs_th = max(1.0, abs_th)
-                        step_cap = ref_abs_th
-                        if (
-                            scaled_diag[j_tr] <= 1e-3 * sd_max_cur
-                            and (max_diag_cur <= 0.0 or diag_vec[j_tr] <= min(1e-4, 1e-3 * max_diag_cur))
-                            and abs(float(raw_step[j_tr])) > 10.0 * ref_abs_th
-                        ):
+                    _ref_abs_arr = np.maximum(1.0, abs_theta)
+                    _tr_mask = (
+                        (scaled_diag <= 1e-3 * sd_max_cur)
+                        & ((max_diag_cur <= 0.0) | (diag_vec <= min(1e-4, 1e-3 * max_diag_cur)))
+                        & (np.abs(raw_step) > 10.0 * _ref_abs_arr)
+                    )
+                    if np.any(_tr_mask):
+                        for j_tr in np.flatnonzero(_tr_mask):
+                            spec_tr = problem.params[j_tr]
+                            if spec_tr.keyword == "bkg" or spec_tr.keyword.startswith("bkg_"):
+                                continue
+                            ref_abs_th = float(_ref_abs_arr[j_tr])
+                            step_cap = ref_abs_th
                             eff_rhs = max(
                                 abs(float(g_total[j_tr])),
                                 (float(diag_vec[j_tr]) + lam_eff_tr * float(cur_d_vec[j_tr]))
@@ -3577,9 +3902,16 @@ def run_lm(
             break
 
     # Release large per-iteration Jacobian buffers before post-solve objective/error analysis
+    _had_big_jac_end = (
+        (j0 is not None and j0.nbytes > 256 * 1024 * 1024)
+        or (_j_ref_b is not None and _j_ref_b.nbytes > 256 * 1024 * 1024)
+    )
     j0 = None
+    _j_ref_b = None
     j_eff = None
     r_eff = None
+    if _had_big_jac_end:
+        gc.collect()
 
     # Select final parameter vector according to TOPAS V6 save_best_chi2 / continue_after_convergence rules
     use_chi2_metric = bool(

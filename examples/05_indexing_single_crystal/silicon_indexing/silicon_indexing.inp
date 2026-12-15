@@ -1,0 +1,21 @@
+/*
+   Crystra 0.2.0 - Ab-Initio LSI Powder Indexing Demo
+   Cubic Silicon (Fd-3m, a = 5.4309 A, V = 160.18 A^3) with +0.035 deg zero shift
+*/
+seed
+index_lam 1.540596
+index_zero_error
+Bravais_Cubic_sgs
+load index_th2 {
+   28.4776
+   47.3381
+   56.1578
+   69.1655
+   76.4118
+   88.0659
+   94.9884
+   106.7445
+   114.1283
+   127.5810
+   136.9303
+}

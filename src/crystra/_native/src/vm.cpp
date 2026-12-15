@@ -1,5 +1,6 @@
 #include "vm.hpp"
 #include "vm_internal.hpp"
+#include "pocketfft_hdronly.h"
 
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/tuple.h>
@@ -9,17 +10,43 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <complex>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
+#include <unordered_map>
 #include <vector>
 
 namespace newtopas_native {
 
 namespace {
+
+struct FreqGridKey {
+    std::uint64_t dx_bits;
+    std::size_t n_fft;
+    bool operator==(const FreqGridKey& o) const noexcept {
+        return dx_bits == o.dx_bits && n_fft == o.n_fft;
+    }
+};
+
+struct FreqGridHash {
+    std::size_t operator()(const FreqGridKey& k) const noexcept {
+        return static_cast<std::size_t>(k.dx_bits * 0x9e3779b97f4a7c15ULL) ^ (k.n_fft * 0xbf58476d1ce4e5b9ULL);
+    }
+};
+
+std::mutex fg_cache_mu;
+std::unordered_map<FreqGridKey, std::shared_ptr<const std::vector<double>>, FreqGridHash> fg_global_cache;
+
+void clear_vm_caches() {
+    std::lock_guard<std::mutex> lk(fg_cache_mu);
+    fg_global_cache.clear();
+}
 
 std::shared_ptr<VmProgram> make_vm_program(
     const NbArray1DConst<std::int32_t>& code_arr,
@@ -566,6 +593,241 @@ nb::tuple eval_ud_kernels_batch_multi_rs(
     return nb::make_tuple(true, offs_out, w_out, meta_out);
 }
 
+nb::tuple eval_ft_conv_kernels_packed_multi(
+    const VmProgram& prog,
+    const NbArray1DConst<double>& base_prms_arr,
+    const NbArray2DConst<double>& res_scalars_mat,
+    const NbArray1DConst<double>& dx_arr,
+    const NbArray1DConst<double>& rng_arr,
+    const NbArray1DConst<double>& min_arr,
+    bool has_freq_array,
+    bool normalize_dc
+) {
+    const std::size_t n_rows = res_scalars_mat.shape(0);
+    const std::size_t rs_stride = res_scalars_mat.shape(1);
+    if (prog.has_callbacks || prog.n_cbs > 0) {
+        return nb::make_tuple(false, make_numpy_1d<std::int64_t>(0), make_numpy_1d<double>(0), make_numpy_2d<double>(0, 3));
+    }
+    if (static_cast<int>(base_prms_arr.shape(0)) < prog.n_base_prms) {
+        throw std::invalid_argument("base_prms shorter than n_base_prms");
+    }
+    if (static_cast<int>(rs_stride) < prog.n_res_scalars) {
+        throw std::invalid_argument("res_scalars_mat cols smaller than n_res_scalars");
+    }
+    const int req_arrs = has_freq_array ? 1 : 0;
+    if (prog.n_res_arrays > req_arrs) {
+        return nb::make_tuple(false, make_numpy_1d<std::int64_t>(0), make_numpy_1d<double>(0), make_numpy_2d<double>(0, 3));
+    }
+    if (dx_arr.shape(0) != n_rows || rng_arr.shape(0) != n_rows || min_arr.shape(0) != n_rows) {
+        throw std::invalid_argument("eval_ft_conv_kernels_packed_multi array length mismatch");
+    }
+    if (n_rows == 0) {
+        auto o0 = make_numpy_1d<std::int64_t>(1);
+        o0.data()[0] = 0;
+        return nb::make_tuple(true, o0, make_numpy_1d<double>(0), make_numpy_2d<double>(0, 3));
+    }
+
+    const double* base_ptr = base_prms_arr.data();
+    const double* rs_mat_ptr = res_scalars_mat.data();
+    const double* dx_ptr = dx_arr.data();
+    const double* rng_ptr = rng_arr.data();
+    const double* min_ptr = min_arr.data();
+
+    auto offs_out = make_numpy_1d<std::int64_t>(n_rows + 1);
+    std::int64_t* offs_p = offs_out.data();
+    offs_p[0] = 0;
+
+    std::vector<std::int64_t> row_ch(n_rows, 0);
+    std::vector<std::size_t> row_nfft(n_rows, 64);
+    std::vector<std::size_t> row_freq_id(n_rows, 0);
+    std::vector<std::shared_ptr<const std::vector<double>>> freq_grids;
+
+    std::unordered_map<FreqGridKey, std::size_t, FreqGridHash> freq_map;
+    freq_map.reserve(16);
+
+    for (std::size_t r = 0; r < n_rows; ++r) {
+        const double dx_r = dx_ptr[r];
+        const double rng_r = rng_ptr[r];
+        const double min_r = min_ptr[r];
+        if (!std::isfinite(dx_r) || dx_r <= 0.0 || !std::isfinite(rng_r) || rng_r <= 0.0 || !std::isfinite(min_r)) {
+            return nb::make_tuple(false, make_numpy_1d<std::int64_t>(0), make_numpy_1d<double>(0), make_numpy_2d<double>(0, 3));
+        }
+        const std::int64_t ch_r = std::max<std::int64_t>(1, static_cast<std::int64_t>(std::ceil(rng_r / dx_r))) + 4;
+        if (ch_r > 2000000) {
+            return nb::make_tuple(false, make_numpy_1d<std::int64_t>(0), make_numpy_1d<double>(0), make_numpy_2d<double>(0, 3));
+        }
+        const std::int64_t min_n = std::max<std::int64_t>(64, 4 * ch_r + 1);
+        std::size_t n_fft_r = 64;
+        while (static_cast<std::int64_t>(n_fft_r) < min_n) {
+            n_fft_r <<= 1;
+        }
+        row_ch[r] = ch_r;
+        row_nfft[r] = n_fft_r;
+        offs_p[r + 1] = offs_p[r] + (2 * ch_r + 1);
+
+        if (has_freq_array) {
+            std::uint64_t dx_bits = 0;
+            std::memcpy(&dx_bits, &dx_r, sizeof(dx_bits));
+            const FreqGridKey fk{dx_bits, n_fft_r};
+            auto it = freq_map.find(fk);
+            if (it == freq_map.end()) {
+                std::shared_ptr<const std::vector<double>> fg_sp;
+                {
+                    std::lock_guard<std::mutex> lk(fg_cache_mu);
+                    auto git = fg_global_cache.find(fk);
+                    if (git != fg_global_cache.end()) {
+                        fg_sp = git->second;
+                    } else {
+                        const std::size_t n_pts = n_fft_r / 2;
+                        auto vec_ptr = std::make_shared<std::vector<double>>(n_pts);
+                        const double df = 1.0 / (static_cast<double>(n_fft_r) * (0.5 * dx_r));
+                        double* fg_d = vec_ptr->data();
+                        for (std::size_t k = 0; k < n_pts; ++k) {
+                            fg_d[k] = static_cast<double>(k) * df;
+                        }
+                        fg_sp = std::move(vec_ptr);
+                        if (fg_global_cache.size() >= 64) {
+                            fg_global_cache.clear();
+                        }
+                        fg_global_cache.emplace(fk, fg_sp);
+                    }
+                }
+                const std::size_t fid = freq_grids.size();
+                freq_map.emplace(fk, fid);
+                freq_grids.push_back(std::move(fg_sp));
+                row_freq_id[r] = fid;
+            } else {
+                row_freq_id[r] = it->second;
+            }
+        }
+    }
+
+    const std::size_t total_w = static_cast<std::size_t>(offs_p[n_rows]);
+    auto weights_out = make_numpy_1d<double>(total_w);
+    auto meta_out = make_numpy_2d<double>(n_rows, 3);
+    double* w_dst_base = weights_out.data();
+    double* meta_p = meta_out.data();
+
+    std::atomic<bool> all_ok{true};
+    {
+        nb::gil_scoped_release release;
+        const std::shared_ptr<const SlBatchPlan> sl_plan_ptr =
+            get_cached_sl_batch_plan(prog, static_cast<std::size_t>(req_arrs));
+        const bool use_sl_plan = (sl_plan_ptr != nullptr);
+        const SlBatchPlan* sl_plan = sl_plan_ptr.get();
+
+#ifdef _OPENMP
+        const int nthreads = (n_rows >= 4) ? clamp_threads() : 1;
+#pragma omp parallel num_threads(nthreads) if(n_rows >= 4 && nthreads > 1)
+#endif
+        {
+            VmWorkspace<double> ws;
+            std::vector<double> re_buf;
+            std::vector<std::complex<double>> spec_half;
+            std::vector<double> k_raw_half;
+#ifdef _OPENMP
+#pragma omp for schedule(dynamic, 8)
+#endif
+            for (std::ptrdiff_t r = 0; r < static_cast<std::ptrdiff_t>(n_rows); ++r) {
+                if (!all_ok.load(std::memory_order_relaxed)) continue;
+                const std::size_t ur = static_cast<std::size_t>(r);
+                const double* row_rs = rs_mat_ptr + ur * rs_stride;
+                if (!eval_preamble<double>(prog, base_ptr, -1, row_rs, nullptr, ws)) {
+                    all_ok.store(false, std::memory_order_relaxed);
+                    continue;
+                }
+
+                const std::size_t n_fft = row_nfft[ur];
+                const std::size_t n_pts = n_fft / 2;  // = n_half_fft
+                const std::size_t n_quarter = n_fft / 4;
+                re_buf.resize(n_pts);
+
+                const double* freq_p = has_freq_array ? freq_grids[row_freq_id[ur]]->data() : nullptr;
+                const double* const* arr_ptr_data = has_freq_array ? &freq_p : nullptr;
+                if (use_sl_plan) {
+                    if (!exec_sl_batch_row(
+                            prog, *sl_plan, ws.prms.data(), ws.cnodes.data(),
+                            row_rs, arr_ptr_data, n_pts, re_buf.data())) {
+                        all_ok.store(false, std::memory_order_relaxed);
+                        continue;
+                    }
+                } else {
+                    bool row_ok = true;
+                    for (std::size_t k = 0; k < n_pts; ++k) {
+                        double val = 0.0;
+                        const bool ok_k = exec_range<double>(
+                            prog, prog.main_pc_start, prog.main_pc_end,
+                            ws.prms.data(), ws.cnodes.data(),
+                            row_rs, arr_ptr_data, static_cast<std::size_t>(req_arrs), k,
+                            nullptr, ws, val, prog.n_locals
+                        );
+                        if (!ok_k || !std::isfinite(val)) {
+                            row_ok = false;
+                            break;
+                        }
+                        re_buf[k] = val;
+                    }
+                    if (!row_ok) {
+                        all_ok.store(false, std::memory_order_relaxed);
+                        continue;
+                    }
+                }
+
+                const std::int64_t ch_r = row_ch[ur];
+                const std::size_t out_n_r = static_cast<std::size_t>(2 * ch_r + 1);
+                const double ft_min = min_ptr[ur];
+                const double dc_r = re_buf[0];
+                const double inv_dc = (normalize_dc && std::abs(dc_r) > 1e-30) ? (1.0 / dc_r) : 1.0;
+
+                spec_half.resize(n_quarter + 1);
+                k_raw_half.resize(n_pts);
+
+                double v0 = re_buf[0] * inv_dc;
+                if (ft_min > 0.0 && v0 < ft_min) v0 = 0.0;
+                spec_half[0] = std::complex<double>(0.5 * v0, 0.0);
+                for (std::size_t k = 1; k < n_quarter; ++k) {
+                    double va = re_buf[k] * inv_dc;
+                    if (ft_min > 0.0 && va < ft_min) va = 0.0;
+                    double vb = re_buf[n_pts - k] * inv_dc;
+                    if (ft_min > 0.0 && vb < ft_min) vb = 0.0;
+                    spec_half[k] = std::complex<double>(0.5 * (va + vb), 0.0);
+                }
+                double vm = re_buf[n_quarter] * inv_dc;
+                if (ft_min > 0.0 && vm < ft_min) vm = 0.0;
+                spec_half[n_quarter] = std::complex<double>(vm, 0.0);
+
+                pocketfft::irfft_1d(spec_half.data(), n_pts, k_raw_half.data());
+
+                double* w_dst = w_dst_base + offs_p[ur];
+                const std::size_t mask_half = n_pts - 1;
+                double c_sum = 0.0;
+                for (std::int64_t j = -ch_r; j <= ch_r; ++j) {
+                    const std::size_t idx = static_cast<std::size_t>(j) & mask_half;
+                    const double val = k_raw_half[idx];
+                    w_dst[static_cast<std::size_t>(j + ch_r)] = val;
+                    c_sum += val;
+                }
+                if (std::abs(c_sum) > 1e-30) {
+                    const double inv = 1.0 / c_sum;
+                    for (std::size_t q = 0; q < out_n_r; ++q) w_dst[q] *= inv;
+                    meta_p[ur * 3 + 0] = static_cast<double>(ch_r);
+                } else {
+                    w_dst[0] = 1.0;
+                    for (std::size_t q = 1; q < out_n_r; ++q) w_dst[q] = 0.0;
+                    meta_p[ur * 3 + 0] = 0.0;
+                }
+                meta_p[ur * 3 + 1] = 1.0;
+                meta_p[ur * 3 + 2] = 1.0;
+            }
+        }
+    }
+
+    if (!all_ok.load(std::memory_order_relaxed)) {
+        return nb::make_tuple(false, make_numpy_1d<std::int64_t>(0), make_numpy_1d<double>(0), make_numpy_2d<double>(0, 3));
+    }
+    return nb::make_tuple(true, offs_out, weights_out, meta_out);
+}
+
 bool eval_terms_batch(
     const std::vector<std::shared_ptr<VmProgram>>& progs,
     const NbArray1DConst<double>& base_prms_arr,
@@ -741,6 +1003,89 @@ bool eval_dual_terms_shared(
         } else {
             dst_dx[k] = 0.0;
             dst_ok[k] = 0;
+        }
+    }
+    return true;
+}
+
+bool eval_dual_terms_shared_multi(
+    const VmProgram& prog,
+    const NbArray1DConst<std::int32_t>& pc_starts_arr,
+    const NbArray1DConst<std::int32_t>& pc_ends_arr,
+    const NbArray1DConst<std::int32_t>& max_locs_arr,
+    const NbArray1DConst<double>& base_prms_arr,
+    const NbArray1DConst<std::int32_t>& seed_slots_arr,
+    const NbArray1DConst<std::int32_t>& term_offs_arr,
+    const NbArray1DConst<std::int32_t>& flat_term_indices_arr,
+    const NbArray1DConst<double>& res_scalars_arr,
+    NbArray1DMut<double>& out_dx_arr,
+    NbArray1DMut<std::int8_t>& out_ok_arr,
+    NbArray1DMut<std::int8_t>& seed_ok_arr
+) {
+    const std::size_t n_terms = pc_starts_arr.shape(0);
+    const std::size_t n_seeds = seed_slots_arr.shape(0);
+    const std::size_t n_flat = flat_term_indices_arr.shape(0);
+    if (pc_ends_arr.shape(0) != n_terms || max_locs_arr.shape(0) != n_terms
+        || term_offs_arr.shape(0) != n_seeds + 1
+        || out_dx_arr.shape(0) < n_flat || out_ok_arr.shape(0) < n_flat
+        || seed_ok_arr.shape(0) < n_seeds) {
+        throw std::invalid_argument("eval_dual_terms_shared_multi shape mismatch");
+    }
+    if (prog.has_callbacks) return false;
+    if (static_cast<int>(base_prms_arr.shape(0)) < prog.n_base_prms
+        || static_cast<int>(res_scalars_arr.shape(0)) < prog.n_res_scalars) {
+        throw std::invalid_argument("eval_dual_terms_shared_multi input buffer too small");
+    }
+    if (n_seeds == 0) return true;
+
+    const std::int32_t* pc_s = pc_starts_arr.data();
+    const std::int32_t* pc_e = pc_ends_arr.data();
+    const std::int32_t* mloc = max_locs_arr.data();
+    const std::int32_t* seeds = seed_slots_arr.data();
+    const std::int32_t* toffs = term_offs_arr.data();
+    const std::int32_t* tidx = flat_term_indices_arr.data();
+    const double* base_ptr = base_prms_arr.data();
+    const double* rs_ptr = res_scalars_arr.data();
+    double* dst_dx = out_dx_arr.data();
+    std::int8_t* dst_ok = out_ok_arr.data();
+    std::int8_t* dst_seed_ok = seed_ok_arr.data();
+
+    nb::gil_scoped_release release;
+    VmWorkspace<Dual> ws;
+    for (std::size_t si = 0; si < n_seeds; ++si) {
+        const std::int32_t lo = toffs[si];
+        const std::int32_t hi = toffs[si + 1];
+        ws.ad_singular = false;
+        if (!eval_preamble<Dual>(prog, base_ptr, seeds[si], rs_ptr, nullptr, ws)) {
+            dst_seed_ok[si] = 0;
+            for (std::int32_t k = lo; k < hi; ++k) {
+                dst_dx[k] = 0.0;
+                dst_ok[k] = 0;
+            }
+            continue;
+        }
+        dst_seed_ok[si] = 1;
+        const bool pre_sing = ws.ad_singular;
+        for (std::int32_t k = lo; k < hi; ++k) {
+            const std::size_t t = static_cast<std::size_t>(tidx[k]);
+            if (t >= n_terms) {
+                dst_dx[k] = 0.0;
+                dst_ok[k] = 0;
+                continue;
+            }
+            ws.ad_singular = pre_sing;
+            Dual out{};
+            const bool ok_t = exec_range<Dual>(
+                prog, pc_s[t], pc_e[t],
+                ws.prms.data(), ws.cnodes.data(),
+                rs_ptr, nullptr, 0, 0, nullptr, ws, out, mloc[t]);
+            if (ok_t && !ws.ad_singular && std::isfinite(out.val) && std::isfinite(out.dx)) {
+                dst_dx[k] = out.dx;
+                dst_ok[k] = 1;
+            } else {
+                dst_dx[k] = 0.0;
+                dst_ok[k] = 0;
+            }
         }
     }
     return true;
@@ -2333,6 +2678,20 @@ void register_vm_kernels(nb::module_& m_vm) {
     );
 
     m_vm.def(
+        "eval_ft_conv_kernels_packed_multi",
+        &eval_ft_conv_kernels_packed_multi,
+        nb::arg("prog"),
+        nb::arg("base_prms").noconvert(),
+        nb::arg("res_scalars_mat").noconvert(),
+        nb::arg("dx_arr").noconvert(),
+        nb::arg("rng_arr").noconvert(),
+        nb::arg("min_arr").noconvert(),
+        nb::arg("has_freq_array"),
+        nb::arg("normalize_dc") = true,
+        "Evaluate FT spectra via VM and synthesize packed ft_convolution kernels across N_rows contexts."
+    );
+
+    m_vm.def(
         "eval_terms_batch",
         &eval_terms_batch,
         nb::arg("progs"),
@@ -2409,6 +2768,24 @@ void register_vm_kernels(nb::module_& m_vm) {
     );
 
     m_vm.def(
+        "eval_dual_terms_shared_multi",
+        &eval_dual_terms_shared_multi,
+        nb::arg("prog"),
+        nb::arg("pc_starts").noconvert(),
+        nb::arg("pc_ends").noconvert(),
+        nb::arg("max_locs").noconvert(),
+        nb::arg("base_prms").noconvert(),
+        nb::arg("seed_slots").noconvert(),
+        nb::arg("term_offs").noconvert(),
+        nb::arg("flat_term_indices").noconvert(),
+        nb::arg("res_scalars").noconvert(),
+        nb::arg("out_dx").noconvert(),
+        nb::arg("out_ok").noconvert(),
+        nb::arg("seed_ok").noconvert(),
+        "Evaluate Dual<double> derivatives across multiple seed slots in one call."
+    );
+
+    m_vm.def(
         "eval_fit_obj_user_y_native",
         &eval_fit_obj_user_y_native,
         nb::arg("x_fit").noconvert(),
@@ -2461,6 +2838,8 @@ void register_vm_kernels(nb::module_& m_vm) {
         .def("eval_jac_accum", &FitObjGroupPlan::eval_jac_accum,
             nb::arg("th_arr").noconvert(), nb::arg("x_arr").noconvert(),
             nb::arg("jac_out").noconvert(), nb::arg("row_off"), nb::arg("jac_sign"));
+
+    m_vm.def("clear_vm_caches", &clear_vm_caches, "Clear module-level VM caches.");
 }
 
 }  // namespace newtopas_native

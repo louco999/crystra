@@ -1,9 +1,9 @@
 ; Inno Setup 6 installer script for Crystra Desktop Workbench (Windows x64)
-; Produces Crystra-0.1.0-Windows-x64-Setup.exe (zero command-line / zero Python required)
+; Produces Crystra-0.2.0-Windows-x64-Setup.exe (zero command-line / zero Python required)
 
 #define MyAppName "Crystra"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.1.0"
+  #define MyAppVersion "0.2.0"
 #endif
 #define MyAppPublisher "Crystra Project"
 #define MyAppURL "https://github.com/louco999/crystra"

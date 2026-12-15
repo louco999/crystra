@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import os
 from pathlib import Path
 import re
 import shutil
@@ -67,7 +66,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Crystra 0.1.0 — Crystallographic Refinement & Analysis")
+        self.setWindowTitle("Crystra 0.2.0 — Crystallographic Refinement & Analysis")
         self.resize(1360, 860)
 
         self.state = ProjectState()
@@ -392,23 +391,56 @@ class MainWindow(QMainWindow):
         ):
             self.menu_file.addAction(act)
 
-        # Quick-start bundled examples submenu (ideal for zero-CLI desktop users)
+        # Categorized bundled examples submenu for zero-CLI desktop users
         self.menu_examples = self.menu_file.addMenu("Open Example")
-        for idx, (label, rel_path) in enumerate(
-            (
-                ("Multi-Phase QPA (Al2O3 + TiO2 + ZrSiO4)", "multiphase_qpa/multiphase_quant.inp"),
-                ("Corundum FPA Rietveld (Al2O3)", "corundum_fpa/corundum_fpa.inp"),
-                ("Pawley Decomposition (Al2O3)", "pawley_decomposition/corundum_pawley.inp"),
-                ("Powder Indexing (Silicon)", "powder_indexing/silicon_indexing.inp"),
-            )
-        ):
-            ex_act = self._make_action(
-                label,
-                lambda _chk=False, rp=rel_path: self._open_bundled_example(rp),
-                object_name=f"action_example_{idx}",
-            )
-            self.menu_examples.addAction(ex_act)
-
+        example_catalog = (
+            ("01 Rietveld", (
+                ("Corundum FPA (alpha-Al2O3)", "01_rietveld/corundum_fpa/corundum_fpa.inp"),
+                ("Quartz TCHZ (alpha-SiO2)", "01_rietveld/quartz_tchz/quartz_tchz.inp"),
+            )),
+            ("02 Quantitative QPA", (
+                ("3-Phase QPA (Al2O3 + TiO2 + ZrSiO4)", "02_quantitative_qpa/multiphase_qpa/multiphase_quant.inp"),
+                ("Internal-Standard Amorphous QPA", "02_quantitative_qpa/amorphous_internal_standard/amorphous_qpa.inp"),
+            )),
+            ("03 Pawley & Le Bail", (
+                ("Corundum Pawley (hkl_Is)", "03_pawley_lebail/corundum_pawley/corundum_pawley.inp"),
+                ("Rutile Le Bail Extraction", "03_pawley_lebail/rutile_lebail/rutile_lebail.inp"),
+            )),
+            ("04 Microstructure & WPPM", (
+                ("Nanocrystalline CeO2 Size-Strain", "04_microstructure_wppm/nanocrystalline_ceo2/ceo2_size_strain.inp"),
+                ("WPPM Lognormal Spheres (CeO2)", "04_microstructure_wppm/wppm_lognormal_spheres/ceo2_wppm.inp"),
+            )),
+            ("05 Indexing & Single Crystal", (
+                ("Silicon LSI Powder Indexing", "05_indexing_single_crystal/silicon_indexing/silicon_indexing.inp"),
+                ("Corundum Single-Crystal HKLF4", "05_indexing_single_crystal/corundum_single_crystal/corundum_sc.inp"),
+            )),
+            ("06 Structure Solution & Restraints", (
+                ("Charge Flipping Ab-Initio (Rutile)", "06_structure_solution_rigid/charge_flipping_rutile/rutile_cf.inp"),
+                ("Distance Restraints (alpha-Quartz)", "06_structure_solution_rigid/rigid_body_restraints/quartz_restraints.inp"),
+                ("Molecular Rigid Body (Z-Matrix)", "06_structure_solution_rigid/molecular_rigid_body/rigid_body_zmatrix.inp"),
+            )),
+            ("07 PDF Total Scattering", (
+                ("Fluorite CeO2 Real-Space G(r)", "07_pdf_total_scattering/ceo2_pdf_gr/ceo2_pdf.inp"),
+            )),
+            ("08 Magnetic & Neutron TOF", (
+                ("Neutron TOF Powder (CeO2)", "08_magnetic_and_tof/neutron_tof_ceo2/ceo2_tof.inp"),
+                ("Magnetic Structure (Pnma Antiferromagnet)", "08_magnetic_and_tof/magnetic_antiferromagnet/afm_pnma_magnetic.inp"),
+            )),
+            ("09 Stacking Faults", (
+                ("FCC/HCP Stacking-Fault Disorder", "09_stacking_faults/fcc_hcp_stacking_faults/fcc_sf.inp"),
+            )),
+        )
+        ex_idx = 0
+        for cat_title, items in example_catalog:
+            sub_m = self.menu_examples.addMenu(cat_title)
+            for label, rel_path in items:
+                ex_act = self._make_action(
+                    label,
+                    lambda _chk=False, rp=rel_path: self._open_bundled_example(rp),
+                    object_name=f"action_example_{ex_idx}",
+                )
+                sub_m.addAction(ex_act)
+                ex_idx += 1
         self.menu_file.addSeparator()
         for act in (
             self.action_export_svg,
@@ -1224,6 +1256,8 @@ class MainWindow(QMainWindow):
                     lambda w=worker: self._on_retiring_worker_finished(w)
                 )
         else:
+            if getattr(self, "_is_closing", False) and hasattr(worker, "_session"):
+                worker._session = None
             worker.deleteLater()
 
     def _on_retiring_worker_finished(self, worker: RefinementWorker) -> None:
@@ -1231,6 +1265,8 @@ class MainWindow(QMainWindow):
             self._retiring_workers.remove(worker)
         except ValueError:
             pass
+        if getattr(self, "_is_closing", False) and hasattr(worker, "_session"):
+            worker._session = None
         worker.deleteLater()
 
     def stop_fit(self) -> None:
@@ -1508,14 +1544,13 @@ class MainWindow(QMainWindow):
             self.append_log(f"[WARN] Example file not found: {src_inp}")
             return
         src_dir = src_inp.parent
-        # Copy into a user-writable workspace if install directory is read-only
         target_inp = src_inp
         try:
             probe = src_dir / ".crystra_write_test"
             probe.write_text("", encoding="utf-8")
             probe.unlink(missing_ok=True)
         except OSError:
-            user_dir = Path.home() / "Documents" / "Crystra Examples" / src_dir.name
+            user_dir = Path.home() / "Documents" / "Crystra Examples" / src_dir.parent.name / src_dir.name
             user_dir.mkdir(parents=True, exist_ok=True)
             for item in src_dir.iterdir():
                 if item.is_file():
@@ -1784,6 +1819,22 @@ class MainWindow(QMainWindow):
                 rw.wait(2000)
             self._on_retiring_worker_finished(rw)
         self._worker_busy = False
+        self._run_doc = None
+        self._fresh_parsed = None
+        if hasattr(self, "state") and self.state is not None:
+            self.state.doc = None
+            self.state.preprocessed = None
+            self.state.last_result = None
+        if hasattr(self, "param_tree_panel") and self.param_tree_panel is not None:
+            self.param_tree_panel.set_document(None)
+        if hasattr(self, "param_grid_panel") and self.param_grid_panel is not None:
+            self.param_grid_panel.set_document(None)
+        try:
+            from crystra.solver.runner import clear_transient_session_caches
+
+            clear_transient_session_caches()
+        except Exception:
+            pass
         if hasattr(self, "weight_pie_widget") and self.weight_pie_widget is not None:
             self.weight_pie_widget.cleanup()
         try:
@@ -1885,6 +1936,13 @@ class MainWindow(QMainWindow):
                         panel.deleteLater()
                     except RuntimeError:
                         pass
+        try:
+            from PyQt6.QtCore import QEvent
+            from PyQt6.QtWidgets import QApplication
+
+            QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+        except Exception:
+            pass
         super().closeEvent(event)
 
 

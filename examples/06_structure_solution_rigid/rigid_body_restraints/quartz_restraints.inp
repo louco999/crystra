@@ -1,0 +1,28 @@
+/*
+   Crystra 0.2.0 - Geometric Restraints (Distance & Sites Geometry) Rietveld Demo
+   Phase: Alpha-Quartz (SiO2, P3_2 2 1) with soft Si-O = 1.609 A tetrahedral restraint
+*/
+r_wp 0.0
+do_errors
+
+xdd quartz_restraints.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.0001)
+   Radius(173)
+   LP_Factor(27)
+   bkg @ 200.0 0.0 0.0 0.0
+   ZE(@, 0.0)
+   Simple_Axial_Model(@, 5.0)
+
+   STR(P_32_2_1, Alpha_Quartz_Restrained)
+      Hexagonal(@ 4.910, @ 5.400)
+      scale @ 0.0065
+      TCHZ_Peak_Type(@, 0.006, , 0.0, @, 0.005, , 0.0, @, 0.014, , 0.0)
+      site Si1 x @ 0.455 y 0.0000 z 0.0000 occ Si+4 1.0 beq @ 0.50
+      site O1  x @ 0.400 y @ 0.255 z @ 0.105 occ O-2  1.0 beq @ 0.85
+
+      ' Soft stereochemical bond-length restraint on Si-O tetrahedron
+      Distance_Restrain(Si1 O1, 1.609, 0.0, 0.005, 50)
+      sites_geometry sg_sio
+         load site_to_restrain { Si1 O1 }
+      prm d_sio_refined = Sites_Geometry_Distance(sg_sio); : 0

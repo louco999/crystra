@@ -755,10 +755,24 @@ def _node_has_adps_keep_pd(
 ) -> bool:
     if bool(str_node.attrs.get("adps_keep_pd")) or bool(site_node.attrs.get("adps_keep_pd")):
         return True
-    for ch in (str_node, site_node):
-        for d in ch.children:
-            if isinstance(d, DirectiveNode) and d.keyword == "ADPs_Keep_PD":
-                return True
+    s_has = getattr(str_node, "_cached_adps_keep_pd_dir", None)
+    if s_has is None:
+        s_has = any(isinstance(d, DirectiveNode) and d.keyword == "ADPs_Keep_PD" for d in str_node.children)
+        try:
+            setattr(str_node, "_cached_adps_keep_pd_dir", s_has)
+        except Exception:
+            pass
+    if s_has:
+        return True
+    st_has = getattr(site_node, "_cached_adps_keep_pd_dir", None)
+    if st_has is None:
+        st_has = any(isinstance(d, DirectiveNode) and d.keyword == "ADPs_Keep_PD" for d in site_node.children)
+        try:
+            setattr(site_node, "_cached_adps_keep_pd_dir", st_has)
+        except Exception:
+            pass
+    if st_has:
+        return True
     # Check `move_to u11 min 0` / `u12 min = -Sqrt(Get(u11) Get(u22))` pattern
     u11 = site_node.adps.get("u11") or (adp_params.get("u11") if adp_params else None)
     u12 = site_node.adps.get("u12") or (adp_params.get("u12") if adp_params else None)
@@ -812,6 +826,18 @@ _MAG_SITE_KEYS_GUARD: tuple[str, ...] = ("mlx", "mly", "mlz", "mg")
 
 
 def _doc_may_use_live_qpa(doc: InpDocument) -> bool:
+    _n_p_q = len(doc.params.all_params)
+    _hit_q = getattr(doc, "_cached_may_use_live_qpa", None)
+    if _hit_q is not None and _hit_q[0] == _n_p_q:
+        return bool(_hit_q[1])
+
+    def _ret_q(val_q: bool) -> bool:
+        try:
+            setattr(doc, "_cached_may_use_live_qpa", (_n_p_q, val_q))
+        except Exception:
+            pass
+        return val_q
+
     elem_targets: set[str] = set()
     for node in doc.root.iter_subtree():
         entries = node.attrs.get("element_weight_percent")
@@ -820,11 +846,70 @@ def _doc_may_use_live_qpa(doc: InpDocument) -> bool:
                 if isinstance(it, (tuple, list)) and len(it) >= 2 and it[1]:
                     elem_targets.add(str(it[1]))
     if elem_targets:
-        return True
+        return _ret_q(True)
 
     for pdef in doc.params.all_params:
         if pdef.keyword in _LIVE_QPA_PARAM_KEYWORDS_GUARD and pdef.expr is not None:
-            return True
+            return _ret_q(True)
+
+    _live_marker_memo: dict[int, bool] = {}
+
+    def _has_live_qpa_marker_ast(nd: Any) -> bool:
+        if nd is None:
+            return False
+        nid = id(nd)
+        hit_m = _live_marker_memo.get(nid)
+        if hit_m is not None:
+            return hit_m
+        hit = False
+        if isinstance(nd, VarNode):
+            hit = nd.name in _LIVE_QPA_GET_KEYS_GUARD
+        elif isinstance(nd, CallNode):
+            if nd.func == "Get_Element_Weight" or (
+                nd.func == "Get" and bool(nd.args) and isinstance(nd.args[0], VarNode) and nd.args[0].name in _LIVE_QPA_GET_KEYS_GUARD
+            ):
+                hit = True
+            elif any(_has_live_qpa_marker_ast(a) for a in nd.args):
+                hit = True
+        elif isinstance(nd, UnaryOpNode):
+            hit = _has_live_qpa_marker_ast(nd.operand)
+        elif isinstance(nd, BinaryOpNode):
+            hit = _has_live_qpa_marker_ast(nd.left) or _has_live_qpa_marker_ast(nd.right)
+        elif isinstance(nd, (ConstantNode, ScopedExprNode)):
+            hit = _has_live_qpa_marker_ast(nd.inner)
+        elif isinstance(nd, (ReturnStmt, AssignNode)):
+            hit = _has_live_qpa_marker_ast(nd.value)
+        elif isinstance(nd, DefStmt):
+            hit = any(_has_live_qpa_marker_ast(init) for _nm, init in nd.declarations if init is not None)
+        elif isinstance(nd, LocalFnStmt):
+            hit = _has_live_qpa_marker_ast(nd.fn_def.body)
+        elif isinstance(nd, IfBlockStmt):
+            for cond_b, stmts_b in nd.branches:
+                if _has_live_qpa_marker_ast(cond_b) or any(_has_live_qpa_marker_ast(s_b) for s_b in stmts_b):
+                    hit = True
+                    break
+            if not hit and nd.else_stmts:
+                hit = any(_has_live_qpa_marker_ast(s_b) for s_b in nd.else_stmts)
+        elif isinstance(nd, BlockExprNode):
+            hit = any(_has_live_qpa_marker_ast(s_b) for s_b in nd.stmts)
+        _live_marker_memo[nid] = hit
+        return hit
+
+    _any_qpa_marker_doc = (
+        any(pdef.keyword in _LIVE_QPA_PARAM_KEYWORDS_GUARD for pdef in doc.params.all_params)
+        or any(_has_live_qpa_marker_ast(fn.body) for fn in doc.functions.values())
+        or any(
+            (pdef.keyword != "out_eqn" and pdef.expr is not None and _has_live_qpa_marker_ast(pdef.expr))
+            or (bool(pdef.attrs) and any(attr.expr is not None and _has_live_qpa_marker_ast(attr.expr) for attr in pdef.attrs.values()))
+            for pdef in doc.params.all_params
+        )
+        or any(
+            isinstance(nd_r, (RestraintNode, FitObjNode)) and nd_r.eqn is not None and _has_live_qpa_marker_ast(nd_r.eqn)
+            for nd_r in doc.root.iter_subtree()
+        )
+    )
+    if not _any_qpa_marker_doc:
+        return _ret_q(False)
 
     seen_exprs: set[tuple[int, int]] = set()
     active_pds: set[int] = set()
@@ -905,16 +990,16 @@ def _doc_may_use_live_qpa(doc: InpDocument) -> bool:
         sc = pdef.owner_node or pdef.scope_node or doc.root
         for attr in pdef.attrs.values():
             if attr.expr is not None and _walk(attr.expr, sc):
-                return True
+                return _ret_q(True)
         if pdef.expr is not None and pdef.keyword not in ("prm", "local", "out_eqn", "existing_prm"):
             if _walk(pdef.expr, sc):
-                return True
+                return _ret_q(True)
 
     for node in doc.root.iter_subtree():
         if isinstance(node, (RestraintNode, FitObjNode)) and node.eqn is not None:
             if _walk(node.eqn, node):
-                return True
-    return False
+                return _ret_q(True)
+    return _ret_q(False)
 
 
 def _detect_rietveld_module_needs(doc: InpDocument) -> dict[str, bool]:
@@ -1043,9 +1128,12 @@ class PhaseModelState:
     scale_pks_only_indices: frozenset[int] = field(default_factory=frozenset)
     xo_intensity_only_indices: frozenset[int] = field(default_factory=frozenset)
     fpa_cache_param_indices: tuple[int, ...] = ()
+    fpa_ctx_param_indices: tuple[int, ...] = ()
     cached_fpa_key: tuple[Any, ...] | None = None
     cached_fpa_ctx: PhaseContext | None = None
     conv_cache_param_indices: tuple[int, ...] = ()
+    conv_ctx_param_indices: tuple[int, ...] = ()
+    lpsd_param_indices: frozenset[int] = field(default_factory=frozenset)
     ecc_driver_indices: frozenset[int] = field(default_factory=frozenset)
     cached_conv_key: tuple[Any, ...] | None = None
     cached_conv_ctx: PhaseContext | None = None
@@ -1659,6 +1747,8 @@ class RietveldModel:
             self._uses_live_qpa = False
         self._fpa_uses_live_qpa = False
         self._rigid_uses_live_qpa = False
+        self._corr_uses_live_qpa = False
+        self._site_cell_uses_live_qpa = False
         if self._uses_live_qpa:
             from crystra.modules.quant import _expr_references_live_qpa
 
@@ -1703,6 +1793,15 @@ class RietveldModel:
                  "one_on_x_conv", "exp_conv_const", "user_defined_convolution", "peak_type",
                  "pv_fwhm", "tchz", "cs_l", "cs_g", "strain_l", "strain_g", "fpa_peak_type"}
             )
+            _CORR_NODE_KWS = frozenset(
+                {"scale_pks", "th2_offset", "march_dollase", "preferred_orientation",
+                 "spherical_harmonics_hkl", "specimen_displacement", "zero_error",
+                 "absorption", "absorption_thickness", "lac"}
+            )
+            _SITE_CELL_PARAM_KWS = frozenset(
+                {"a", "b", "c", "al", "be", "ga", "x", "y", "z", "occ", "beq",
+                 "u11", "u22", "u33", "u12", "u13", "u23"}
+            )
             for _nd_q in doc.root.iter_subtree():
                 _kw_q = getattr(_nd_q, "keyword", "")
                 if _kw_q in _FPA_NODE_KWS or type(_nd_q).__name__ in ("ConvNode", "LamNode"):
@@ -1711,15 +1810,29 @@ class RietveldModel:
                 elif type(_nd_q).__name__ == "RigidNode" or _kw_q == "rigid":
                     if _node_subtree_uses_qpa(_nd_q):
                         self._rigid_uses_live_qpa = True
+                        self._site_cell_uses_live_qpa = True
+                elif _kw_q in _CORR_NODE_KWS:
+                    if _node_subtree_uses_qpa(_nd_q):
+                        self._corr_uses_live_qpa = True
+                elif type(_nd_q).__name__ == "SiteNode":
+                    if _node_subtree_uses_qpa(_nd_q):
+                        self._site_cell_uses_live_qpa = True
             for _pd_q in doc.params.all_params:
                 _kw_p = getattr(_pd_q, "keyword", "")
+                if _pd_q.expr is None:
+                    continue
+                _pd_uses_qpa = (
+                    _expr_references_live_qpa(_pd_q.expr, doc, _pd_q.owner_node or doc.root, set())
+                    or (bool(_qpa_param_names) and bool(_pd_q.expr.referenced_params(doc.functions) & _qpa_param_names))
+                )
+                if not _pd_uses_qpa:
+                    continue
                 if _kw_p in ("peak_calculation_step", "convolution_step", "gauss_fwhm", "lor_fwhm"):
-                    if _pd_q.expr is not None and (
-                        _expr_references_live_qpa(_pd_q.expr, doc, _pd_q.owner_node or doc.root, set())
-                        or (bool(_qpa_param_names) and bool(_pd_q.expr.referenced_params(doc.functions) & _qpa_param_names))
-                    ):
-                        self._fpa_uses_live_qpa = True
-                        break
+                    self._fpa_uses_live_qpa = True
+                if _kw_p in _CORR_NODE_KWS:
+                    self._corr_uses_live_qpa = True
+                if _kw_p in _SITE_CELL_PARAM_KWS:
+                    self._site_cell_uses_live_qpa = True
         self._uses_sum_smvs = self._uses_live_qpa and (
             any(tok in (doc.source_text or "") for tok in ("sum_smvs", "sum_smvs_minus_this"))
             or any(
@@ -1869,9 +1982,15 @@ class RietveldModel:
             if sp.name:
                 name_to_indices.setdefault(sp.name, []).append(j)
 
+        _expr_refs_cache: dict[int, set[str]] = {}
+
         def _expr_refs(expr: ExprNode | None) -> set[str]:
             if expr is None:
                 return set()
+            _eid = id(expr)
+            _hit_refs = _expr_refs_cache.get(_eid)
+            if _hit_refs is not None:
+                return _hit_refs
             refs = set(expr.referenced_params(functions))
 
             def _walk(node: ExprNode) -> None:
@@ -1913,6 +2032,7 @@ class RietveldModel:
                         _walk(st)
 
             _walk(expr)
+            _expr_refs_cache[_eid] = refs
             return refs
 
         def _closure_indices(
@@ -2067,6 +2187,8 @@ class RietveldModel:
                 prof_seeds: list[ParamDef] = []
                 conv_seeds: list[ParamDef] = []
                 lam_seeds: list[ParamDef] = []
+                lpsd_seeds: list[ParamDef] = []
+                lpsd_exprs: list[tuple[ExprNode, AstNode | None]] = []
                 ecc_seeds: list[ParamDef] = []
                 ecc_exprs: list[tuple[ExprNode, AstNode | None]] = []
                 wppm_seeds: list[ParamDef] = []
@@ -2081,6 +2203,8 @@ class RietveldModel:
                             conv_seeds.append(pv)
                             if kw in ("exp_conv_const", "conv_const"):
                                 ecc_seeds.append(pv)
+                            if kw.startswith("lpsd_") or kw in ("Rs", "Rp", "Radius", "x_calculation_step", "convolution_step", "peak_buffer_step"):
+                                lpsd_seeds.append(pv)
                     for ch in n.children:
                         if isinstance(ch, PeakTypeNode):
                             ptnode_ids.add(id(ch))
@@ -2090,14 +2214,19 @@ class RietveldModel:
                         elif isinstance(ch, ConvNode) and ch.conv_kind != "WPPM_ft_conv":
                             cnode_ids.add(id(ch))
                             _is_ecc_cnode = ch.conv_kind in ("exp_conv_const", "conv_const")
+                            _is_lpsd_cnode = "lpsd" in str(ch.conv_kind).lower()
                             for _k_np, pv in ch.node_params.items():
                                 if isinstance(pv, ParamDef):
                                     prof_seeds.append(pv)
                                     conv_seeds.append(pv)
                                     if _is_ecc_cnode or pv.keyword in ("exp_conv_const", "conv_const") or _k_np in ("exp_conv_const", "conv_const"):
                                         ecc_seeds.append(pv)
+                                    if _is_lpsd_cnode or str(_k_np).startswith("lpsd_"):
+                                        lpsd_seeds.append(pv)
                                 elif isinstance(pv, ExprNode) and (_is_ecc_cnode or _k_np in ("exp_conv_const", "conv_const")):
                                     ecc_exprs.append((pv, ch))
+                                elif isinstance(pv, ExprNode) and (_is_lpsd_cnode or str(_k_np).startswith("lpsd_")):
+                                    lpsd_exprs.append((pv, ch))
                             if _is_ecc_cnode:
                                 for _av in ch.attrs.values():
                                     if isinstance(_av, ParamDef):
@@ -2220,6 +2349,15 @@ class RietveldModel:
                 conv_base_indices = _closure_indices(
                     conv_seeds, (), p_st.phase_node, exclude_indices=set(p_st.pawley_param_indices)
                 )
+                p_st.lpsd_param_indices = (
+                    frozenset(
+                        _closure_indices(
+                            lpsd_seeds, lpsd_exprs, p_st.phase_node, exclude_indices=set(p_st.pawley_param_indices)
+                        )
+                    )
+                    if (lpsd_seeds or lpsd_exprs)
+                    else frozenset()
+                )
                 p_st.ecc_driver_indices = (
                     frozenset(
                         _closure_indices(
@@ -2292,9 +2430,20 @@ class RietveldModel:
                         conv_base_indices = tuple(
                             sorted(set(conv_base_indices) | bkg_extra_idxs)
                         )
-                p_st.line_buffer_max_slots = max(
-                    128, 4 * len(p_st.profile_param_indices) + 16
-                )
+                _tot_fit_lb = sum(int(xs_lb.y_obs_fit.size) for xs_lb in self.xdd_states)
+                _tot_phases_lb = sum(len(xs_lb.phases) for xs_lb in self.xdd_states)
+                if (
+                    (
+                        self.config.conserve_memory
+                        and (_tot_phases_lb >= 16 or _tot_fit_lb * len(self.active_specs) * 8 > 32 * 1024 * 1024)
+                    )
+                    or (_tot_fit_lb * len(self.active_specs) * 8 > 512 * 1024 * 1024)
+                ):
+                    p_st.line_buffer_max_slots = 1
+                else:
+                    p_st.line_buffer_max_slots = max(
+                        128, 4 * len(p_st.profile_param_indices) + 16
+                    )
 
                 if p_st.phase_kind == "str":
                     _site_int_kws = frozenset(
@@ -2682,6 +2831,7 @@ class RietveldModel:
                             for j_sf in _sf_only_add
                             if self.active_specs[j_sf].param_def is not None
                         }
+                        _other_phase_nodes_sf = {id(pn_s) for xs_s in self.xdd_states for pn_s in (ps_s.phase_node for ps_s in xs_s.phases) if pn_s is not p_st.phase_node}
                         for p_ref, j_cand in list(_sf_cand_names.items()):
                             if p_ref in root_eqn_ref_names:
                                 _sf_only_add.discard(j_cand)
@@ -2700,12 +2850,17 @@ class RietveldModel:
                                 if id(p_doc) in _sf_excl_pdef_ids:
                                     continue
                                 _in_sr = False
+                                _in_other_phase = False
                                 _ow_sr = p_doc.owner_node
                                 while _ow_sr is not None and _ow_sr is not p_st.phase_node and _ow_sr is not self.doc.root:
+                                    if id(_ow_sr) in _other_phase_nodes_sf:
+                                        _in_other_phase = True
+                                        break
                                     if isinstance(_ow_sr, (SiteNode, RigidNode)):
                                         _in_sr = True
-                                        break
                                     _ow_sr = _ow_sr.parent
+                                if _in_other_phase:
+                                    continue
                                 if p_doc.keyword not in _sf_allowed_kws and not _in_sr:
                                     _sf_only_add.discard(j_cand)
                                     break
@@ -2823,6 +2978,51 @@ class RietveldModel:
                 p_st.fpa_cache_param_indices = tuple(
                     sorted(set(p_st.profile_param_indices) | cell_idxs | wppm_idxs)
                 )
+                _cell_dep_vars_ctx = _cell_dep_vars - {"D_spacing"}
+                def _node_refs_ctx_cell(nd_c: AstNode) -> bool:
+                    for _pv_c in nd_c.node_params.values():
+                        if isinstance(_pv_c, ParamDef) and _pv_c.expr is not None:
+                            if _expr_refs(_pv_c.expr) & _cell_dep_vars_ctx:
+                                return True
+                        elif isinstance(_pv_c, ExprNode):
+                            if _expr_refs(_pv_c) & _cell_dep_vars_ctx:
+                                return True
+                    for _av_c in nd_c.attrs.values():
+                        if isinstance(_av_c, ParamDef) and _av_c.expr is not None:
+                            if _expr_refs(_av_c.expr) & _cell_dep_vars_ctx:
+                                return True
+                        elif isinstance(_av_c, ExprNode):
+                            if _expr_refs(_av_c) & _cell_dep_vars_ctx:
+                                return True
+                    return False
+
+                _needs_cell_for_fpa_ctx = bool(
+                    (p_st.phase_template is not None and p_st.phase_template.has_hkl_wppm)
+                    or any(
+                        _node_refs_ctx_cell(_ch)
+                        for _n in scope_nodes
+                        for _ch in _n.children
+                        if isinstance(_ch, (PeakTypeNode, ConvNode))
+                    )
+                )
+                if _needs_cell_for_fpa_ctx:
+                    if p_st.phase_kind == "str":
+                        _fpa_ctx_cell_idxs = set(p_st.str_cell_param_indices)
+                    else:
+                        _fpa_ctx_cell_idxs = set(cell_idxs) if cell_idxs else set()
+                        if not _fpa_ctx_cell_idxs:
+                            _cc_seeds: list[ParamDef] = []
+                            for c_kw in ("a", "b", "c", "al", "be", "ga"):
+                                cp = p_st.phase_node.node_params.get(c_kw)
+                                if isinstance(cp, ParamDef):
+                                    _cc_seeds.append(cp)
+                            if _cc_seeds:
+                                _fpa_ctx_cell_idxs = set(_closure_indices(_cc_seeds, (), p_st.phase_node))
+                else:
+                    _fpa_ctx_cell_idxs = set()
+                p_st.fpa_ctx_param_indices = tuple(
+                    sorted(set(p_st.profile_param_indices) | _fpa_ctx_cell_idxs | wppm_idxs)
+                )
                 _needs_cell_for_conv = bool(
                     p_st.base_ctx.has_hkl_dependent_profile
                     or (p_st.phase_template is not None and p_st.phase_template.has_hkl_wppm)
@@ -2852,6 +3052,32 @@ class RietveldModel:
                     conv_cell_idxs = set()
                 p_st.conv_cache_param_indices = tuple(
                     sorted(set(conv_base_indices) | conv_cell_idxs | wppm_idxs)
+                )
+                _needs_cell_for_conv_ctx = bool(
+                    (p_st.phase_template is not None and p_st.phase_template.has_hkl_wppm)
+                    or any(
+                        _node_refs_ctx_cell(_ch)
+                        for _n in scope_nodes
+                        for _ch in _n.children
+                        if isinstance(_ch, ConvNode)
+                    )
+                )
+                if _needs_cell_for_conv_ctx:
+                    if _needs_cell_for_fpa_ctx:
+                        _conv_ctx_cell_idxs = _fpa_ctx_cell_idxs
+                    elif p_st.phase_kind == "str":
+                        _conv_ctx_cell_idxs = set(p_st.str_cell_param_indices)
+                    else:
+                        _ccc_seeds: list[ParamDef] = []
+                        for c_kw in ("a", "b", "c", "al", "be", "ga"):
+                            cp = p_st.phase_node.node_params.get(c_kw)
+                            if isinstance(cp, ParamDef):
+                                _ccc_seeds.append(cp)
+                        _conv_ctx_cell_idxs = set(_closure_indices(_ccc_seeds, (), p_st.phase_node)) if _ccc_seeds else set()
+                else:
+                    _conv_ctx_cell_idxs = set()
+                p_st.conv_ctx_param_indices = tuple(
+                    sorted(set(conv_base_indices) | _conv_ctx_cell_idxs | wppm_idxs)
                 )
                 if p_st.base_ctx.pk_xo_param is not None:
                     p_st.pk_xo_param_indices = _closure_indices(
@@ -3444,8 +3670,6 @@ class RietveldModel:
         """Construct a `RietveldModel` from an `InpDocument`."""
         reg = data_reg if data_reg is not None else get_default_registry()
         cfg = config if config is not None else SolverConfig.from_inp(doc)
-        from crystra._feature_gate import assert_v01_supported
-        assert_v01_supported(doc, mode="rietveld")
         flags = _detect_rietveld_module_needs(doc)
         if flags["quant"]:
             from crystra.modules.quant import validate_quant_inp
@@ -3519,7 +3743,7 @@ class RietveldModel:
             for xn in target_xdds:
                 if should_stop is not None and should_stop():
                     raise SolverCancelled("Setup cancelled by stop request.")
-                xdd_contexts.append(safe_build_xdd_context(doc, xn, base_dir=base_dir, data_reg=reg))
+                xdd_contexts.append(safe_build_xdd_context(doc, xn, base_dir=base_dir, data_reg=reg, include_phases=False))
 
         xdd_states: list[XddModelState] = []
         extra_params: list[ActiveParamSpec] = []
@@ -3563,8 +3787,17 @@ class RietveldModel:
             init_state.setdefault("X2", bkg_x_max)
 
             p_states: list[PhaseModelState] = []
-            for loc_idx, p_ctx in enumerate(xctx.phases):
-                pnode = p_ctx.phase_node
+            _x_phase_nodes = [
+                pn for pn in _collect_phase_nodes(xnode)
+                if not (isinstance(pn, StrNode) and pn.is_dummy)
+            ]
+            _x_shared_em = EmissionProfile.from_lam_node(
+                _find_direct_lam_node(xnode),
+                doc,
+                xdd_node=xnode if isinstance(xnode, XddNode) else None,
+                state=init_state,
+            ) if _find_direct_lam_node(xnode) is not None else None
+            for loc_idx, pnode in enumerate(_x_phase_nodes):
                 g_idx = phase_node_to_global.get(id(pnode), loc_idx)
                 with _with_doc_eval_env(
                     doc,
@@ -3580,8 +3813,8 @@ class RietveldModel:
                     p_ctx = p_tmpl.eval_context(
                         state=init_state,
                         lam_a=None if p_lam_node is not None else xctx.lam_a,
-                        emission=p_ctx.emission if p_lam_node is None else None,
-                        use_peak_buffer=p_ctx.use_peak_buffer,
+                        emission=_x_shared_em if p_lam_node is None else None,
+                        use_peak_buffer=False,
                     )
 
                 rigid_coord: PhaseRigidCoordinator | None = None
@@ -4553,18 +4786,63 @@ class RietveldModel:
                 _conv_key: tuple[Any, ...] | None = None
                 _prebuilt_fpa: PhaseContext | None = None
                 _prebuilt_conv: PhaseContext | None = None
+                _prebuilt_cell_ep: UnitCell | None = None
+                _prebuilt_sites_ep: tuple[SiteModel, ...] | None = None
+                _can_sc_cache = (
+                    p_st.phase_kind == "str"
+                    and not p_st.pawley_param_indices
+                    and not self._site_cell_uses_live_qpa
+                    and not self._phase_penalty_blocks_diffraction
+                    and not self._uses_bkg_at
+                    and not xdd_st.lam_is_dynamic
+                    and p_st.sf_spec is None
+                    and not self._phase_penalty_names
+                    and not any(
+                        p_r.is_refined or p_r.expr is not None
+                        for p_r in (
+                            p_st.phase_template.rs_p,
+                            p_st.phase_template.rp_p,
+                            p_st.phase_template.rad_p,
+                        )
+                        if p_r is not None
+                    )
+                )
+                _ep_cell_key: tuple[Any, ...] | None = None
+                _ep_sites_key: tuple[Any, ...] | None = None
+                if _can_sc_cache:
+                    _ep_lam_k = None if p_st.has_direct_phase_lam else lam_a
+                    _ep_cell_vals = tuple(float(theta[j_k]) for j_k in p_st.str_cell_param_indices)
+                    _ep_cell_key = (_ep_lam_k, _ep_cell_vals)
+                    _c_ep_hit = getattr(p_st, "_cached_epoc_cell_entry", None)
+                    if _c_ep_hit is not None and _c_ep_hit[0] == _ep_cell_key:
+                        _prebuilt_cell_ep = _c_ep_hit[1]
+                    if (
+                        p_st.phase_kind == "str"
+                        and p_st.rigid_coord is None
+                        and p_st.occ_merge_coord is None
+                        and not p_st.explicit_stacks
+                    ):
+                        _ep_sf_vals = tuple(float(theta[j_k]) for j_k in p_st.str_sf_param_indices)
+                        _ep_sites_key = (
+                            _ep_lam_k,
+                            _ep_cell_vals if getattr(p_st.phase_template, "sites_dep_cell", True) else None,
+                            _ep_sf_vals,
+                        )
+                        _s_ep_hit = getattr(p_st, "_cached_epoc_sites_entry", None)
+                        if _s_ep_hit is not None and _s_ep_hit[0] == _ep_sites_key:
+                            _prebuilt_sites_ep = _s_ep_hit[1]
                 if _can_fpa_cache:
                     _fpa_key = (
                         None if p_st.has_direct_phase_lam else lam_a,
                         bool(p_st.base_ctx.use_peak_buffer),
-                        tuple(float(theta[j_k]) for j_k in p_st.fpa_cache_param_indices),
+                        tuple(float(theta[j_k]) for j_k in p_st.fpa_ctx_param_indices),
                     )
                     if p_st.cached_fpa_ctx is not None and p_st.cached_fpa_key == _fpa_key:
                         _prebuilt_fpa = p_st.cached_fpa_ctx
                     else:
                         _conv_key = (
                             None if p_st.has_direct_phase_lam else lam_a,
-                            tuple(float(theta[j_k]) for j_k in p_st.conv_cache_param_indices),
+                            tuple(float(theta[j_k]) for j_k in p_st.conv_ctx_param_indices),
                         )
                         if p_st.cached_conv_ctx is not None and p_st.cached_conv_key == _conv_key:
                             _prebuilt_conv = p_st.cached_conv_ctx
@@ -4576,7 +4854,14 @@ class RietveldModel:
                     eval_cache=phase_eval_cache,
                     prebuilt_fpa=_prebuilt_fpa,
                     prebuilt_conv=_prebuilt_conv,
+                    prebuilt_sites=_prebuilt_sites_ep,
+                    prebuilt_cell=_prebuilt_cell_ep,
                 )
+                if _can_sc_cache:
+                    if _prebuilt_cell_ep is None and _ep_cell_key is not None and p_ctx.cell is not None:
+                        p_st._cached_epoc_cell_entry = (_ep_cell_key, p_ctx.cell)  # type: ignore[attr-defined]
+                    if _prebuilt_sites_ep is None and _ep_sites_key is not None and p_ctx.sites is not None:
+                        p_st._cached_epoc_sites_entry = (_ep_sites_key, p_ctx.sites)  # type: ignore[attr-defined]
                 if _can_fpa_cache and _prebuilt_fpa is None:
                     p_st.cached_fpa_key = _fpa_key
                     p_st.cached_fpa_ctx = p_ctx
@@ -4967,8 +5252,32 @@ class RietveldModel:
             ):
                 sup = p_st.cached_hkl_superset
                 g_star = cell.reciprocal_metric_tensor
-                hkl_sup_mat = np.column_stack((sup.h, sup.k, sup.l)).astype(np.float64)
-                q_sup = ((hkl_sup_mat @ g_star) * hkl_sup_mat).sum(axis=1)
+                q_terms = getattr(sup, "_cached_q_terms", None)
+                if q_terms is None:
+                    h_f = sup.h.astype(np.float64)
+                    k_f = sup.k.astype(np.float64)
+                    l_f = sup.l.astype(np.float64)
+                    q_terms = (
+                        h_f * h_f,
+                        k_f * k_f,
+                        l_f * l_f,
+                        2.0 * h_f * k_f,
+                        2.0 * h_f * l_f,
+                        2.0 * k_f * l_f,
+                    )
+                    try:
+                        sup._cached_q_terms = q_terms
+                    except Exception:
+                        pass
+                h2, k2, l2, hk2, hl2, kl2 = q_terms
+                q_sup = (
+                    float(g_star[0, 0]) * h2
+                    + float(g_star[1, 1]) * k2
+                    + float(g_star[2, 2]) * l2
+                    + float(g_star[0, 1]) * hk2
+                    + float(g_star[0, 2]) * hl2
+                    + float(g_star[1, 2]) * kl2
+                )
                 new_d_sup = np.where(q_sup > 0.0, 1.0 / np.sqrt(np.maximum(q_sup, 1e-30)), 0.0)
                 keep_sup = (
                     (new_d_sup >= d_min_eff * (1.0 - 1e-11))
@@ -5136,6 +5445,7 @@ class RietveldModel:
                     tuple(sorted(occ_by_site.items())),
                     ev_key,
                     atom_ov_key,
+                    _get_native_solver_rietveld() is not None,
                 )
             if (
                 sf_cache_key is not None
@@ -5987,8 +6297,21 @@ class RietveldModel:
 
     def eval_jacobian(self, theta: np.ndarray) -> np.ndarray:
         """Evaluate exact/component-cached residual Jacobian `d(y_obs - y_calc)/d(theta)`."""
+        return self._eval_jacobian_impl(theta)
+
+    def _eval_jacobian_impl(
+        self,
+        theta: np.ndarray,
+        *,
+        xdd_indices: Sequence[int] | None = None,
+        jac_out: np.ndarray | None = None,
+        row_shift: int = 0,
+        t3_global_cache: dict[int, np.ndarray] | None = None,
+    ) -> np.ndarray:
+        """Evaluate exact/component-cached residual Jacobian, optionally scoped to `xdd_indices`."""
         if self._should_stop is not None and self._should_stop():
             raise SolverCancelled()
+        batch_set: frozenset[int] | None = frozenset(xdd_indices) if xdd_indices is not None else None
         th = np.asarray(theta, dtype=np.float64)
         cur_nat = _get_native_solver_rietveld() is not None
         _res_cache_hit = (
@@ -6010,10 +6333,10 @@ class RietveldModel:
             base_r = self._last_residuals_vec
         else:
             base_r = self.eval_residuals(th)
-        m = int(base_r.size)
+        m = int(jac_out.shape[0]) if jac_out is not None else int(base_r.size)
         p = len(self.active_specs)
         if m == 0 or p == 0:
-            return np.zeros((m, p), dtype=np.float64)
+            return jac_out if jac_out is not None else np.zeros((m, p), dtype=np.float64)
 
         # Lightweight shallow refs for Tier 1B / 1B_xo; defer deep baseline snapshots until Tier 2C / Tier 3
         base_phase_w = [list(x.cached_phase_curves_work) for x in self.xdd_states]
@@ -6078,6 +6401,9 @@ class RietveldModel:
                         p.cached_sf_key,
                         p.cached_pk_xo_bounds_key,
                         p.cached_pk_xo_bounds,
+                        p.last_atom_overrides,
+                        p.last_lam_eff,
+                        p.last_energies_ev,
                     )
                     for p in x.phases
                 ]
@@ -6085,17 +6411,27 @@ class RietveldModel:
             ]
             _snaps_level = 2
 
-        xdd_offsets = getattr(self, "_jac_xdd_offsets", None)
-        if xdd_offsets is None or len(xdd_offsets) != len(self.xdd_states):
-            xdd_offsets = []
+        full_xdd_offsets = getattr(self, "_jac_xdd_offsets", None)
+        if full_xdd_offsets is None or len(full_xdd_offsets) != len(self.xdd_states):
+            full_xdd_offsets = []
             off = 0
             for x in self.xdd_states:
                 n_m = int(x.y_obs_fit.size)
-                xdd_offsets.append((off, off + n_m))
+                full_xdd_offsets.append((off, off + n_m))
                 off += n_m
-            self._jac_xdd_offsets = xdd_offsets
+            self._jac_xdd_offsets = full_xdd_offsets
 
-        jac = np.zeros((m, p), dtype=np.float64)
+        if batch_set is not None:
+            xdd_offsets: Any = {
+                xi: (lo_o - row_shift, hi_o - row_shift)
+                for xi, (lo_o, hi_o) in enumerate(full_xdd_offsets)
+                if xi in batch_set
+            }
+            assert jac_out is not None
+            jac = jac_out
+        else:
+            xdd_offsets = full_xdd_offsets
+            jac = np.zeros((m, p), dtype=np.float64)
         native_solver = _get_native_solver_rietveld()
         if _res_cache_hit and self._last_id_vals is not None and self._last_extra_st is not None:
             id_vals_0, extra_st_0 = self._last_id_vals, self._last_extra_st
@@ -6143,6 +6479,19 @@ class RietveldModel:
             if _dep_skip_mask is not None:
                 for j in range(p):
                     if _dep_skip_mask[j]:
+                        done[j] = True
+        if batch_set is not None:
+            for j in range(p):
+                if done[j]:
+                    continue
+                kind_b, xi_b, _pi_b = self._param_scope[j]
+                if kind_b == "scr":
+                    done[j] = True
+                elif kind_b in ("bkg", "phase", "pawley", "xdd"):
+                    if xi_b < 0 or xi_b not in batch_set:
+                        done[j] = True
+                elif kind_b == "multi_phase":
+                    if not any(tx in batch_set for tx, _ in self._multi_phase_targets.get(j, ())):
                         done[j] = True
 
         # Persistent VM helpers for Tier 1/2 expressions (keyed by active_specs + doc)
@@ -6396,6 +6745,8 @@ class RietveldModel:
                         jac[lo_o:hi_o, j] = -dy_w[x_st.fit_mask]
                         done[j] = True
             for x_st in self.xdd_states:
+                if batch_set is not None and x_st.xdd_idx not in batch_set:
+                    continue
                 for p_st in x_st.phases:
                     if (
                         not p_st.str_scale_only_indices
@@ -6554,6 +6905,8 @@ class RietveldModel:
                     done[j] = True
 
         # --- Tier 1D: Analytic Rietveld `str` site columns (single-phase & multi-phase) ---
+        t1d_covered_targets: dict[int, set[tuple[int, int]]] = {}
+        t1d_zeroed_xdd_cols: set[tuple[int, int]] = set()
         if (
             native_solver is not None
             and not self._phase_penalty_blocks_diffraction
@@ -6596,15 +6949,17 @@ class RietveldModel:
             _t1d_done_sig = tuple(done)
             _t1d_pc_cache = getattr(self, "_t1d_phase_cols_cache", None)
             if (
-                _t1d_pc_cache is not None
+                batch_set is None
+                and _t1d_pc_cache is not None
                 and _t1d_pc_cache[0] == _t1d_done_sig
                 and _t1d_pc_cache[1] == _t1d_elig_sig
                 and _t1d_pc_cache[2] == len(self.active_specs)
             ):
-                phase_site_cols, multi_phase_cand_cols = _t1d_pc_cache[3], _t1d_pc_cache[4]
+                phase_site_cols, multi_phase_cand_cols, t1d_partial_cols = _t1d_pc_cache[3], _t1d_pc_cache[4], _t1d_pc_cache[5]
             else:
                 phase_site_cols = {}
                 multi_phase_cand_cols = {}
+                t1d_partial_cols = set()
                 _elig_flat: dict[tuple[int, int], bool] = {}
                 _ef_k = 0
                 for x_t in self.xdd_states:
@@ -6623,8 +6978,33 @@ class RietveldModel:
                             and _elig_flat[(xi_t, pi_t)]
                         ):
                             phase_site_cols.setdefault((xi_t, pi_t), []).append(j)
+                    elif kind == "xdd" and 0 <= xi_t < len(self.xdd_states) and j not in self.xdd_states[xi_t].all_bkg_param_indices:
+                        x_st_c = self.xdd_states[xi_t]
+                        targets_x = tuple(
+                            (xi_t, ps_t.local_phase_idx)
+                            for ps_t in x_st_c.phases
+                            if ps_t.phase_all_dep_indices is None or j in ps_t.phase_all_dep_indices
+                        )
+                        elig_x = [
+                            (tx, tp)
+                            for tx, tp in targets_x
+                            if _elig_flat[(tx, tp)]
+                            and j in self.xdd_states[tx].phases[tp].str_intensity_only_indices
+                            and j not in self.xdd_states[tx].phases[tp].str_offset_param_indices
+                        ]
+                        if targets_x and len(elig_x) == len(targets_x):
+                            multi_phase_cand_cols[j] = targets_x
+                            for tx, tp in targets_x:
+                                phase_site_cols.setdefault((tx, tp), []).append(j)
+                        elif elig_x:
+                            t1d_partial_cols.add(j)
+                            for tx, tp in elig_x:
+                                phase_site_cols.setdefault((tx, tp), []).append(j)
                     elif kind == "multi_phase" and j in self._multi_phase_targets:
-                        targets = self._multi_phase_targets[j]
+                        targets = tuple(
+                            tp for tp in self._multi_phase_targets[j]
+                            if batch_set is None or tp[0] in batch_set
+                        )
                         if targets and all(
                             _elig_flat[(tx, tp)]
                             and j in self.xdd_states[tx].phases[tp].str_intensity_only_indices
@@ -6634,10 +7014,15 @@ class RietveldModel:
                             multi_phase_cand_cols[j] = targets
                             for tx, tp in targets:
                                 phase_site_cols.setdefault((tx, tp), []).append(j)
-                    elif kind == "global" and not any(j in xs_t.all_bkg_param_indices for xs_t in self.xdd_states):
+                    elif kind == "global" and not any(
+                        j in xs_t.all_bkg_param_indices
+                        for xs_t in self.xdd_states
+                        if batch_set is None or xs_t.xdd_idx in batch_set
+                    ):
                         targets_g = tuple(
                             (xs_t.xdd_idx, ps_t.local_phase_idx)
                             for xs_t in self.xdd_states
+                            if batch_set is None or xs_t.xdd_idx in batch_set
                             for ps_t in xs_t.phases
                             if ps_t.phase_all_dep_indices is None or j in ps_t.phase_all_dep_indices
                         )
@@ -6650,7 +7035,8 @@ class RietveldModel:
                             multi_phase_cand_cols[j] = targets_g
                             for tx, tp in targets_g:
                                 phase_site_cols.setdefault((tx, tp), []).append(j)
-                self._t1d_phase_cols_cache = (_t1d_done_sig, _t1d_elig_sig, len(self.active_specs), phase_site_cols, multi_phase_cand_cols)  # type: ignore[attr-defined]
+                if batch_set is None:
+                    self._t1d_phase_cols_cache = (_t1d_done_sig, _t1d_elig_sig, len(self.active_specs), phase_site_cols, multi_phase_cand_cols, t1d_partial_cols)  # type: ignore[attr-defined]
 
             if phase_site_cols:
                 from crystra.crystal.structure_factor import (
@@ -7003,6 +7389,7 @@ class RietveldModel:
                     col_ok_flags = [True] * n_cand
                     col_special_fd_flags = [False] * n_cand
                     col_tgts_lists: list[list[tuple[int, int, int, float]]] = [[] for _ in range(n_cand)]
+                    col_sfi_grps_lists: list[list[tuple[int, tuple[int, ...], int, float]]] = [[] for _ in range(n_cand)]
                     om_d_coords_by_col: list[dict[int, list[float]]] = [{} for _ in range(n_cand)] if d_occ_d_xyz is not None else []
 
                     cand_set_t1d = set(cand_cols)
@@ -7137,56 +7524,147 @@ class RietveldModel:
                                         for _slot_s, (_, _, _, _, _act_s) in enumerate(_shared_batch.base_prm_specs)
                                         if _act_s >= 0
                                     }
-                                    _dep_cache_sb = (
-                                        {
-                                            _j_d: (
-                                                _t_list,
-                                                np.asarray(_t_list, dtype=np.int32),
-                                                [_orig_to_pid[_shared_batch.term_to_orig[_t_i]] for _t_i in _t_list],
-                                            )
-                                            for _j_d, _t_list in _d_map_sb.items()
-                                        },
-                                        _slot_map_sb,
-                                    )
+                                    _dep_terms_built = {
+                                        _j_d: (
+                                            _t_list,
+                                            np.asarray(_t_list, dtype=np.int32),
+                                            [_orig_to_pid[_shared_batch.term_to_orig[_t_i]] for _t_i in _t_list],
+                                        )
+                                        for _j_d, _t_list in _d_map_sb.items()
+                                    }
+                                    _dep_cache_sb = (_dep_terms_built, _slot_map_sb, {})
                                     p_st._t1d_dep_cache_ref = _shared_batch  # type: ignore[attr-defined]
                                     p_st._t1d_dep_cache = _dep_cache_sb  # type: ignore[attr-defined]
-                                _dep_terms_full_sb, _slot_by_act_sb = _dep_cache_sb
-                                for _j_d in sorted(_union_dep):
-                                    _dep_entry_sb = _dep_terms_full_sb.get(_j_d)
-                                    if _dep_entry_sb is None:
-                                        continue
-                                    _t_list, _t_idx_arr, _pid_list_sb = _dep_entry_sb
-                                    _cp_i = j_to_cpos[_j_d]
-                                    _seed_slot_sb = _slot_by_act_sb.get(_j_d, -1)
-                                    if _seed_slot_sb < 0:
-                                        for _pid_t in _pid_list_sb:
-                                            shared_fail_cpos_by_pid.setdefault(_pid_t, []).append(_cp_i)
-                                        continue
-                                    _out_dx_arr = np.empty(len(_t_list), dtype=np.float64)
-                                    _out_ok_arr = np.empty(len(_t_list), dtype=np.int8)
-                                    _ok_call = vm_mod.eval_dual_terms_shared(
-                                        _shared_batch.program,
-                                        _shared_batch.pc_starts,
-                                        _shared_batch.pc_ends,
-                                        _shared_batch.max_locs,
-                                        _base_prms_sb,
-                                        _seed_slot_sb,
-                                        _t_idx_arr,
-                                        _res_scalars_sb,
-                                        _out_dx_arr,
-                                        _out_ok_arr,
-                                    )
-                                    if not _ok_call:
-                                        for _pid_t in _pid_list_sb:
-                                            shared_ready_pids.discard(_pid_t)
-                                        continue
-                                    for _k_res, _pid_t in enumerate(_pid_list_sb):
-                                        if _out_ok_arr[_k_res] == 0:
-                                            shared_fail_cpos_by_pid.setdefault(_pid_t, []).append(_cp_i)
+                                _dep_terms_full_sb, _slot_by_act_sb, _multi_pack_cache_sb = _dep_cache_sb
+                                _eval_multi_fn = getattr(vm_mod, "eval_dual_terms_shared_multi", None)
+                                if _eval_multi_fn is not None:
+                                    _union_key_sb = frozenset(_union_dep)
+                                    _mp_sb = _multi_pack_cache_sb.get(_union_key_sb)
+                                    if _mp_sb is None:
+                                        _seed_slots_l: list[int] = []
+                                        _term_offs_l: list[int] = [0]
+                                        _flat_t_l: list[int] = []
+                                        _flat_cp_l: list[int] = []
+                                        _flat_pid_l: list[int] = []
+                                        _seed_pid_slices: list[tuple[int, int, list[int]]] = []
+                                        _fail_cp_pids: list[tuple[int, list[int]]] = []
+                                        for _j_d in sorted(_union_dep):
+                                            _dep_entry_sb = _dep_terms_full_sb.get(_j_d)
+                                            if _dep_entry_sb is None:
+                                                continue
+                                            _t_list, _, _pid_list_sb = _dep_entry_sb
+                                            _cp_i = j_to_cpos[_j_d]
+                                            _seed_slot_sb = _slot_by_act_sb.get(_j_d, -1)
+                                            if _seed_slot_sb < 0:
+                                                _fail_cp_pids.append((_cp_i, _pid_list_sb))
+                                                continue
+                                            _s_lo = len(_flat_t_l)
+                                            _seed_slots_l.append(_seed_slot_sb)
+                                            _flat_t_l.extend(_t_list)
+                                            _flat_cp_l.extend([_cp_i] * len(_t_list))
+                                            _flat_pid_l.extend(_pid_list_sb)
+                                            _s_hi = len(_flat_t_l)
+                                            _term_offs_l.append(_s_hi)
+                                            _seed_pid_slices.append((_s_lo, _s_hi, _pid_list_sb))
+                                        _mp_sb = (
+                                            np.asarray(_seed_slots_l, dtype=np.int32),
+                                            np.asarray(_term_offs_l, dtype=np.int32),
+                                            np.asarray(_flat_t_l, dtype=np.int32),
+                                            _flat_cp_l,
+                                            _flat_pid_l,
+                                            _seed_pid_slices,
+                                            _fail_cp_pids,
+                                        )
+                                        if len(_multi_pack_cache_sb) > 16:
+                                            _multi_pack_cache_sb.clear()
+                                        _multi_pack_cache_sb[_union_key_sb] = _mp_sb
+                                    _seed_slots_arr, _term_offs_arr, _flat_t_arr, _flat_cp_l, _flat_pid_l, _seed_pid_slices, _fail_cp_pids = _mp_sb
+                                    for _cp_i_f, _pid_list_f in _fail_cp_pids:
+                                        for _pid_t in _pid_list_f:
+                                            shared_fail_cpos_by_pid.setdefault(_pid_t, []).append(_cp_i_f)
+                                    if _seed_slots_arr.size > 0:
+                                        _n_flat_sb = int(_flat_t_arr.size)
+                                        _out_dx_arr = np.empty(_n_flat_sb, dtype=np.float64)
+                                        _out_ok_arr = np.empty(_n_flat_sb, dtype=np.int8)
+                                        _seed_ok_arr = np.empty(int(_seed_slots_arr.size), dtype=np.int8)
+                                        _ok_call = _eval_multi_fn(
+                                            _shared_batch.program,
+                                            _shared_batch.pc_starts,
+                                            _shared_batch.pc_ends,
+                                            _shared_batch.max_locs,
+                                            _base_prms_sb,
+                                            _seed_slots_arr,
+                                            _term_offs_arr,
+                                            _flat_t_arr,
+                                            _res_scalars_sb,
+                                            _out_dx_arr,
+                                            _out_ok_arr,
+                                            _seed_ok_arr,
+                                        )
+                                        if not _ok_call:
+                                            for _, _, _pid_list_s in _seed_pid_slices:
+                                                for _pid_t in _pid_list_s:
+                                                    shared_ready_pids.discard(_pid_t)
+                                        elif bool(np.all(_seed_ok_arr)) and bool(np.all(_out_ok_arr)):
+                                            for _k_res_np in np.flatnonzero(_out_dx_arr):
+                                                _k_res = int(_k_res_np)
+                                                shared_deriv_by_pid[_flat_pid_l[_k_res]].append((_flat_cp_l[_k_res], float(_out_dx_arr[_k_res])))
                                         else:
-                                            _dx_v = float(_out_dx_arr[_k_res])
-                                            if _dx_v != 0.0:
-                                                shared_deriv_by_pid[_pid_t].append((_cp_i, _dx_v))
+                                            for _si_m, (_s_lo, _s_hi, _pid_list_s) in enumerate(_seed_pid_slices):
+                                                if _seed_ok_arr[_si_m] == 0:
+                                                    for _pid_t in _pid_list_s:
+                                                        shared_ready_pids.discard(_pid_t)
+                                                else:
+                                                    for _k_res in range(_s_lo, _s_hi):
+                                                        _pid_t = _flat_pid_l[_k_res]
+                                                        if _out_ok_arr[_k_res] == 0:
+                                                            shared_fail_cpos_by_pid.setdefault(_pid_t, []).append(_flat_cp_l[_k_res])
+                                                        else:
+                                                            _dx_v = float(_out_dx_arr[_k_res])
+                                                            if _dx_v != 0.0:
+                                                                shared_deriv_by_pid[_pid_t].append((_flat_cp_l[_k_res], _dx_v))
+                                else:
+                                    for _j_d in sorted(_union_dep):
+                                        _dep_entry_sb = _dep_terms_full_sb.get(_j_d)
+                                        if _dep_entry_sb is None:
+                                            continue
+                                        _t_list, _t_idx_arr, _pid_list_sb = _dep_entry_sb
+                                        _cp_i = j_to_cpos[_j_d]
+                                        _seed_slot_sb = _slot_by_act_sb.get(_j_d, -1)
+                                        if _seed_slot_sb < 0:
+                                            for _pid_t in _pid_list_sb:
+                                                shared_fail_cpos_by_pid.setdefault(_pid_t, []).append(_cp_i)
+                                            continue
+                                        _out_dx_arr = np.empty(len(_t_list), dtype=np.float64)
+                                        _out_ok_arr = np.empty(len(_t_list), dtype=np.int8)
+                                        _ok_call = vm_mod.eval_dual_terms_shared(
+                                            _shared_batch.program,
+                                            _shared_batch.pc_starts,
+                                            _shared_batch.pc_ends,
+                                            _shared_batch.max_locs,
+                                            _base_prms_sb,
+                                            _seed_slot_sb,
+                                            _t_idx_arr,
+                                            _res_scalars_sb,
+                                            _out_dx_arr,
+                                            _out_ok_arr,
+                                        )
+                                        if not _ok_call:
+                                            for _pid_t in _pid_list_sb:
+                                                shared_ready_pids.discard(_pid_t)
+                                            continue
+                                        if bool(np.all(_out_ok_arr)):
+                                            for _k_res_np in np.flatnonzero(_out_dx_arr):
+                                                _k_res = int(_k_res_np)
+                                                shared_deriv_by_pid[_pid_list_sb[_k_res]].append((_cp_i, float(_out_dx_arr[_k_res])))
+                                        else:
+                                            for _k_res, _pid_t in enumerate(_pid_list_sb):
+                                                if _out_ok_arr[_k_res] == 0:
+                                                    shared_fail_cpos_by_pid.setdefault(_pid_t, []).append(_cp_i)
+                                                else:
+                                                    _dx_v = float(_out_dx_arr[_k_res])
+                                                    if _dx_v != 0.0:
+                                                        shared_deriv_by_pid[_pid_t].append((_cp_i, _dx_v))
 
                     def _collect_pdef_col_derivs(pv: ParamDef) -> tuple[bool, list[tuple[int, float]]]:
                         if pv.expr is None:
@@ -7331,7 +7809,11 @@ class RietveldModel:
                                 _t1d_fast_hit = _ftc_cand
 
                     if _t1d_fast_hit is not None:
-                        _, _ftc_vcols, _ftc_om_flat, _ftc_col, _ftc_kd, _ftc_sfi, _ftc_cmp, _ftc_coeff = _t1d_fast_hit
+                        _, _ftc_vcols, _ftc_om_flat, _ftc_col, _ftc_kd, _ftc_sfi, _ftc_cmp, _ftc_coeff, _ftc_spec_fd, _ftc_fail_multi = _t1d_fast_hit
+                        if _ftc_spec_fd:
+                            special_fd_cols.extend(_ftc_spec_fd)
+                        if _ftc_fail_multi:
+                            failed_multi_cols.update(_ftc_fail_multi)
                         valid_cols = list(_ftc_vcols)
                         if valid_cols:
                             _has_om_dxyz = d_occ_d_xyz is not None and bool(np.any(d_occ_d_xyz))
@@ -7439,6 +7921,7 @@ class RietveldModel:
                             valid_sm_sf = [(smp, site_to_sf_idx[smp]) for smp in sm_list if site_to_sf_idx[smp] >= 0]
                         if not valid_sm_sf and not mag_mode_t1d:
                             continue
+                        _valid_sfi_grp = tuple(sfi_m for _, sfi_m in valid_sm_sf)
                         _si_s, sn, s_name, xyz_p_s, adp_t_s, beq_single_s, beq_slots_s, fb_beq_s, occ_ps_s = t1d_entries[si]
                         sm0 = p_st.last_sites[sm_list[0]] if sm_list else p_st.last_sites[0]
                         spec_ax = (
@@ -7530,8 +8013,10 @@ class RietveldModel:
                                         if site_is_mag:
                                             mag_fd_cols.add(cp_i)
                                             mag_site_cols.add(cp_i)
-                                        for _smp, sfi_m in valid_sm_sf:
-                                            c_lst.append((0, sfi_m, ax_i, dv))
+                                        if len(_valid_sfi_grp) == 1:
+                                            c_lst.append((0, _valid_sfi_grp[0], ax_i, dv))
+                                        elif _valid_sfi_grp:
+                                            col_sfi_grps_lists[cp_i].append((0, _valid_sfi_grp, ax_i, dv))
                                         if d_occ_d_xyz is not None:
                                             d_map = om_d_coords_by_col[cp_i]
                                             arr_om = d_map.get(si)
@@ -7549,55 +8034,108 @@ class RietveldModel:
                                     for cp_i in range(n_cand):
                                         col_ok_flags[cp_i] = False
                                     break
-                                for cp_i, dv in d_cols:
-                                    if not col_ok_flags[cp_i] or col_special_fd_flags[cp_i]:
-                                        continue
-                                    if spec_ax[ax_i]:
-                                        h_j = abs(float(steps[cand_cols[cp_i]]))
-                                        xyz0 = list(sm0.xyz)
-                                        xyz_p = list(xyz0)
-                                        xyz_n = list(xyz0)
-                                        xyz_p[ax_i] += dv * h_j
-                                        xyz_n[ax_i] -= dv * h_j
-                                        _cm_cache = getattr(self, "_constrain_mult_cache", None)
-                                        if _cm_cache is None:
-                                            _cm_cache = {}
-                                            setattr(self, "_constrain_mult_cache", _cm_cache)
-                                        elif len(_cm_cache) > 8192:
-                                            _cm_cache.clear()
-                                        _sg_id_m = id(sg)
-                                        _tol_m = float(p_ctx.site_tol)
-                                        _k0_m = (_sg_id_m, float(xyz0[0]), float(xyz0[1]), float(xyz0[2]), _tol_m)
-                                        m0 = _cm_cache.get(_k0_m)
-                                        if m0 is None:
-                                            m0 = constrain_site(sg, _k0_m[1:4], tol=_tol_m).multiplicity
-                                            _cm_cache[_k0_m] = m0
-                                        _kp_m = (_sg_id_m, float(xyz_p[0]), float(xyz_p[1]), float(xyz_p[2]), _tol_m)
-                                        mp = _cm_cache.get(_kp_m)
-                                        if mp is None:
-                                            mp = constrain_site(sg, _kp_m[1:4], tol=_tol_m).multiplicity
-                                            _cm_cache[_kp_m] = mp
-                                        _kn_m = (_sg_id_m, float(xyz_n[0]), float(xyz_n[1]), float(xyz_n[2]), _tol_m)
-                                        mn = _cm_cache.get(_kn_m)
-                                        if mn is None:
-                                            mn = constrain_site(sg, _kn_m[1:4], tol=_tol_m).multiplicity
-                                            _cm_cache[_kn_m] = mn
-                                        if mp != m0 or mn != m0:
-                                            col_special_fd_flags[cp_i] = True
+                                _skip_cm_ax = False
+                                if spec_ax[ax_i] and d_cols:
+                                    _tol_m = float(p_ctx.site_tol)
+                                    _sg_id_m = id(sg)
+                                    _cm_safe_cache = getattr(self, "_constrain_safe_rad_cache", None)
+                                    if _cm_safe_cache is None:
+                                        _cm_safe_cache = {}
+                                        setattr(self, "_constrain_safe_rad_cache", _cm_safe_cache)
+                                    elif len(_cm_safe_cache) > 4096:
+                                        _cm_safe_cache.clear()
+                                    _xyz0_t = (float(sm0.xyz[0]), float(sm0.xyz[1]), float(sm0.xyz[2]))
+                                    _safe_key = (_sg_id_m, _xyz0_t, _tol_m)
+                                    _safe_rad = _cm_safe_cache.get(_safe_key)
+                                    if _safe_rad is None:
+                                        _ops_sg = getattr(sg, "ops", ())
+                                        _min_d_sp = 1e9
+                                        for _op_s in _ops_sg:
+                                            _r_s = _op_s.R
+                                            _t_s = _op_s.t
+                                            if (
+                                                abs(float(_r_s[0, 0]) - 1.0) <= 1e-9 and abs(float(_r_s[0, 1])) <= 1e-9 and abs(float(_r_s[0, 2])) <= 1e-9
+                                                and abs(float(_r_s[1, 0])) <= 1e-9 and abs(float(_r_s[1, 1]) - 1.0) <= 1e-9 and abs(float(_r_s[1, 2])) <= 1e-9
+                                                and abs(float(_r_s[2, 0])) <= 1e-9 and abs(float(_r_s[2, 1])) <= 1e-9 and abs(float(_r_s[2, 2]) - 1.0) <= 1e-9
+                                                and abs(float(_t_s[0]) % 1.0) <= 1e-9 and abs(float(_t_s[1]) % 1.0) <= 1e-9 and abs(float(_t_s[2]) % 1.0) <= 1e-9
+                                            ):
+                                                continue
+                                            _x0, _y0, _z0 = _xyz0_t
+                                            _dx0 = abs(((_r_s[0, 0] * _x0 + _r_s[0, 1] * _y0 + _r_s[0, 2] * _z0 + _t_s[0] - _x0 + 0.5) % 1.0) - 0.5)
+                                            _dx1 = abs(((_r_s[1, 0] * _x0 + _r_s[1, 1] * _y0 + _r_s[1, 2] * _z0 + _t_s[1] - _y0 + 0.5) % 1.0) - 0.5)
+                                            _dx2 = abs(((_r_s[2, 0] * _x0 + _r_s[2, 1] * _y0 + _r_s[2, 2] * _z0 + _t_s[2] - _z0 + 0.5) % 1.0) - 0.5)
+                                            _md = _dx0 if _dx0 >= _dx1 else _dx1
+                                            if _dx2 > _md:
+                                                _md = _dx2
+                                            if _md < _min_d_sp:
+                                                _min_d_sp = _md
+                                        _safe_rad = _min_d_sp
+                                        _cm_safe_cache[_safe_key] = _safe_rad
+                                    _max_ax_step = 0.0
+                                    for _cp_m, _dv_m in d_cols:
+                                        if col_ok_flags[_cp_m] and not col_special_fd_flags[_cp_m]:
+                                            _st_m = abs(_dv_m * float(steps[cand_cols[_cp_m]]))
+                                            if _st_m > _max_ax_step:
+                                                _max_ax_step = _st_m
+                                    if _safe_rad > _tol_m + 3.0 * _max_ax_step + 1e-6:
+                                        _skip_cm_ax = True
+                                if not spec_ax[ax_i] and not site_is_mag and d_occ_d_xyz is None and len(_valid_sfi_grp) == 1:
+                                    _sfi0_ax = _valid_sfi_grp[0]
+                                    for cp_i, dv in d_cols:
+                                        if col_ok_flags[cp_i] and not col_special_fd_flags[cp_i]:
+                                            col_tgts_lists[cp_i].append((0, _sfi0_ax, ax_i, dv))
+                                else:
+                                    for cp_i, dv in d_cols:
+                                        if not col_ok_flags[cp_i] or col_special_fd_flags[cp_i]:
                                             continue
-                                    c_lst = col_tgts_lists[cp_i]
-                                    if site_is_mag:
-                                        mag_fd_cols.add(cp_i)
-                                        mag_site_cols.add(cp_i)
-                                    for _smp, sfi_m in valid_sm_sf:
-                                        c_lst.append((0, sfi_m, ax_i, dv))
-                                    if d_occ_d_xyz is not None:
-                                        d_map = om_d_coords_by_col[cp_i]
-                                        arr_om = d_map.get(si)
-                                        if arr_om is None:
-                                            arr_om = [0.0, 0.0, 0.0]
-                                            d_map[si] = arr_om
-                                        arr_om[ax_i] += dv
+                                        if spec_ax[ax_i] and not _skip_cm_ax:
+                                            h_j = abs(float(steps[cand_cols[cp_i]]))
+                                            xyz0 = list(sm0.xyz)
+                                            xyz_p = list(xyz0)
+                                            xyz_n = list(xyz0)
+                                            xyz_p[ax_i] += dv * h_j
+                                            xyz_n[ax_i] -= dv * h_j
+                                            _cm_cache = getattr(self, "_constrain_mult_cache", None)
+                                            if _cm_cache is None:
+                                                _cm_cache = {}
+                                                setattr(self, "_constrain_mult_cache", _cm_cache)
+                                            elif len(_cm_cache) > 8192:
+                                                _cm_cache.clear()
+                                            _sg_id_m = id(sg)
+                                            _tol_m = float(p_ctx.site_tol)
+                                            _k0_m = (_sg_id_m, float(xyz0[0]), float(xyz0[1]), float(xyz0[2]), _tol_m)
+                                            m0 = _cm_cache.get(_k0_m)
+                                            if m0 is None:
+                                                m0 = constrain_site(sg, _k0_m[1:4], tol=_tol_m).multiplicity
+                                                _cm_cache[_k0_m] = m0
+                                            _kp_m = (_sg_id_m, float(xyz_p[0]), float(xyz_p[1]), float(xyz_p[2]), _tol_m)
+                                            mp = _cm_cache.get(_kp_m)
+                                            if mp is None:
+                                                mp = constrain_site(sg, _kp_m[1:4], tol=_tol_m).multiplicity
+                                                _cm_cache[_kp_m] = mp
+                                            _kn_m = (_sg_id_m, float(xyz_n[0]), float(xyz_n[1]), float(xyz_n[2]), _tol_m)
+                                            mn = _cm_cache.get(_kn_m)
+                                            if mn is None:
+                                                mn = constrain_site(sg, _kn_m[1:4], tol=_tol_m).multiplicity
+                                                _cm_cache[_kn_m] = mn
+                                            if mp != m0 or mn != m0:
+                                                col_special_fd_flags[cp_i] = True
+                                                continue
+                                        c_lst = col_tgts_lists[cp_i]
+                                        if site_is_mag:
+                                            mag_fd_cols.add(cp_i)
+                                            mag_site_cols.add(cp_i)
+                                        if len(_valid_sfi_grp) == 1:
+                                            c_lst.append((0, _valid_sfi_grp[0], ax_i, dv))
+                                        elif _valid_sfi_grp:
+                                            col_sfi_grps_lists[cp_i].append((0, _valid_sfi_grp, ax_i, dv))
+                                        if d_occ_d_xyz is not None:
+                                            d_map = om_d_coords_by_col[cp_i]
+                                            arr_om = d_map.get(si)
+                                            if arr_om is None:
+                                                arr_om = [0.0, 0.0, 0.0]
+                                                d_map[si] = arr_om
+                                            arr_om[ax_i] += dv
 
                         if sm0.u6 is not None:
                             if adp_t_s is not None:
@@ -7637,8 +8175,10 @@ class RietveldModel:
                                                 if site_is_mag:
                                                     mag_fd_cols.add(cp_i)
                                                     mag_site_cols.add(cp_i)
-                                                for _smp_b, sfi_b in valid_sm_sf:
-                                                    col_tgts_lists[cp_i].append((1, sfi_b, 0, dv))
+                                                if len(_valid_sfi_grp) == 1:
+                                                    col_tgts_lists[cp_i].append((1, _valid_sfi_grp[0], 0, dv))
+                                                elif _valid_sfi_grp:
+                                                    col_sfi_grps_lists[cp_i].append((1, _valid_sfi_grp, 0, dv))
                             else:
                                 for occ_k, smp in enumerate(sm_list):
                                     sfi_list_b = (
@@ -7798,12 +8338,21 @@ class RietveldModel:
                         _cp_to_cloc[col_pos_j] = c_loc
                         valid_cols.append(j)
                         if c_lst:
-                            for kd, sfi, cmpi, coeff in c_lst:
-                                _t1d_t_col.append(c_loc)
-                                _t1d_t_kd.append(kd)
-                                _t1d_t_sfi.append(sfi)
-                                _t1d_t_cmp.append(cmpi)
-                                _t1d_t_coeff.append(coeff)
+                            _kd_t, _sfi_t, _cmp_t, _coeff_t = zip(*c_lst)
+                            _t1d_t_col.extend([c_loc] * len(c_lst))
+                            _t1d_t_kd.extend(_kd_t)
+                            _t1d_t_sfi.extend(_sfi_t)
+                            _t1d_t_cmp.extend(_cmp_t)
+                            _t1d_t_coeff.extend(_coeff_t)
+                        sfi_grps_c = col_sfi_grps_lists[col_pos_j]
+                        if sfi_grps_c:
+                            for kd, sfi_grp, cmpi, coeff in sfi_grps_c:
+                                _ng = len(sfi_grp)
+                                _t1d_t_col.extend([c_loc] * _ng)
+                                _t1d_t_kd.extend([kd] * _ng)
+                                _t1d_t_sfi.extend(sfi_grp)
+                                _t1d_t_cmp.extend([cmpi] * _ng)
+                                _t1d_t_coeff.extend([coeff] * _ng)
                         if _om_nz_rows and om_d_coords_by_col[col_pos_j]:
                             om_d_coords = om_d_coords_by_col[col_pos_j]
                             for sk, sfi_k, sp_row_k, m_rat_sk in _om_nz_rows:
@@ -7888,7 +8437,7 @@ class RietveldModel:
                                 _ts_base = np.asarray(_t1d_t_sfi, dtype=np.int32)
                                 _tm_base = np.asarray(_t1d_t_cmp, dtype=np.int32)
                                 _tw_base = np.asarray(_t1d_t_coeff, dtype=np.float64)
-                            if _t1d_fast_key is not None and not special_fd_cols and len(valid_cols) == len(cand_cols):
+                            if _t1d_fast_key is not None:
                                 _om_flat_store: list[tuple[int, tuple[tuple[int, float, float, float], ...]]] = []
                                 for _c_l, _om_d in enumerate(om_d_coords_by_col):
                                     if _om_d:
@@ -7902,6 +8451,8 @@ class RietveldModel:
                                     _ts_base,
                                     _tm_base,
                                     _tw_base,
+                                    tuple(special_fd_cols),
+                                    tuple(j_fc for j_fc in cand_cols if j_fc in failed_multi_cols),
                                 )
                             if _om_t_col:
                                 if _tc_base.size > 0:
@@ -7973,7 +8524,11 @@ class RietveldModel:
                                     continue
                                 _stk_tgts = stk_tgts_by_cp.get(j_to_cpos[j_s])
                                 if _stk_tgts and float(np.max(np.abs(dI_mat[c_loc_s]))) <= _stack_zero_thresh:
-                                    _h_stk = 1e-4 * max(1.0, abs(float(th[j_s])))
+                                    _h_stk = (
+                                        float(self.config.del_approx)
+                                        if (self.config.del_approx is not None and self.config.del_approx > 0.0)
+                                        else 2e-4
+                                    ) * max(1.0, abs(float(th[j_s])))
                                     _shifts_p = [list(sh_t) for sh_t in f_stk_shifts_t1d]
                                     for _kd_t, _st_i_t, _ax_t, _dv_t in _stk_tgts:
                                         _shifts_p[_st_i_t][_ax_t] += _dv_t * _h_stk
@@ -8069,145 +8624,103 @@ class RietveldModel:
                         sfd_ok_cols: list[int] = []
                         sfd_rows: list[np.ndarray] = []
                         base_f2_sfd = p_st.last_sf_res.F2
-                        for j_sfd in special_fd_cols:
-                            h_sfd = float(steps[j_sfd])
-                            if h_sfd == 0.0:
-                                continue
-                            th_j0 = float(th[j_sfd])
-                            id_p_sfd, extra_p_sfd = self._sync_single_doc_value(
-                                j_sfd, th_j0 + h_sfd, id_vals_0, extra_st_0
-                            )
-                            try:
-                                r_pos_p: dict[str, np.ndarray] = {}
-                                if p_st.rigid_coord is not None:
-                                    r_ctx_p = build_scoped_eval_context(
+
+                        def _eval_sf_sfd(
+                            id_p_sfd: dict[int, float], extra_p_sfd: dict[str, float]
+                        ) -> StructureFactorResult:
+                            r_pos_p: dict[str, np.ndarray] = {}
+                            if p_st.rigid_coord is not None:
+                                r_ctx_p = build_scoped_eval_context(
+                                    self.doc,
+                                    id_p_sfd,
+                                    name_overrides=extra_p_sfd or None,
+                                    scope_node=p_st.phase_node,
+                                    reserved=phase_res_map,
+                                )
+                                r_pos_p = p_st.rigid_coord.resolve_site_positions(
+                                    r_ctx_p, cell=p_st.last_cell
+                                )
+                            sites_p_sfd: list[SiteModel] = []
+                            s_ctx_p: EvalContext | None = None
+                            for sm_pos, sm0 in enumerate(p_st.last_sites):
+                                s_idx_p = (
+                                    p_st.last_site_node_indices[sm_pos]
+                                    if sm_pos < len(p_st.last_site_node_indices)
+                                    else -1
+                                )
+                                xyz_p = sm0.xyz
+                                if 0 <= s_idx_p < len(site_nodes):
+                                    sn_p = site_nodes[s_idx_p]
+                                    if sn_p.site_name in r_pos_p:
+                                        arr_rp = r_pos_p[sn_p.site_name]
+                                        xyz_p = (float(arr_rp[0]), float(arr_rp[1]), float(arr_rp[2]))
+                                    else:
+                                        vals_xyz: list[float] = []
+                                        for ax_i, coord_k in enumerate(("x", "y", "z")):
+                                            pv = sn_p.node_params.get(coord_k)
+                                            if isinstance(pv, ParamDef):
+                                                if pv.expr is not None:
+                                                    if s_ctx_p is None:
+                                                        s_ctx_p = build_scoped_eval_context(
+                                                            self.doc,
+                                                            id_p_sfd,
+                                                            name_overrides=extra_p_sfd or None,
+                                                            scope_node=p_st.phase_node,
+                                                            reserved=phase_res_map,
+                                                        )
+                                                    vals_xyz.append(float(pv.expr.eval_float(s_ctx_p)))
+                                                elif pv.id in id_p_sfd:
+                                                    vals_xyz.append(float(id_p_sfd[pv.id]))
+                                                else:
+                                                    vals_xyz.append(float(pv.initial_value))
+                                            else:
+                                                vals_xyz.append(float(sm0.xyz[ax_i]))
+                                        xyz_p = (vals_xyz[0], vals_xyz[1], vals_xyz[2])
+                                if xyz_p == sm0.xyz:
+                                    sites_p_sfd.append(sm0)
+                                else:
+                                    if 0 <= s_idx_p < len(site_nodes):
+                                        _cs_sfd_k = (id(sg), float(xyz_p[0]), float(xyz_p[1]), float(xyz_p[2]), float(p_ctx.site_tol))
+                                        _xyz_sfd_p = self._constrain_site_cache.get(_cs_sfd_k)
+                                        if _xyz_sfd_p is None:
+                                            _xyz_sfd_p = project_site_xyz(sg, xyz_p, tol=p_ctx.site_tol)
+                                            if len(self._constrain_site_cache) > 4096:
+                                                self._constrain_site_cache.clear()
+                                            self._constrain_site_cache[_cs_sfd_k] = _xyz_sfd_p
+                                        xyz_p = _xyz_sfd_p
+                                    sites_p_sfd.append(
+                                        SiteModel(
+                                            xyz=xyz_p,
+                                            occupancies=sm0.occupancies,
+                                            beq=sm0.beq,
+                                            u6=sm0.u6,
+                                            label=sm0.label,
+                                        )
+                                    )
+                            if p_st.occ_merge_coord is not None:
+                                coords_sfd = np.zeros((len(site_nodes), 3), dtype=np.float64)
+                                for sm_sfd, s_idx_sfd in zip(sites_p_sfd, p_st.last_site_node_indices):
+                                    if 0 <= s_idx_sfd < len(site_nodes):
+                                        coords_sfd[s_idx_sfd] = np.asarray(sm_sfd.xyz, dtype=np.float64)
+                                if s_ctx_p is None and any(isinstance(r.radius_spec, (ParamDef, ExprNode)) for r in p_st.occ_merge_coord.rules):
+                                    s_ctx_p = build_scoped_eval_context(
                                         self.doc,
                                         id_p_sfd,
                                         name_overrides=extra_p_sfd or None,
                                         scope_node=p_st.phase_node,
                                         reserved=phase_res_map,
                                     )
-                                    r_pos_p = p_st.rigid_coord.resolve_site_positions(
-                                        r_ctx_p, cell=p_st.last_cell
+                                occ_p_sfd = p_st.occ_merge_coord.compute_occupancies(
+                                    p_st.last_cell, coords_sfd, eval_ctx=s_ctx_p
+                                )
+                                if occ_p_sfd:
+                                    nm_sfd, mg_sfd = p_st.occ_merge_coord.expand_site_models_for_sf(
+                                        sites_p_sfd, p_st.last_site_node_indices, occ_p_sfd, site_tol=1e-12
                                     )
-                                sites_p_sfd: list[SiteModel] = []
-                                s_ctx_p: EvalContext | None = None
-                                for sm_pos, sm0 in enumerate(p_st.last_sites):
-                                    s_idx_p = (
-                                        p_st.last_site_node_indices[sm_pos]
-                                        if sm_pos < len(p_st.last_site_node_indices)
-                                        else -1
-                                    )
-                                    xyz_p = sm0.xyz
-                                    if 0 <= s_idx_p < len(site_nodes):
-                                        sn_p = site_nodes[s_idx_p]
-                                        if sn_p.site_name in r_pos_p:
-                                            arr_rp = r_pos_p[sn_p.site_name]
-                                            xyz_p = (float(arr_rp[0]), float(arr_rp[1]), float(arr_rp[2]))
-                                        else:
-                                            vals_xyz: list[float] = []
-                                            for ax_i, coord_k in enumerate(("x", "y", "z")):
-                                                pv = sn_p.node_params.get(coord_k)
-                                                if isinstance(pv, ParamDef):
-                                                    if pv.expr is not None:
-                                                        if s_ctx_p is None:
-                                                            s_ctx_p = build_scoped_eval_context(
-                                                                self.doc,
-                                                                id_p_sfd,
-                                                                name_overrides=extra_p_sfd or None,
-                                                                scope_node=p_st.phase_node,
-                                                                reserved=phase_res_map,
-                                                            )
-                                                        vals_xyz.append(float(pv.expr.eval_float(s_ctx_p)))
-                                                    elif pv.id in id_p_sfd:
-                                                        vals_xyz.append(float(id_p_sfd[pv.id]))
-                                                    else:
-                                                        vals_xyz.append(float(pv.initial_value))
-                                                else:
-                                                    vals_xyz.append(float(sm0.xyz[ax_i]))
-                                            xyz_p = (vals_xyz[0], vals_xyz[1], vals_xyz[2])
-                                    if xyz_p == sm0.xyz:
-                                        sites_p_sfd.append(sm0)
-                                    else:
-                                        if 0 <= s_idx_p < len(site_nodes):
-                                            _cs_sfd_k = (id(sg), float(xyz_p[0]), float(xyz_p[1]), float(xyz_p[2]), float(p_ctx.site_tol))
-                                            _xyz_sfd_p = self._constrain_site_cache.get(_cs_sfd_k)
-                                            if _xyz_sfd_p is None:
-                                                _xyz_sfd_p = project_site_xyz(sg, xyz_p, tol=p_ctx.site_tol)
-                                                if len(self._constrain_site_cache) > 4096:
-                                                    self._constrain_site_cache.clear()
-                                                self._constrain_site_cache[_cs_sfd_k] = _xyz_sfd_p
-                                            xyz_p = _xyz_sfd_p
-                                        sites_p_sfd.append(
-                                            SiteModel(
-                                                xyz=xyz_p,
-                                                occupancies=sm0.occupancies,
-                                                beq=sm0.beq,
-                                                u6=sm0.u6,
-                                                label=sm0.label,
-                                            )
-                                        )
-                                if p_st.occ_merge_coord is not None:
-                                    coords_sfd = np.zeros((len(site_nodes), 3), dtype=np.float64)
-                                    for sm_sfd, s_idx_sfd in zip(sites_p_sfd, p_st.last_site_node_indices):
-                                        if 0 <= s_idx_sfd < len(site_nodes):
-                                            coords_sfd[s_idx_sfd] = np.asarray(sm_sfd.xyz, dtype=np.float64)
-                                    if s_ctx_p is None and any(isinstance(r.radius_spec, (ParamDef, ExprNode)) for r in p_st.occ_merge_coord.rules):
-                                        s_ctx_p = build_scoped_eval_context(
-                                            self.doc,
-                                            id_p_sfd,
-                                            name_overrides=extra_p_sfd or None,
-                                            scope_node=p_st.phase_node,
-                                            reserved=phase_res_map,
-                                        )
-                                    occ_p_sfd = p_st.occ_merge_coord.compute_occupancies(
-                                        p_st.last_cell, coords_sfd, eval_ctx=s_ctx_p
-                                    )
-                                    if occ_p_sfd:
-                                        nm_sfd, mg_sfd = p_st.occ_merge_coord.expand_site_models_for_sf(
-                                            sites_p_sfd, p_st.last_site_node_indices, occ_p_sfd, site_tol=1e-12
-                                        )
-                                        sf_parts_sfd: list[StructureFactorResult] = []
-                                        if nm_sfd:
-                                            sf_parts_sfd.append(compute_structure_factors(
-                                                p_st.last_hkls, nm_sfd, p_st.last_cell, sg,
-                                                radiation=p_ctx.radiation, wavelength=p_st.last_lam_eff,
-                                                data_reg=self.data_reg, flack=float(grad_info["flack"]),
-                                                scale_occ=p_ctx.scale_occ, no_f11=p_ctx.no_f11,
-                                                nine_param=p_ctx.nine_param, use_tube_dispersion=p_ctx.use_tube_dispersion,
-                                                energies_ev=p_st.last_energies_ev, atom_overrides=p_st.last_atom_overrides,
-                                                ignore_friedel_differences=p_ctx.ignore_friedel_differences,
-                                                site_tol=p_ctx.site_tol,
-                                            ))
-                                        if mg_sfd:
-                                            sf_parts_sfd.append(compute_structure_factors(
-                                                p_st.last_hkls, mg_sfd, p_st.last_cell, sg,
-                                                radiation=p_ctx.radiation, wavelength=p_st.last_lam_eff,
-                                                data_reg=self.data_reg, flack=float(grad_info["flack"]),
-                                                scale_occ=p_ctx.scale_occ, no_f11=p_ctx.no_f11,
-                                                nine_param=p_ctx.nine_param, use_tube_dispersion=p_ctx.use_tube_dispersion,
-                                                energies_ev=p_st.last_energies_ev, atom_overrides=p_st.last_atom_overrides,
-                                                ignore_friedel_differences=p_ctx.ignore_friedel_differences,
-                                                site_tol=1e-12,
-                                            ))
-                                        if len(sf_parts_sfd) == 2:
-                                            sf_p_sfd = _combine_sf_results(
-                                                sf_parts_sfd[0], sf_parts_sfd[1],
-                                                merge_friedel=p_st.last_hkls.merge_friedel,
-                                                flack=float(grad_info["flack"]),
-                                                ignore_friedel_differences=p_ctx.ignore_friedel_differences,
-                                            )
-                                        elif len(sf_parts_sfd) == 1:
-                                            sf_p_sfd = sf_parts_sfd[0]
-                                        else:
-                                            sf_p_sfd = compute_structure_factors(
-                                                p_st.last_hkls, (), p_st.last_cell, sg,
-                                                radiation=p_ctx.radiation, wavelength=p_st.last_lam_eff,
-                                                data_reg=self.data_reg,
-                                            )
-                                    else:
-                                        sf_p_sfd = compute_structure_factors(
-                                            p_st.last_hkls, sites_p_sfd, p_st.last_cell, sg,
+                                    sf_parts_sfd: list[StructureFactorResult] = []
+                                    if nm_sfd:
+                                        sf_parts_sfd.append(compute_structure_factors(
+                                            p_st.last_hkls, nm_sfd, p_st.last_cell, sg,
                                             radiation=p_ctx.radiation, wavelength=p_st.last_lam_eff,
                                             data_reg=self.data_reg, flack=float(grad_info["flack"]),
                                             scale_occ=p_ctx.scale_occ, no_f11=p_ctx.no_f11,
@@ -8215,49 +8728,115 @@ class RietveldModel:
                                             energies_ev=p_st.last_energies_ev, atom_overrides=p_st.last_atom_overrides,
                                             ignore_friedel_differences=p_ctx.ignore_friedel_differences,
                                             site_tol=p_ctx.site_tol,
+                                        ))
+                                    if mg_sfd:
+                                        sf_parts_sfd.append(compute_structure_factors(
+                                            p_st.last_hkls, mg_sfd, p_st.last_cell, sg,
+                                            radiation=p_ctx.radiation, wavelength=p_st.last_lam_eff,
+                                            data_reg=self.data_reg, flack=float(grad_info["flack"]),
+                                            scale_occ=p_ctx.scale_occ, no_f11=p_ctx.no_f11,
+                                            nine_param=p_ctx.nine_param, use_tube_dispersion=p_ctx.use_tube_dispersion,
+                                            energies_ev=p_st.last_energies_ev, atom_overrides=p_st.last_atom_overrides,
+                                            ignore_friedel_differences=p_ctx.ignore_friedel_differences,
+                                            site_tol=1e-12,
+                                        ))
+                                    if len(sf_parts_sfd) == 2:
+                                        return _combine_sf_results(
+                                            sf_parts_sfd[0], sf_parts_sfd[1],
+                                            merge_friedel=p_st.last_hkls.merge_friedel,
+                                            flack=float(grad_info["flack"]),
+                                            ignore_friedel_differences=p_ctx.ignore_friedel_differences,
                                         )
-                                else:
-                                    sf_sites_sfd = sites_p_sfd
-                                    if p_st.explicit_stacks:
-                                        from crystra.modules.stacking_faults import StackingFaultEngine
-
-                                        if s_ctx_p is None:
-                                            s_ctx_p = build_scoped_eval_context(
-                                                self.doc,
-                                                id_p_sfd,
-                                                name_overrides=extra_p_sfd or None,
-                                                scope_node=p_st.phase_node,
-                                                reserved=phase_res_map,
-                                            )
-                                        sf_sites_sfd = list(
-                                            StackingFaultEngine.expand_explicit_stack_sites(
-                                                p_st.phase_node, sites_p_sfd, self.doc, s_ctx_p
-                                            )
-                                        )
-                                    sf_p_sfd = compute_structure_factors(
-                                        p_st.last_hkls,
-                                        sf_sites_sfd,
-                                        p_st.last_cell,
-                                        sg,
-                                        radiation=p_ctx.radiation,
-                                        wavelength=p_st.last_lam_eff,
+                                    if len(sf_parts_sfd) == 1:
+                                        return sf_parts_sfd[0]
+                                    return compute_structure_factors(
+                                        p_st.last_hkls, (), p_st.last_cell, sg,
+                                        radiation=p_ctx.radiation, wavelength=p_st.last_lam_eff,
                                         data_reg=self.data_reg,
-                                        flack=float(grad_info["flack"]),
-                                        scale_occ=p_ctx.scale_occ,
-                                        no_f11=p_ctx.no_f11,
-                                        nine_param=p_ctx.nine_param,
-                                        use_tube_dispersion=p_ctx.use_tube_dispersion,
-                                        energies_ev=p_st.last_energies_ev,
-                                        atom_overrides=p_st.last_atom_overrides,
-                                        ignore_friedel_differences=p_ctx.ignore_friedel_differences,
-                                        site_tol=p_ctx.site_tol,
                                     )
+                                return compute_structure_factors(
+                                    p_st.last_hkls, sites_p_sfd, p_st.last_cell, sg,
+                                    radiation=p_ctx.radiation, wavelength=p_st.last_lam_eff,
+                                    data_reg=self.data_reg, flack=float(grad_info["flack"]),
+                                    scale_occ=p_ctx.scale_occ, no_f11=p_ctx.no_f11,
+                                    nine_param=p_ctx.nine_param, use_tube_dispersion=p_ctx.use_tube_dispersion,
+                                    energies_ev=p_st.last_energies_ev, atom_overrides=p_st.last_atom_overrides,
+                                    ignore_friedel_differences=p_ctx.ignore_friedel_differences,
+                                    site_tol=p_ctx.site_tol,
+                                )
+                            sf_sites_sfd = sites_p_sfd
+                            if p_st.explicit_stacks:
+                                from crystra.modules.stacking_faults import StackingFaultEngine
+
+                                if s_ctx_p is None:
+                                    s_ctx_p = build_scoped_eval_context(
+                                        self.doc,
+                                        id_p_sfd,
+                                        name_overrides=extra_p_sfd or None,
+                                        scope_node=p_st.phase_node,
+                                        reserved=phase_res_map,
+                                    )
+                                sf_sites_sfd = list(
+                                    StackingFaultEngine.expand_explicit_stack_sites(
+                                        p_st.phase_node, sites_p_sfd, self.doc, s_ctx_p
+                                    )
+                                )
+                            return compute_structure_factors(
+                                p_st.last_hkls,
+                                sf_sites_sfd,
+                                p_st.last_cell,
+                                sg,
+                                radiation=p_ctx.radiation,
+                                wavelength=p_st.last_lam_eff,
+                                data_reg=self.data_reg,
+                                flack=float(grad_info["flack"]),
+                                scale_occ=p_ctx.scale_occ,
+                                no_f11=p_ctx.no_f11,
+                                nine_param=p_ctx.nine_param,
+                                use_tube_dispersion=p_ctx.use_tube_dispersion,
+                                energies_ev=p_st.last_energies_ev,
+                                atom_overrides=p_st.last_atom_overrides,
+                                ignore_friedel_differences=p_ctx.ignore_friedel_differences,
+                                site_tol=p_ctx.site_tol,
+                            )
+
+                        for j_sfd in special_fd_cols:
+                            h_sfd = float(steps[j_sfd])
+                            if h_sfd == 0.0:
+                                continue
+                            th_j0 = float(th[j_sfd])
+                            sp_sfd = self.active_specs[j_sfd]
+                            h_abs_sfd = abs(h_sfd)
+                            _st_sfd = (
+                                self._site_coord_targets[j_sfd]
+                                if j_sfd < len(self._site_coord_targets)
+                                else ()
+                            )
+                            can_central_sfd = (
+                                not _st_sfd
+                                and (not math.isfinite(sp_sfd.min_val) or th_j0 - h_abs_sfd >= sp_sfd.min_val)
+                                and (not math.isfinite(sp_sfd.max_val) or th_j0 + h_abs_sfd <= sp_sfd.max_val)
+                            )
+                            try:
+                                if can_central_sfd:
+                                    id_p_sfd, extra_p_sfd = self._sync_single_doc_value(
+                                        j_sfd, th_j0 + h_abs_sfd, id_vals_0, extra_st_0
+                                    )
+                                    sf_p_sfd = _eval_sf_sfd(id_p_sfd, extra_p_sfd)
+                                    id_n_sfd, extra_n_sfd = self._sync_single_doc_value(
+                                        j_sfd, th_j0 - h_abs_sfd, id_vals_0, extra_st_0
+                                    )
+                                    sf_n_sfd = _eval_sf_sfd(id_n_sfd, extra_n_sfd)
+                                    sfd_rows.append(((sf_p_sfd.F2 - sf_n_sfd.F2) / (2.0 * h_abs_sfd)) * refl_scale_sfd)
+                                else:
+                                    id_p_sfd, extra_p_sfd = self._sync_single_doc_value(
+                                        j_sfd, th_j0 + h_sfd, id_vals_0, extra_st_0
+                                    )
+                                    sf_p_sfd = _eval_sf_sfd(id_p_sfd, extra_p_sfd)
+                                    sfd_rows.append(((sf_p_sfd.F2 - base_f2_sfd) / h_sfd) * refl_scale_sfd)
                                 sfd_ok_cols.append(j_sfd)
-                                sfd_rows.append(((sf_p_sfd.F2 - base_f2_sfd) / h_sfd) * refl_scale_sfd)
                             finally:
-                                sp_sfd_pd = self.active_specs[j_sfd].param_def
-                                if sp_sfd_pd is not None:
-                                    sp_sfd_pd.initial_value = th_j0
+                                self._sync_single_doc_value(j_sfd, th_j0, id_vals_0, extra_st_0)
                         if sfd_ok_cols:
                             dI_sfd = np.vstack(sfd_rows)
                             prev_batch = prepared_phase_batches.get((xi_t, pi_t))
@@ -8340,9 +8919,13 @@ class RietveldModel:
                         fmask,
                     )
                     for j in cols_final:
-                        done[j] = True
+                        if j in t1d_partial_cols:
+                            t1d_covered_targets.setdefault(j, set()).add((xi_t, pi_t))
+                            t1d_zeroed_xdd_cols.add((xi_t, j))
+                        else:
+                            done[j] = True
 
-        if all(done) and (self.scr_bundle is None or self.scr_bundle.m_tot <= 0):
+        if all(done) and (batch_set is not None or self.scr_bundle is None or self.scr_bundle.m_tot <= 0):
             self._last_residuals_theta = th.copy()
             self._last_residuals_vec = base_r
             self._last_id_vals = id_vals_0
@@ -8442,7 +9025,8 @@ class RietveldModel:
                             tp
                             for tp in self._multi_phase_targets.get(j, ())
                             if (
-                                j not in self.xdd_states[tp[0]].all_bkg_param_indices
+                                (batch_set is None or tp[0] in batch_set)
+                                and j not in self.xdd_states[tp[0]].all_bkg_param_indices
                                 and (
                                     self.xdd_states[tp[0]].phases[tp[1]].phase_all_dep_indices is None
                                     or j in self.xdd_states[tp[0]].phases[tp[1]].phase_all_dep_indices
@@ -8450,11 +9034,16 @@ class RietveldModel:
                             )
                         ]
                     else:
-                        if any(j in xs_s.all_bkg_param_indices for xs_s in self.xdd_states):
+                        if any(
+                            j in xs_s.all_bkg_param_indices
+                            for xs_s in self.xdd_states
+                            if batch_set is None or xs_s.xdd_idx in batch_set
+                        ):
                             continue
                         tgts_sp = [
                             (xs_s.xdd_idx, ps_s.local_phase_idx)
                             for xs_s in self.xdd_states
+                            if batch_set is None or xs_s.xdd_idx in batch_set
                             for ps_s in xs_s.phases
                             if ps_s.phase_all_dep_indices is None or j in ps_s.phase_all_dep_indices
                         ]
@@ -8753,6 +9342,8 @@ class RietveldModel:
             spks_cols_by_phase: dict[tuple[int, int], set[int]] = {}
             tex_phase_pids: dict[tuple[int, int], tuple[set[int], set[str], set[int], set[str], set[int], set[str]]] = {}
             for x_st in self.xdd_states:
+                if batch_set is not None and x_st.xdd_idx not in batch_set:
+                    continue
                 xdd_fobjs = [ch for ch in x_st.xdd_node.children if isinstance(ch, FitObjNode)]
                 for p_st in x_st.phases:
                     p_ctx = p_st.last_ctx
@@ -8932,19 +9523,27 @@ class RietveldModel:
                                 tp
                                 for tp in tgts_mp
                                 if (
-                                    self.xdd_states[tp[0]].phases[tp[1]].phase_all_dep_indices is None
-                                    or j in self.xdd_states[tp[0]].phases[tp[1]].phase_all_dep_indices
+                                    (batch_set is None or tp[0] in batch_set)
+                                    and (
+                                        self.xdd_states[tp[0]].phases[tp[1]].phase_all_dep_indices is None
+                                        or j in self.xdd_states[tp[0]].phases[tp[1]].phase_all_dep_indices
+                                    )
                                 )
                             ]
                     elif kind == "global":
                         if (
                             not self._phase_penalty_blocks_diffraction
                             and not self._uses_bkg_at
-                            and not any(j in xs_s.all_bkg_param_indices for xs_s in self.xdd_states)
+                            and not any(
+                                j in xs_s.all_bkg_param_indices
+                                for xs_s in self.xdd_states
+                                if batch_set is None or xs_s.xdd_idx in batch_set
+                            )
                         ):
                             cand_t = [
                                 (xs_s.xdd_idx, ps_s.local_phase_idx)
                                 for xs_s in self.xdd_states
+                                if batch_set is None or xs_s.xdd_idx in batch_set
                                 for ps_s in xs_s.phases
                                 if ps_s.phase_all_dep_indices is None or j in ps_s.phase_all_dep_indices
                             ]
@@ -9884,6 +10483,8 @@ class RietveldModel:
                                 done[j] = True
 
         # --- Tier 2C: Parallel C++ FD for PeakBuffer-cached phases (cell / ZE / SD / Absorption / etc.) ---
+        pb_covered_targets: dict[int, set[tuple[int, int]]] = {}
+        pb_failed_cols: set[int] = set()
         if (
             native_solver is not None
             and not self._phase_penalty_blocks_diffraction
@@ -9938,7 +10539,10 @@ class RietveldModel:
                 return float(_sc_2c)
 
             pb_phase_meta: dict[tuple[int, int], tuple[list[tuple[int, Any]], np.ndarray, float, float, float, int]] = {}
+            lpsd_pb_phases: set[tuple[int, int]] = set()
             for x_st in self.xdd_states:
+                if batch_set is not None and x_st.xdd_idx not in batch_set:
+                    continue
                 for p_st in x_st.phases:
                     p_ctx = p_st.last_ctx
                     if (
@@ -9957,10 +10561,6 @@ class RietveldModel:
                         or p_ctx.has_hkl_dependent_wppm
                         or getattr(p_ctx, "_has_angle_dependent_wppm", False)
                         or (p_ctx.emission is not None and p_ctx.emission.absorption_edge is not None)
-                        or (
-                            p_ctx.fpa_spec is not None
-                            and any(op_pb.__class__.__name__ == "LpsdConvOp" for op_pb in p_ctx.fpa_spec.ops)
-                        )
                         or p_ctx.has_hkl_dependent_profile
                         or p_ctx.pk_xo_param is not None
                         or _pb_dyn_pk_step_scale(x_st, p_ctx, p_st) is None
@@ -9968,6 +10568,10 @@ class RietveldModel:
                         or (p_st.phase_kind == "hkl_Is" and p_st.hkl_model is None)
                     ):
                         continue
+                    _has_lpsd_pb = bool(
+                        p_ctx.fpa_spec is not None
+                        and any(op_pb.__class__.__name__ == "LpsdConvOp" for op_pb in p_ctx.fpa_spec.ops)
+                    )
                     _lbc_key = self._make_phase_profile_key(th, p_st)
                     _lbc_bufs = p_st.line_buffer_cache.get(_lbc_key) if p_st.line_buffer_cache else None
                     if not _lbc_bufs:
@@ -9994,10 +10598,10 @@ class RietveldModel:
                         invdx_0,
                         m_cols_0,
                     )
+                    if _has_lpsd_pb:
+                        lpsd_pb_phases.add((x_st.xdd_idx, p_st.local_phase_idx))
 
-            pb_zeroed_xdd_cols: set[tuple[int, int]] = set()
-            pb_covered_targets: dict[int, set[tuple[int, int]]] = {}
-            pb_failed_cols: set[int] = set()
+            pb_zeroed_xdd_cols: set[tuple[int, int]] = set(t1d_zeroed_xdd_cols)
             if pb_phase_meta and _phys_jac is not None:
                 from crystra.physics._native_bridge import PEAK_KIND_MAP as _PB_PK_MAP, pack_conv_ops_batch as _pack_conv_ops_pb, pack_peak_type_params as _pack_pt_pb
 
@@ -10007,6 +10611,16 @@ class RietveldModel:
                 pb_mixed_cols: set[int] = set()
                 _site_kws_pb = frozenset({"x", "y", "z", "occ", "beq", "u11", "u22", "u33", "u12", "u13", "u23", "flack", "x_calculation_step"})
                 _has_pb_prof_kernel = hasattr(native_solver, "eval_pb_profile_fd_cols")
+
+                def _pb_col_ok(key_tp_c: tuple[int, int], ps_c: PhaseModelState, j_c: int) -> bool:
+                    if key_tp_c in lpsd_pb_phases and j_c in getattr(ps_c, "lpsd_param_indices", ()):
+                        return (
+                            j_c not in ps_c.profile_param_indices
+                            and j_c not in ps_c.fpa_cache_param_indices
+                            and j_c not in ps_c.conv_cache_param_indices
+                        )
+                    return j_c not in ps_c.profile_param_indices or _has_pb_prof_kernel
+
                 for j in (j_i for j_i in range(p) if not done[j_i]):
                     if j in self._live_qpa_blocked_cols:
                         continue
@@ -10026,6 +10640,7 @@ class RietveldModel:
                                 and (not p_st.explicit_stacks or j in p_st.profile_param_indices or j in p_st.str_cell_param_indices)
                                 and (p_st.base_ctx.mag_sg is None or j not in p_st.str_cell_param_indices)
                                 and (p_st.rigid_coord is None or j not in p_st.str_cell_param_indices)
+                                and _pb_col_ok(key_tp, p_st, j)
                             ):
                                 if j not in p_st.profile_param_indices:
                                     pb_cols_by_phase.setdefault(key_tp, []).append(j)
@@ -10058,7 +10673,7 @@ class RietveldModel:
                                     )
                                     and (self.xdd_states[xi_t].phases[pi_k].base_ctx.mag_sg is None or j not in self.xdd_states[xi_t].phases[pi_k].str_cell_param_indices)
                                     and (self.xdd_states[xi_t].phases[pi_k].rigid_coord is None or j not in self.xdd_states[xi_t].phases[pi_k].str_cell_param_indices)
-                                    and (j not in self.xdd_states[xi_t].phases[pi_k].profile_param_indices or _has_pb_prof_kernel)
+                                    and _pb_col_ok((xi_t, pi_k), self.xdd_states[xi_t].phases[pi_k], j)
                                     for _, pi_k in tgts_pb_x
                                 )
                                 and (
@@ -10095,7 +10710,11 @@ class RietveldModel:
                                     else:
                                         pb_cols_by_phase.setdefault(key_tp, []).append(j)
                     elif kind == "multi_phase":
-                        tgts_mp = self._multi_phase_targets.get(j, ())
+                        tgts_mp = [
+                            key_tp
+                            for key_tp in self._multi_phase_targets.get(j, ())
+                            if batch_set is None or key_tp[0] in batch_set
+                        ]
                         if tgts_mp:
                             tgts_pb_mp = [key_tp for key_tp in tgts_mp if key_tp in pb_phase_meta]
                             tgts_non_pb_mp = [key_tp for key_tp in tgts_mp if key_tp not in pb_phase_meta]
@@ -10111,7 +10730,7 @@ class RietveldModel:
                                     )
                                     and (self.xdd_states[key_tp[0]].phases[key_tp[1]].base_ctx.mag_sg is None or j not in self.xdd_states[key_tp[0]].phases[key_tp[1]].str_cell_param_indices)
                                     and (self.xdd_states[key_tp[0]].phases[key_tp[1]].rigid_coord is None or j not in self.xdd_states[key_tp[0]].phases[key_tp[1]].str_cell_param_indices)
-                                    and (j not in self.xdd_states[key_tp[0]].phases[key_tp[1]].profile_param_indices or _has_pb_prof_kernel)
+                                    and _pb_col_ok(key_tp, self.xdd_states[key_tp[0]].phases[key_tp[1]], j)
                                     for key_tp in tgts_pb_mp
                                 )
                                 and (
@@ -10139,7 +10758,11 @@ class RietveldModel:
                                         pb_cols_by_phase.setdefault(key_tp, []).append(j)
                     elif kind == "global" and not self._phase_penalty_blocks_diffraction and not self._uses_bkg_at:
                         if (
-                            not any(j in xs_g.all_bkg_param_indices for xs_g in self.xdd_states)
+                            not any(
+                                j in xs_g.all_bkg_param_indices
+                                for xs_g in self.xdd_states
+                                if batch_set is None or xs_g.xdd_idx in batch_set
+                            )
                             and all(
                                 ((xs_g.xdd_idx, ps_g.local_phase_idx) in pb_phase_meta)
                                 or (
@@ -10148,6 +10771,7 @@ class RietveldModel:
                                     and j not in ps_g.str_sf_param_indices
                                 )
                                 for xs_g in self.xdd_states
+                                if batch_set is None or xs_g.xdd_idx in batch_set
                                 for ps_g in xs_g.phases
                             )
                             and all(
@@ -10156,14 +10780,16 @@ class RietveldModel:
                                 and j not in xs_g.phases[pi_k].lam_param_indices
                                 and (xs_g.phases[pi_k].sf_spec is None or j not in xs_g.phases[pi_k].str_cell_param_indices)
                                 and (xs_g.phases[pi_k].rigid_coord is None or j not in xs_g.phases[pi_k].str_cell_param_indices)
-                                and (j not in xs_g.phases[pi_k].profile_param_indices or _has_pb_prof_kernel)
+                                and _pb_col_ok((xs_g.xdd_idx, pi_k), xs_g.phases[pi_k], j)
                                 for xs_g in self.xdd_states
+                                if batch_set is None or xs_g.xdd_idx in batch_set
                                 for pi_k in (ps_g.local_phase_idx for ps_g in xs_g.phases if (xs_g.xdd_idx, ps_g.local_phase_idx) in pb_phase_meta)
                             )
                         ):
                             tgts_pb_g = [
                                 (xs_g.xdd_idx, ps_g.local_phase_idx)
                                 for xs_g in self.xdd_states
+                                if batch_set is None or xs_g.xdd_idx in batch_set
                                 for ps_g in xs_g.phases
                                 if (xs_g.xdd_idx, ps_g.local_phase_idx) in pb_phase_meta
                             ]
@@ -10172,6 +10798,7 @@ class RietveldModel:
                                 if any(
                                     (xs_g.xdd_idx, ps_g.local_phase_idx) not in pb_phase_meta
                                     for xs_g in self.xdd_states
+                                    if batch_set is None or xs_g.xdd_idx in batch_set
                                     for ps_g in xs_g.phases
                                 ):
                                     pb_mixed_cols.add(j)
@@ -10250,7 +10877,7 @@ class RietveldModel:
                     )
                     d_min_pb_eff = max(d_min_pb, 1e-4)
 
-                    _can_trust_corr = not (self._uses_live_qpa or self._phase_penalty_blocks_diffraction or self._uses_bkg_at)
+                    _can_trust_corr = not (self._corr_uses_live_qpa or self._phase_penalty_blocks_diffraction or self._uses_bkg_at)
                     _base_pb_tex_cache: list[dict[str, np.ndarray] | None] = []
                     _base_pb_corr_cache: list[tuple[np.ndarray, np.ndarray]] = []
 
@@ -10295,16 +10922,48 @@ class RietveldModel:
                                 ):
                                     tex_batch = {}
                                     if ctx_c.march_dollase is not None:
-                                        from crystra.physics.texture import evaluate_march_dollase_values
+                                        _md_pb_hit = None
+                                        _md_pb_cache = getattr(self.doc, "_pb_md_batch_cache", None)
+                                        _md_pb_key = None
+                                        if ctx_c.spherical_harmonics is None:
+                                            if _md_pb_cache is None:
+                                                _md_pb_cache = OrderedDict()
+                                                try:
+                                                    setattr(self.doc, "_pb_md_batch_cache", _md_pb_cache)
+                                                except Exception:
+                                                    _md_pb_cache = None
+                                            if _md_pb_cache is not None:
+                                                _c_pb = ctx_c.cell
+                                                _md_pb_sig = tuple(
+                                                    (tuple(d_s.pref_dir), float(d_s.r), float(d_s.weight), d_s.name, bool(d_s.allow_zero))
+                                                    for d_s in ctx_c.march_dollase.directions
+                                                )
+                                                _md_pb_key = (
+                                                    id(hkls),
+                                                    len(hkls),
+                                                    id(ctx_c.sg),
+                                                    (float(_c_pb.a), float(_c_pb.b), float(_c_pb.c), float(_c_pb.al), float(_c_pb.be), float(_c_pb.ga)),
+                                                    _md_pb_sig,
+                                                )
+                                                _md_pb_hit = _md_pb_cache.get(_md_pb_key)
+                                                if _md_pb_hit is not None:
+                                                    _md_pb_cache.move_to_end(_md_pb_key)
+                                        if _md_pb_hit is not None:
+                                            tex_batch.update(_md_pb_hit)
+                                        else:
+                                            from crystra.physics.texture import evaluate_march_dollase_values
 
-                                        tex_batch.update(
-                                            evaluate_march_dollase_values(
+                                            _md_res_pb = evaluate_march_dollase_values(
                                                 ctx_c.march_dollase,
                                                 hkl_mat_full,
                                                 ctx_c.cell,
                                                 sg=ctx_c.sg,
                                             )
-                                        )
+                                            tex_batch.update(_md_res_pb)
+                                            if _md_pb_cache is not None and _md_pb_key is not None:
+                                                if len(_md_pb_cache) >= 256:
+                                                    _md_pb_cache.popitem(last=False)
+                                                _md_pb_cache[_md_pb_key] = _md_res_pb
                                     if ctx_c.spherical_harmonics is not None:
                                         from crystra.physics.texture import evaluate_spherical_harmonics_values
 
@@ -10443,15 +11102,25 @@ class RietveldModel:
                                 st_p[_sh_n] = float(th[j] + steps[j]) if _sp_idx == j else float(th[_sp_idx])
                             st_p.update(p_st.last_phase_eval_res)
                             if p_st.phase_template is not None:
-                                _pb_fpa_b = p_st.cached_fpa_ctx if j not in p_st.fpa_cache_param_indices else None
+                                _pb_fpa_b = p_st.cached_fpa_ctx if j not in p_st.fpa_ctx_param_indices else None
                                 _pb_conv_b = (
                                     p_st.cached_conv_ctx
-                                    if (_pb_fpa_b is None and j not in p_st.conv_cache_param_indices)
+                                    if (_pb_fpa_b is None and j not in p_st.conv_ctx_param_indices)
                                     else None
                                 )
                                 _pb_sites_b = (
                                     p_ctx.sites
                                     if (p_st.phase_kind == "str" and j not in p_st.str_sf_param_indices)
+                                    else None
+                                )
+                                _pb_cell_b = (
+                                    p_ctx.cell
+                                    if (
+                                        p_st.phase_kind == "str"
+                                        and j not in p_st.str_cell_param_indices
+                                        and j not in p_st.pawley_param_indices
+                                        and p_ctx.cell is not None
+                                    )
                                     else None
                                 )
                                 _pb_base_b = (
@@ -10477,6 +11146,7 @@ class RietveldModel:
                                     prebuilt_conv=_pb_conv_b,
                                     prebuilt_base=_pb_base_b,
                                     prebuilt_sites=_pb_sites_b,
+                                    prebuilt_cell=_pb_cell_b,
                                 )
                             else:
                                 ctx_p = PhaseContext.from_ast(
@@ -10872,12 +11542,12 @@ class RietveldModel:
                                         and not self._phase_penalty_blocks_diffraction
                                         and not self._uses_bkg_at
                                         and not x_st.lam_is_dynamic
-                                    ) or (j_col >= 0 and j_col not in p_st.fpa_cache_param_indices)
+                                    ) or (j_col >= 0 and j_col not in p_st.fpa_ctx_param_indices)
                                     else None
                                 )
                                 _pb_conv_c = (
                                     (p_st.cached_conv_ctx or (_base_prof_pt_hw[0][5] if _base_prof_pt_hw else None))
-                                    if (_pb_fpa_c is None and j_col >= 0 and j_col not in p_st.conv_cache_param_indices)
+                                    if (_pb_fpa_c is None and j_col >= 0 and j_col not in p_st.conv_ctx_param_indices)
                                     else None
                                 )
                                 _pb_sites_c = (
@@ -11617,7 +12287,8 @@ class RietveldModel:
                                 rel_u_0, _pt_p_stk, _pt_l_stk, _pt_g_stk,
                                 ev_op_offs_flat, ev_op_kinds_flat, ev_op_f64_flat, ev_op_i32_flat, _shat_c,
                             )
-                            if len(_pb_prof_mats_cache) >= 256:
+                            _pfd_cap = 32 if (batch_set is not None or self.config.conserve_memory) else 256
+                            if len(_pb_prof_mats_cache) >= _pfd_cap:
                                 _pb_prof_mats_cache.clear()
                             _pb_prof_mats_cache[_pm_key] = (_arr_sig_pfd, _prof_mats_cur)
                         native_solver.eval_pb_profile_fd_cols_from_mats(
@@ -11695,13 +12366,14 @@ class RietveldModel:
                         )
                     if ev_op_kinds_flat.size > 0 and bool(np.any(ev_op_kinds_flat == 5)):
                         _ecc_cands_pb = p_st.ecc_driver_indices | {sp_i for _, sp_i in p_st.sh_spec_indices}
+                        _pb_db_tol = 1e-6 * max(1.0, float(np.max(np.abs(base_phase_c[xi_t][pi_t]))))
                         for _j_pb in cols_run:
                             if (
                                 _j_pb in _ecc_cands_pb
                                 and _j_pb not in p_st.str_intensity_only_indices
                                 and _j_pb not in p_st.str_scale_only_indices
                                 and _j_pb not in p_st.pawley_param_indices
-                                and not np.any(jac[lo_o:hi_o, _j_pb] != 0.0)
+                                and float(np.max(np.abs(jac[lo_o:hi_o, _j_pb]))) <= _pb_db_tol
                             ):
                                 pb_done_cols.discard(_j_pb)
 
@@ -11709,6 +12381,8 @@ class RietveldModel:
                     done[j] = True
 
         # --- Tier 2D: Parallel C++ FD for unbuffered smooth / FPA phases (e.g. xo_Is / d_Is / unbuffered FPA) ---
+        ufd_covered_targets: dict[int, set[tuple[int, int]]] = {}
+        partial_xdd_ufd_cols: set[int] = set()
         if (
             native_solver is not None
             and not self._phase_penalty_blocks_diffraction
@@ -11824,6 +12498,8 @@ class RietveldModel:
 
             unbuf_fd_meta: dict[tuple[int, int], tuple[Any, ...]] = {}
             for x_st in self.xdd_states:
+                if batch_set is not None and x_st.xdd_idx not in batch_set:
+                    continue
                 _x_res_b, _x_cbs_b = self._xdd_eval_env(x_st)
                 for p_st in x_st.phases:
                     p_ctx = p_st.last_ctx
@@ -12140,8 +12816,24 @@ class RietveldModel:
                         _pk_step_key_b,
                         _d_key_b,
                     )
-                    _ufd_ops_cached = p_st._last_ufd_ops_cache if can_cache_ops_b else None
+                    _ufd_ops_cached = getattr(p_st, "_last_ufd_base_ops_cache", None) if can_cache_ops_b else None
                     packed_ops_b = _ufd_ops_cached[1] if (_ufd_ops_cached is not None and _ufd_ops_cached[0] == _ufd_ops_key) else None
+                    if packed_ops_b is None:
+                        _snap_b = getattr(p_st.cached_basis, "_packed_conv_ops_snap", None)
+                        if (
+                            _snap_b is not None
+                            and _snap_b[0] == id(p_ctx)
+                            and _snap_b[1] == float(p_ctx.rs_mm)
+                            and _snap_b[2] == float(p_ctx.rp_mm)
+                            and _snap_b[5] == _d_key_b
+                        ):
+                            _th2_snap_b = np.ascontiguousarray(th2_in_b, dtype=np.float64)
+                            _dx_snap_b = np.ascontiguousarray(
+                                np.broadcast_to(np.asarray(pk_step_arg_b if pk_step_arg_b is not None else eff_pk_step_b, dtype=np.float64), (_th2_snap_b.size,)),
+                                dtype=np.float64,
+                            )
+                            if _snap_b[3] == _th2_snap_b.tobytes() and _snap_b[4] == _dx_snap_b.tobytes():
+                                packed_ops_b = _snap_b[6]
                     _u_ckey_b_fb = None
                     _uc_b_fb = None
                     if (
@@ -12166,7 +12858,7 @@ class RietveldModel:
                         _u_ckey_b_fb = ("multi", _th2_key_b.tobytes(), _dx_key_b.tobytes(), float(p_ctx.rs_mm), float(p_ctx.rp_mm))
                         packed_ops_b = _uc_b_fb.get(_u_ckey_b_fb)
                         if packed_ops_b is not None:
-                            p_st._last_ufd_ops_cache = (_ufd_ops_key, packed_ops_b)
+                            p_st._last_ufd_base_ops_cache = (_ufd_ops_key, packed_ops_b)
                     if packed_ops_b is None:
                         ops_list_b = None
                         if bound_conv_b is not None:
@@ -12202,7 +12894,7 @@ class RietveldModel:
                         if packed_ops_b is None:
                             continue
                         if can_cache_ops_b:
-                            p_st._last_ufd_ops_cache = (_ufd_ops_key, packed_ops_b)
+                            p_st._last_ufd_base_ops_cache = (_ufd_ops_key, packed_ops_b)
                             if _uc_b_fb is not None and _u_ckey_b_fb is not None:
                                 if len(_uc_b_fb) > 64:
                                     _uc_b_fb.clear()
@@ -12231,8 +12923,6 @@ class RietveldModel:
                     )
 
             ufd_cols_by_phase: dict[tuple[int, int], list[int]] = {}
-            ufd_covered_targets: dict[int, set[tuple[int, int]]] = {}
-            partial_xdd_ufd_cols: set[int] = set()
             ufd_failed_cols: set[int] = set()
             if unbuf_fd_meta:
                 _site_kws_ufd = frozenset({"x", "y", "z", "occ", "beq", "u11", "u22", "u33", "u12", "u13", "u23", "flack", "x_calculation_step"})
@@ -12315,9 +13005,10 @@ class RietveldModel:
                         if (
                             dep_phases_x
                             and j not in x_st.all_bkg_param_indices
-                            and any((xi_t, ps.local_phase_idx) not in pb_cov and _xdd_ps_can_ufd(ps) for ps in dep_phases_x)
+                            and any((xi_t, ps.local_phase_idx) not in pb_cov and (xi_t, ps.local_phase_idx) not in t1d_covered_targets.get(j, ()) and _xdd_ps_can_ufd(ps) for ps in dep_phases_x)
                             and all(
                                 (xi_t, ps.local_phase_idx) in pb_cov
+                                or (xi_t, ps.local_phase_idx) in t1d_covered_targets.get(j, ())
                                 or _xdd_ps_can_ufd(ps)
                                 or self._can_eval_str_sites_only(x_st, ps, j)
                                 for ps in dep_phases_x
@@ -12326,7 +13017,7 @@ class RietveldModel:
                             any_non_ufd = False
                             for ps in dep_phases_x:
                                 key_tp = (xi_t, ps.local_phase_idx)
-                                if key_tp in pb_cov:
+                                if key_tp in pb_cov or key_tp in t1d_covered_targets.get(j, ()):
                                     continue
                                 if _xdd_ps_can_ufd(ps):
                                     ufd_cols_by_phase.setdefault(key_tp, []).append(j)
@@ -12340,8 +13031,11 @@ class RietveldModel:
                             key_tp
                             for key_tp in self._multi_phase_targets.get(j, ())
                             if (
-                                self.xdd_states[key_tp[0]].phases[key_tp[1]].phase_all_dep_indices is None
-                                or j in self.xdd_states[key_tp[0]].phases[key_tp[1]].phase_all_dep_indices
+                                (batch_set is None or key_tp[0] in batch_set)
+                                and (
+                                    self.xdd_states[key_tp[0]].phases[key_tp[1]].phase_all_dep_indices is None
+                                    or j in self.xdd_states[key_tp[0]].phases[key_tp[1]].phase_all_dep_indices
+                                )
                             )
                         ]
                         pb_cov = pb_covered_targets.get(j, ()) if j not in pb_failed_cols else ()
@@ -12380,12 +13074,17 @@ class RietveldModel:
                         dep_glob_tgts = [
                             (xs_g.xdd_idx, ps_g.local_phase_idx)
                             for xs_g in self.xdd_states
+                            if batch_set is None or xs_g.xdd_idx in batch_set
                             for ps_g in xs_g.phases
                             if ps_g.phase_all_dep_indices is None or j in ps_g.phase_all_dep_indices
                         ]
                         if (
                             dep_glob_tgts
-                            and not any(j in xs_g.all_bkg_param_indices for xs_g in self.xdd_states)
+                            and not any(
+                                j in xs_g.all_bkg_param_indices
+                                for xs_g in self.xdd_states
+                                if batch_set is None or xs_g.xdd_idx in batch_set
+                            )
                             and any(key_tp not in pb_cov for key_tp in dep_glob_tgts)
                             and all(
                                 key_tp in pb_cov
@@ -13349,7 +14048,25 @@ class RietveldModel:
                             _d_key_c,
                         )
                         _ufd_c_cached = p_st._last_ufd_ops_cache if can_cache_ops_c else None
-                        if _ufd_c_cached is not None and _ufd_c_cached[0] == _ufd_c_key:
+                        if (
+                            col_j_u < 0
+                            and ctx_c is p_ctx
+                            and th_u.shape == th_b.shape
+                            and np.array_equal(th_u, th_b)
+                            and _pk_step_key_c == _pk_step_key_b
+                            and _d_key_c == _d_key_b
+                        ):
+                            pk_ops_c = (
+                                op_offs_b,
+                                op_kinds_b,
+                                op_f64_b,
+                                op_i32_b,
+                                shat_b,
+                                pre_offs_b,
+                                pre_weights_b,
+                                pre_meta_b,
+                            )
+                        elif _ufd_c_cached is not None and _ufd_c_cached[0] == _ufd_c_key:
                             pk_ops_c = _ufd_c_cached[1]
                         else:
                             if bound_conv_c is not None:
@@ -13589,7 +14306,35 @@ class RietveldModel:
                             else None
                         )
                         with _with_doc_eval_env(self.doc, reserved=_st_b_pre, callbacks=_x_cbs_u, attr_overrides=_attr_ov_pre):
-                            _cand_b_pre = _extract_ufd_eval(p_ctx, _st_b_pre, th, id_vals_0, extra_st_0, col_j_u=-1)
+                            _cb_snap_ev = getattr(p_st.cached_basis, "_ufd_base_snap", None) if p_st.cached_basis is not None else None
+                            if (
+                                _cb_snap_ev is not None
+                                and _cb_snap_ev[0] == id(p_ctx)
+                                and w_offs_b.size <= 1
+                                and _cb_snap_ev[1].size == len(str_meta_b[1])
+                                and _cb_snap_ev[1].size == len(str_meta_b[9])
+                            ):
+                                _cand_b_pre = (
+                                    _cb_snap_ev[1],
+                                    _cb_snap_ev[2],
+                                    np.ascontiguousarray(str_meta_b[9] * _cb_snap_ev[3], dtype=np.float64),
+                                    _cb_snap_ev[4],
+                                    _cb_snap_ev[5],
+                                    _cb_snap_ev[6],
+                                    _cb_snap_ev[7],
+                                    _cb_snap_ev[8],
+                                    _cb_snap_ev[9],
+                                    _cb_snap_ev[10],
+                                    _cb_snap_ev[11],
+                                    _cb_snap_ev[12],
+                                    _cb_snap_ev[13],
+                                    _cb_snap_ev[14],
+                                    _cb_snap_ev[15],
+                                    w_params_b,
+                                    _cb_snap_ev[16],
+                                )
+                            else:
+                                _cand_b_pre = _extract_ufd_eval(p_ctx, _st_b_pre, th, id_vals_0, extra_st_0, col_j_u=-1)
                         if _cand_b_pre is not None:
                             ev_base_u = _cand_b_pre
                             _base_ev_checked_u = True
@@ -13674,55 +14419,71 @@ class RietveldModel:
                     _pt_step_deps_u: tuple[set[int], set[str]] | None = None
                     _conv_deps_u: tuple[set[int], set[str]] | None = None
                     if ev_base_u is not None:
-                        _fb_sc_u = p_st.phase_node or x_st.xdd_node or self.doc.root
-                        if p_ctx._bound_peak_type is not None:
-                            _pt_t_u = p_ctx._bound_peak_type.template
-                            _pt_seed = [p for _, p in _pt_t_u.param_items] + list(_pt_t_u.lor_pdefs) + list(_pt_t_u.gauss_pdefs)
-                            _pt_step_seed = [
-                                _raw_s
-                                for _raw_s in (_pt_t_u.x_calc_raw, _pt_t_u.conv_raw, _pt_t_u.num_area_raw, _pt_t_u.buf_raw)
-                                if isinstance(_raw_s, ParamDef)
-                            ]
-                            _pt_seed.extend(_pt_step_seed)
-                            _pt_deps_u = _closure_pdefs_u(_pt_seed, set(), _fb_sc_u)
-                            _pt_p_item_deps_u = [
-                                (_k_pt, *_closure_pdefs_u([_p_pt], set(), _fb_sc_u))
-                                for _k_pt, _p_pt in _pt_t_u.param_items
-                            ]
-                            _pt_l_deps_u = _closure_pdefs_u(list(_pt_t_u.lor_pdefs), set(), _fb_sc_u)
-                            _pt_g_deps_u = _closure_pdefs_u(list(_pt_t_u.gauss_pdefs), set(), _fb_sc_u)
-                            _pt_step_deps_u = _closure_pdefs_u(_pt_step_seed, set(), _fb_sc_u)
-                        if p_ctx._bound_conv is not None:
-                            _bc_t_u = p_ctx._bound_conv.template
-                            if not getattr(p_ctx._bound_conv, "_lam_mod_specs", None):
-                                _cv_seed_pds: list[ParamDef] = []
-                                _cv_seed_nms: set[str] = set()
-                                _cv_ok = True
+                        _doc_ver_dc = getattr(self.doc.params, "_version", 0)
+                        _pt_tpl_dc = id(p_ctx._bound_peak_type.template) if p_ctx._bound_peak_type is not None else 0
+                        _bc_tpl_dc = id(p_ctx._bound_conv.template) if p_ctx._bound_conv is not None else 0
+                        _bc_lam_dc = bool(getattr(p_ctx._bound_conv, "_lam_mod_specs", None)) if p_ctx._bound_conv is not None else False
+                        _dc_ckey = (_pt_tpl_dc, _bc_tpl_dc, _bc_lam_dc, _doc_ver_dc)
+                        _dc_cached = getattr(p_st, "_ufd_dep_closures_cache", None)
+                        if _dc_cached is not None and _dc_cached[0] == _dc_ckey:
+                            _pt_deps_u, _pt_p_item_deps_u, _pt_l_deps_u, _pt_g_deps_u, _pt_step_deps_u, _conv_deps_u = _dc_cached[1]
+                        else:
+                            _fb_sc_u = p_st.phase_node or x_st.xdd_node or self.doc.root
+                            if p_ctx._bound_peak_type is not None:
+                                _pt_t_u = p_ctx._bound_peak_type.template
+                                _pt_seed = [p for _, p in _pt_t_u.param_items] + list(_pt_t_u.lor_pdefs) + list(_pt_t_u.gauss_pdefs)
+                                _pt_step_seed = [
+                                    _raw_s
+                                    for _raw_s in (_pt_t_u.x_calc_raw, _pt_t_u.conv_raw, _pt_t_u.num_area_raw, _pt_t_u.buf_raw)
+                                    if isinstance(_raw_s, ParamDef)
+                                ]
+                                _pt_seed.extend(_pt_step_seed)
+                                _pt_deps_u = _closure_pdefs_u(_pt_seed, set(), _fb_sc_u)
+                                _pt_p_item_deps_u = [
+                                    (_k_pt, *_closure_pdefs_u([_p_pt], set(), _fb_sc_u))
+                                    for _k_pt, _p_pt in _pt_t_u.param_items
+                                ]
+                                _pt_l_deps_u = _closure_pdefs_u(list(_pt_t_u.lor_pdefs), set(), _fb_sc_u)
+                                _pt_g_deps_u = _closure_pdefs_u(list(_pt_t_u.gauss_pdefs), set(), _fb_sc_u)
+                                _pt_step_deps_u = _closure_pdefs_u(_pt_step_seed, set(), _fb_sc_u)
+                            if p_ctx._bound_conv is not None:
+                                _bc_t_u = p_ctx._bound_conv.template
+                                if not getattr(p_ctx._bound_conv, "_lam_mod_specs", None):
+                                    _cv_seed_pds: list[ParamDef] = []
+                                    _cv_seed_nms: set[str] = set()
+                                    _cv_ok = True
 
-                                def _walk_cv_payload(obj: Any) -> None:
-                                    nonlocal _cv_ok
-                                    if obj is None or isinstance(obj, (bool, int, float, str)):
-                                        return
-                                    if isinstance(obj, ParamDef):
-                                        _cv_seed_pds.append(obj)
-                                    elif hasattr(obj, "referenced_vars"):
-                                        _cv_seed_nms.update(obj.referenced_vars(self.doc.functions))
-                                    elif isinstance(obj, AstNode):
-                                        for _pv in obj.node_params.values():
-                                            _walk_cv_payload(_pv)
-                                    elif isinstance(obj, (tuple, list)):
-                                        for _it in obj:
-                                            _walk_cv_payload(_it)
-                                    else:
-                                        _cv_ok = False
+                                    def _walk_cv_payload(obj: Any) -> None:
+                                        nonlocal _cv_ok
+                                        if obj is None or isinstance(obj, (bool, int, float, str)):
+                                            return
+                                        if isinstance(obj, ParamDef):
+                                            _cv_seed_pds.append(obj)
+                                        elif hasattr(obj, "referenced_vars"):
+                                            _cv_seed_nms.update(obj.referenced_vars(self.doc.functions))
+                                        elif isinstance(obj, AstNode):
+                                            for _pv in obj.node_params.values():
+                                                _walk_cv_payload(_pv)
+                                        elif isinstance(obj, (tuple, list)):
+                                            for _it in obj:
+                                                _walk_cv_payload(_it)
+                                        else:
+                                            _cv_ok = False
 
-                                for _sl in _bc_t_u.slots:
-                                    if _sl.kind in ("conv_node_dynamic", "direct_modify", "ft_conv"):
-                                        _cv_ok = False
-                                        break
-                                    _walk_cv_payload(_sl.payload)
-                                if _cv_ok:
-                                    _conv_deps_u = _closure_pdefs_u(_cv_seed_pds, _cv_seed_nms, _fb_sc_u)
+                                    for _sl in _bc_t_u.slots:
+                                        if _sl.kind in ("conv_node_dynamic", "direct_modify", "ft_conv"):
+                                            _cv_ok = False
+                                            break
+                                        _walk_cv_payload(_sl.payload)
+                                    if _cv_ok:
+                                        _conv_deps_u = _closure_pdefs_u(_cv_seed_pds, _cv_seed_nms, _fb_sc_u)
+                            try:
+                                p_st._ufd_dep_closures_cache = (
+                                    _dc_ckey,
+                                    (_pt_deps_u, _pt_p_item_deps_u, _pt_l_deps_u, _pt_g_deps_u, _pt_step_deps_u, _conv_deps_u),
+                                )
+                            except Exception:
+                                pass
 
                     def _can_reuse_tex_or_spks_ufd(sp_u: Any, j_u: int) -> bool:
                         if (
@@ -13869,10 +14630,55 @@ class RietveldModel:
                                                 (_sp_pd_id_f != -1 and _sp_pd_id_f in _pt_step_deps_u[0])
                                                 or (bool(_sp_nm_f) and _sp_nm_f in _pt_step_deps_u[1])
                                             )
-                                            _can_direct_pt_f = (not p_ctx.has_hkl_dependent_profile) and (not _need_step_f) and (not _need_conv_f) and (
-                                                sp_u.param_def is None
-                                                or not sp_u.param_def.is_local
-                                                or sp_u.name not in self.doc.params.globals_by_name
+                                            _reuse_p_f = None
+                                            _dyn_keys_f = None
+                                            _reuse_l_f = None
+                                            _reuse_g_f = None
+                                            _hits_static_pt_f = False
+                                            if not _need_step_f and (_sp_pd_id_f != -1 or _sp_nm_f):
+                                                if _pt_p_item_deps_u:
+                                                    _changed_p_keys = [
+                                                        _kp_f
+                                                        for _kp_f, _ids_f, _nms_f in _pt_p_item_deps_u
+                                                        if (_sp_pd_id_f != -1 and _sp_pd_id_f in _ids_f)
+                                                        or (bool(_sp_nm_f) and _sp_nm_f in _nms_f)
+                                                    ]
+                                                    if not _changed_p_keys:
+                                                        _reuse_p_f = _pt_p_f
+                                                    else:
+                                                        if len(_changed_p_keys) < len(_pt_p_item_deps_u):
+                                                            _reuse_p_f = _pt_p_f
+                                                            _dyn_keys_f = frozenset(_changed_p_keys)
+                                                        if any(_kp_f in _base_pt_f.static_params for _kp_f in _changed_p_keys):
+                                                            _hits_static_pt_f = True
+                                                else:
+                                                    _reuse_p_f = _pt_p_f
+                                                if _pt_l_deps_u is not None and not (
+                                                    (_sp_pd_id_f != -1 and _sp_pd_id_f in _pt_l_deps_u[0])
+                                                    or (bool(_sp_nm_f) and _sp_nm_f in _pt_l_deps_u[1])
+                                                ):
+                                                    _reuse_l_f = _pt_l_f
+                                                elif len(_base_pt_f.dyn_lor) < len(_base_pt_f.template.lor_pdefs):
+                                                    _hits_static_pt_f = True
+                                                if _pt_g_deps_u is not None and not (
+                                                    (_sp_pd_id_f != -1 and _sp_pd_id_f in _pt_g_deps_u[0])
+                                                    or (bool(_sp_nm_f) and _sp_nm_f in _pt_g_deps_u[1])
+                                                ):
+                                                    _reuse_g_f = _pt_g_f
+                                                elif len(_base_pt_f.dyn_gauss) < len(_base_pt_f.template.gauss_pdefs):
+                                                    _hits_static_pt_f = True
+                                            else:
+                                                _hits_static_pt_f = True
+                                            _can_direct_pt_f = (
+                                                (not p_ctx.has_hkl_dependent_profile)
+                                                and (not _need_step_f)
+                                                and (not _need_conv_f)
+                                                and (not _hits_static_pt_f)
+                                                and (
+                                                    sp_u.param_def is None
+                                                    or not sp_u.param_def.is_local
+                                                    or sp_u.name not in self.doc.params.globals_by_name
+                                                )
                                             )
                                             if _can_direct_pt_f:
                                                 _bound_pt_f = _base_pt_f
@@ -13891,35 +14697,6 @@ class RietveldModel:
                                             ):
                                                 _ok_fp = False
                                             else:
-                                                _reuse_p_f = None
-                                                _dyn_keys_f = None
-                                                _reuse_l_f = None
-                                                _reuse_g_f = None
-                                                if not _need_step_f and (_sp_pd_id_f != -1 or _sp_nm_f):
-                                                    if _pt_p_item_deps_u:
-                                                        _changed_p_keys = [
-                                                            _kp_f
-                                                            for _kp_f, _ids_f, _nms_f in _pt_p_item_deps_u
-                                                            if (_sp_pd_id_f != -1 and _sp_pd_id_f in _ids_f)
-                                                            or (bool(_sp_nm_f) and _sp_nm_f in _nms_f)
-                                                        ]
-                                                        if not _changed_p_keys:
-                                                            _reuse_p_f = _pt_p_f
-                                                        elif len(_changed_p_keys) < len(_pt_p_item_deps_u):
-                                                            _reuse_p_f = _pt_p_f
-                                                            _dyn_keys_f = frozenset(_changed_p_keys)
-                                                    else:
-                                                        _reuse_p_f = _pt_p_f
-                                                    if _pt_l_deps_u is not None and not (
-                                                        (_sp_pd_id_f != -1 and _sp_pd_id_f in _pt_l_deps_u[0])
-                                                        or (bool(_sp_nm_f) and _sp_nm_f in _pt_l_deps_u[1])
-                                                    ):
-                                                        _reuse_l_f = _pt_l_f
-                                                    if _pt_g_deps_u is not None and not (
-                                                        (_sp_pd_id_f != -1 and _sp_pd_id_f in _pt_g_deps_u[0])
-                                                        or (bool(_sp_nm_f) and _sp_nm_f in _pt_g_deps_u[1])
-                                                    ):
-                                                        _reuse_g_f = _pt_g_f
                                                 _pt_b_f = _bound_pt_f.eval_batch(
                                                     _th_b_f,
                                                     peak_calc_step=_pk_step_f,
@@ -14063,8 +14840,9 @@ class RietveldModel:
                                     and j_u not in p_st.str_sf_param_indices
                                     and j_u not in p_st.str_scale_only_indices
                                     and j_u not in p_st.profile_param_indices
-                                    and j_u not in p_st.fpa_cache_param_indices
-                                    and j_u not in p_st.conv_cache_param_indices
+                                    and j_u not in p_st.fpa_ctx_param_indices
+                                    and j_u not in p_st.conv_ctx_param_indices
+                                    and j_u not in p_st.corr_param_indices
                                     and j_u not in _tex_col_set_u
                                     and j_u not in p_st.scale_pks_only_indices
                                     and (sp_u.param_def is None or (id(sp_u.param_def) not in _th2_off_dep_ids_u and id(sp_u.param_def) not in _tex_dep_ids_u and id(sp_u.param_def) not in _spks_dep_ids_u))
@@ -14088,10 +14866,10 @@ class RietveldModel:
                                         )
                                     ctx_p = replace(p_ctx, cell=_fast_cell_u) if _fast_cell_u is not None else p_ctx
                                 elif p_st.phase_template is not None:
-                                    _pb_fpa_d = p_st.cached_fpa_ctx if j_u not in p_st.fpa_cache_param_indices else None
+                                    _pb_fpa_d = p_st.cached_fpa_ctx if j_u not in p_st.fpa_ctx_param_indices else None
                                     _pb_conv_d = (
                                         p_st.cached_conv_ctx
-                                        if (_pb_fpa_d is None and j_u not in p_st.conv_cache_param_indices)
+                                        if (_pb_fpa_d is None and j_u not in p_st.conv_ctx_param_indices)
                                         else None
                                     )
                                     _pb_base_d = p_ctx if _can_reuse_base_ctx_ufd(sp_u, j_u) else None
@@ -14099,9 +14877,20 @@ class RietveldModel:
                                         p_ctx.sites
                                         if (
                                             _pb_base_d is None
-                                            and j_u in p_st.str_cell_param_indices
+                                            and p_st.phase_kind == "str"
                                             and j_u not in p_st.str_sf_param_indices
-                                            and p_st.rigid_coord is None
+                                            and p_st.occ_merge_coord is None
+                                        )
+                                        else None
+                                    )
+                                    _pb_cell_d = (
+                                        p_ctx.cell
+                                        if (
+                                            _pb_base_d is None
+                                            and p_st.phase_kind == "str"
+                                            and j_u not in p_st.str_cell_param_indices
+                                            and j_u not in p_st.pawley_param_indices
+                                            and p_ctx.cell is not None
                                         )
                                         else None
                                     )
@@ -14114,6 +14903,7 @@ class RietveldModel:
                                         prebuilt_conv=_pb_conv_d,
                                         prebuilt_base=_pb_base_d,
                                         prebuilt_sites=_pb_sites_d,
+                                        prebuilt_cell=_pb_cell_d,
                                     )
                                 else:
                                     ctx_p = PhaseContext.from_ast(
@@ -14291,7 +15081,8 @@ class RietveldModel:
                                 and col_evals_u[ok_cols_u[0]][0].size >= 100
                                 and pk_kind_base_u in (0, 1)
                                 and packed_ops_b[1].size > 0
-                                and bool(np.any((packed_ops_b[1] == 0) | (packed_ops_b[1] == 1) | (packed_ops_b[1] == 10)))
+                                and not bool(np.any(packed_ops_b[1] == 10))
+                                and bool(np.any((packed_ops_b[1] == 0) | (packed_ops_b[1] == 1)))
                             )
                             _eb_cands_prep = _sh_u_set_prep | _ecc_cols_prep | {
                                 j
@@ -14302,6 +15093,8 @@ class RietveldModel:
                             _need_cell_rep_base_u = False
                             if (
                                 _can_cell_group_u
+                                and packed_ops_b[7] is None
+                                and not bool(np.any(packed_ops_b[1] == 10))
                                 and p_st.cached_basis is not None
                                 and p_st.cached_basis._packed_basis_raw is not None
                                 and p_st.cached_basis.scale_x is None
@@ -14416,7 +15209,11 @@ class RietveldModel:
                     if ev_base_u is not None:
                         _nz_cols_run: list[int] = []
                         for j in cols_run:
-                            if self._param_scope[j][0] in ("global", "multi_phase") and j not in col_evals_m_u:
+                            if (
+                                self._param_scope[j][0] in ("global", "multi_phase")
+                                and j not in col_evals_m_u
+                                and j not in p_st.str_cell_param_indices
+                            ):
                                 _ev_j = col_evals_u[j]
                                 if all(
                                     np.array_equal(_ev_j[_k], ev_base_u[_k])
@@ -14457,13 +15254,15 @@ class RietveldModel:
                             ev_minus_idxs[ci_u] = len(ev_list)
                             ev_list.append(ev_m)
                             denoms_u[ci_u] = 2.0 * float(steps[j])
+                    _base_ev_idx = -1
                     if ev_base_u is not None and np.any(ev_minus_idxs < 0):
                         _use_ct_base_u = bool(
                             x_st.x_calc.size >= 900
                             and ev_base_u[0].size >= 100
                             and pk_kind_u in (0, 1)
                             and op_kinds_b.size > 0
-                            and bool(np.any((op_kinds_b == 0) | (op_kinds_b == 1) | (op_kinds_b == 10)))
+                            and not bool(np.any(op_kinds_b == 10))
+                            and bool(np.any((op_kinds_b == 0) | (op_kinds_b == 1)))
                         )
                         if _use_ct_base_u:
                             _base_ev_idx = len(ev_list)
@@ -14484,13 +15283,23 @@ class RietveldModel:
                                 for ci_u in range(n_cols_run):
                                     if ev_minus_idxs[ci_u] < 0 and cols_run[ci_u] in _eb_cols:
                                         ev_minus_idxs[ci_u] = _base_ev_idx
+                    def _stack_ev_u(idx_f: int, dt: Any) -> np.ndarray:
+                        _n_ev = len(ev_list)
+                        _arr0 = np.asarray(ev_list[0][idx_f], dtype=dt)
+                        if _n_ev == 1:
+                            return np.ascontiguousarray(_arr0[None, :], dtype=dt)
+                        _out_ev = np.empty((_n_ev, *_arr0.shape), dtype=dt)
+                        for _i_ev, _e_ev in enumerate(ev_list):
+                            _out_ev[_i_ev] = _e_ev[idx_f]
+                        return _out_ev
+
                     ev_op_f64_arg = (
-                        np.ascontiguousarray(np.stack([e[14] for e in ev_list], axis=0), dtype=np.float64)
+                        _stack_ev_u(14, np.float64)
                         if op_f64_b.shape[0] > 0 and any(not np.array_equal(e[14], op_f64_b) for e in ev_list)
                         else None
                     )
                     ev_wppm_arg = (
-                        np.ascontiguousarray(np.stack([e[15] for e in ev_list], axis=0), dtype=np.float64)
+                        _stack_ev_u(15, np.float64)
                         if w_params_b.shape[0] > 0 and any(not np.array_equal(e[15], w_params_b) for e in ev_list)
                         else None
                     )
@@ -14567,6 +15376,9 @@ class RietveldModel:
                         and not p_ctx.wppm_ops
                         and not p_ctx.has_hkl_dependent_wppm
                         and not getattr(p_ctx, "_has_angle_dependent_wppm", False)
+                        and pre_meta_b is None
+                        and ev_pre_spans_arg is None
+                        and not bool(np.any(op_kinds_b == 10))
                     )
                     _sh_run_u = {sp_i for _, sp_i in p_st.sh_spec_indices}
                     _ufd_m_tp = unbuf_fd_meta.get((xi_t, pi_t))
@@ -14612,7 +15424,7 @@ class RietveldModel:
                         _cm_tmp = np.zeros(len(ev_list), dtype=np.int8)
                         _n_cm = 0
                         for _ci_m in range(n_cols_run):
-                            if int(ev_minus_idxs[_ci_m]) < 0:
+                            if int(ev_minus_idxs[_ci_m]) < 0 or (_base_ev_idx >= 0 and int(ev_minus_idxs[_ci_m]) == _base_ev_idx):
                                 _jc_m = int(cols_run[_ci_m])
                                 if (
                                     _jc_m in p_st.str_cell_param_indices
@@ -14663,18 +15475,18 @@ class RietveldModel:
                         w_kinds_b,
                         w_params_b,
                         w_cis_b,
-                        np.ascontiguousarray(np.stack([e[0] for e in ev_list], axis=0), dtype=np.float64),
-                        np.ascontiguousarray(np.stack([e[1] for e in ev_list], axis=0), dtype=np.float64),
-                        np.ascontiguousarray(np.stack([e[2] for e in ev_list], axis=0), dtype=np.float64),
-                        np.ascontiguousarray(np.stack([e[3] for e in ev_list], axis=0), dtype=np.float64),
-                        np.ascontiguousarray(np.stack([e[4] for e in ev_list], axis=0), dtype=np.float64),
-                        np.ascontiguousarray(np.stack([e[5] for e in ev_list], axis=0), dtype=np.int8),
-                        np.ascontiguousarray(np.stack([e[6] for e in ev_list], axis=0), dtype=np.float64),
-                        np.ascontiguousarray(np.stack([e[7] for e in ev_list], axis=0), dtype=np.float64),
-                        np.ascontiguousarray(np.stack([e[8] for e in ev_list], axis=0), dtype=np.float64),
-                        np.ascontiguousarray(np.stack([e[9] for e in ev_list], axis=0), dtype=np.float64),
-                        np.ascontiguousarray(np.stack([e[10] for e in ev_list], axis=0), dtype=np.float64),
-                        np.ascontiguousarray(np.stack([e[11] for e in ev_list], axis=0), dtype=np.float64),
+                        _stack_ev_u(0, np.float64),
+                        _stack_ev_u(1, np.float64),
+                        _stack_ev_u(2, np.float64),
+                        _stack_ev_u(3, np.float64),
+                        _stack_ev_u(4, np.float64),
+                        _stack_ev_u(5, np.int8),
+                        _stack_ev_u(6, np.float64),
+                        _stack_ev_u(7, np.float64),
+                        _stack_ev_u(8, np.float64),
+                        _stack_ev_u(9, np.float64),
+                        _stack_ev_u(10, np.float64),
+                        _stack_ev_u(11, np.float64),
                         np.asarray(cols_run, dtype=np.int64),
                         np.arange(n_cols_run, dtype=np.int32),
                         ev_minus_idxs,
@@ -14711,6 +15523,7 @@ class RietveldModel:
                     )
                     if op_kinds_b.size > 0 and bool(np.any(op_kinds_b == 5)):
                         _sh_set_u = {sp_i for _, sp_i in p_st.sh_spec_indices}
+                        _ufd_db_tol = 1e-6 * max(1.0, float(np.max(np.abs(base_phase_c[xi_t][pi_t]))))
                         _db_cands = [
                             j
                             for j in cols_run
@@ -14723,12 +15536,12 @@ class RietveldModel:
                             and j not in p_st.str_scale_only_indices
                             and j not in p_st.pawley_param_indices
                             and self.active_specs[j].keyword not in ("x", "y", "z", "occ", "beq", "scale", "u11", "u22", "u33", "u12", "u13", "u23")
-                            and not np.any(jac[lo_o:hi_o, j] != 0.0)
+                            and float(np.max(np.abs(jac[lo_o:hi_o, j]))) <= _ufd_db_tol
                         ]
                         if _db_cands:
                             _db_sh = [j for j in _db_cands if j in _sh_set_u]
                             _db_non_sh = [j for j in _db_cands if j not in _sh_set_u]
-                            for _db_group, _h_seq in ((_db_sh, (0.08,)), (_db_non_sh, (0.02, 0.06, 0.2))):
+                            for _db_group, _h_seq in ((_db_sh, (0.08, 0.2)), (_db_non_sh, (0.02, 0.06, 0.2))):
                                 _rem = list(_db_group)
                                 for _h_try in _h_seq:
                                     if not _rem:
@@ -14835,7 +15648,7 @@ class RietveldModel:
                                             _ev_op_db,
                                             _ev_wppm_db,
                                         )
-                                    _rem = [j_db for j_db in _rem if not np.any(jac[lo_o:hi_o, j_db] != 0.0)]
+                                    _rem = [j_db for j_db in _rem if float(np.max(np.abs(jac[lo_o:hi_o, j_db]))) <= _ufd_db_tol]
 
                     for j_dup, j_rep_d, rat_d in active_dups_u:
                         jac[lo_o:hi_o, j_dup] += rat_d * (jac[lo_o:hi_o, j_rep_d] - rep_before_u[j_rep_d])
@@ -14843,6 +15656,19 @@ class RietveldModel:
                 for j in ufd_done_cols:
                     if j not in partial_xdd_ufd_cols:
                         done[j] = True
+                    else:
+                        x_st_u = self.xdd_states[self._param_scope[j][1]]
+                        _pb_cov_j = pb_covered_targets.get(j, ()) if j not in pb_failed_cols else ()
+                        _t1d_cov_j = t1d_covered_targets.get(j, ())
+                        _ufd_cov_j = ufd_covered_targets.get(j, ())
+                        if all(
+                            (x_st_u.xdd_idx, ps_u.local_phase_idx) in _ufd_cov_j
+                            or (x_st_u.xdd_idx, ps_u.local_phase_idx) in _t1d_cov_j
+                            or (x_st_u.xdd_idx, ps_u.local_phase_idx) in _pb_cov_j
+                            for ps_u in x_st_u.phases
+                            if ps_u.phase_all_dep_indices is None or j in ps_u.phase_all_dep_indices
+                        ):
+                            done[j] = True
                 for j_f in ufd_failed_cols:
                     ufd_covered_targets.pop(j_f, None)
                     partial_xdd_ufd_cols.discard(j_f)
@@ -14850,7 +15676,7 @@ class RietveldModel:
         # --- Tier 3: Component-cached Python FD (and fallback for non-native / FPA / PeakBuffer / Wyckoff boundaries) ---
         need_python_restore = False
         _undone_t3 = [j for j in range(p) if not done[j]]
-        if (self.scr_bundle is not None and self.scr_bundle.m_tot > 0) or _undone_t3:
+        if (batch_set is None and self.scr_bundle is not None and self.scr_bundle.m_tot > 0) or _undone_t3:
             _ensure_full_snapshots()
         for j in _undone_t3:
             spec = self.active_specs[j]
@@ -14908,6 +15734,7 @@ class RietveldModel:
                         is_special_coord = True
                         break
             _tier2b_py_central = False
+            _tier1d_py_central = False
             if native_solver is None and not is_special_coord:
                 def _is_tier2b_unbuf_phase_col(p_chk: Any, col_j: int) -> bool:
                     c_chk = p_chk.last_ctx
@@ -14949,13 +15776,119 @@ class RietveldModel:
                         or spec.keyword in ("a", "b", "c", "al", "be", "ga")
                     )
 
+                def _is_tier1d_py_eligible_phase(p_chk: Any) -> bool:
+                    c_chk = p_chk.last_ctx
+                    return (
+                        p_chk.phase_kind == "str"
+                        and c_chk is not None
+                        and p_chk.cached_basis is not None
+                        and p_chk.last_sf_res is not None
+                        and p_chk.last_hkls is not None
+                        and p_chk.last_cell is not None
+                        and p_chk.base_ctx.mag_sg is None
+                        and p_chk.sf_spec is None
+                        and not (p_chk.explicit_stacks and p_chk.occ_merge_coord is not None)
+                        and not p_chk.last_has_idl_attr
+                        and (
+                            not (c_chk.wppm_ops or c_chk.has_hkl_dependent_wppm or getattr(c_chk, "_has_angle_dependent_wppm", False))
+                            or (bool(c_chk.wppm_ops) and all(getattr(wop, "_native_wppm_shape", None) is not None for wop in c_chk.wppm_ops))
+                        )
+                        and (c_chk.emission is None or c_chk.emission.absorption_edge is None)
+                    )
+
+                def _phase_has_clamped_adp(p_chk: Any) -> bool:
+                    if spec.keyword not in _ADP_KEYS or not p_chk.last_sites:
+                        return False
+                    _sn_l = [ch for ch in p_chk.phase_node.children if isinstance(ch, SiteNode)]
+                    if not _sn_l:
+                        return False
+                    from crystra.crystal.structure_factor import u6_to_mat
+                    for _sp_i, _sm in enumerate(p_chk.last_sites):
+                        if _sm.u6 is None:
+                            continue
+                        _s_idx = (
+                            p_chk.last_site_node_indices[_sp_i]
+                            if _sp_i < len(p_chk.last_site_node_indices)
+                            else -1
+                        )
+                        if 0 <= _s_idx < len(_sn_l):
+                            _adp_p = _collect_site_adp_params(self.doc, p_chk.phase_node, _sn_l, _s_idx)
+                            if _node_has_adps_keep_pd(p_chk.phase_node, _sn_l[_s_idx], adp_params=_adp_p):  # type: ignore[arg-type]
+                                if float(np.min(np.linalg.eigvalsh(u6_to_mat(_sm.u6)))) <= 1e-5 + 1e-7:
+                                    return True
+                    return False
+
                 if kind == "phase" and pi_t is not None:
-                    _tier2b_py_central = _is_tier2b_unbuf_phase_col(self.xdd_states[xi_t].phases[pi_t], j)
+                    _p_chk0 = self.xdd_states[xi_t].phases[pi_t]
+                    _tier2b_py_central = _is_tier2b_unbuf_phase_col(_p_chk0, j)
+                    _tier1d_py_central = (
+                        not self._phase_penalty_blocks_diffraction
+                        and j not in self._live_qpa_blocked_cols
+                        and j in _p_chk0.str_intensity_only_indices
+                        and j not in _p_chk0.str_offset_param_indices
+                        and _is_tier1d_py_eligible_phase(_p_chk0)
+                        and not _phase_has_clamped_adp(_p_chk0)
+                    )
+                elif kind == "xdd" and 0 <= xi_t < len(self.xdd_states):
+                    _x_chk0 = self.xdd_states[xi_t]
+                    if (
+                        not self._phase_penalty_blocks_diffraction
+                        and not self._uses_bkg_at
+                        and j not in self._live_qpa_blocked_cols
+                        and j not in _x_chk0.all_bkg_param_indices
+                    ):
+                        _tg_x = [
+                            _ps_x
+                            for _ps_x in _x_chk0.phases
+                            if _ps_x.phase_all_dep_indices is None or j in _ps_x.phase_all_dep_indices
+                        ]
+                        _tier1d_py_central = bool(_tg_x) and all(
+                            _is_tier1d_py_eligible_phase(_ps_x)
+                            and j in _ps_x.str_intensity_only_indices
+                            and j not in _ps_x.str_offset_param_indices
+                            for _ps_x in _tg_x
+                        )
                 elif kind == "multi_phase":
-                    _tgs_chk = self._multi_phase_targets[j]
+                    _tgs_chk = [tp for tp in self._multi_phase_targets[j] if batch_set is None or tp[0] in batch_set]
                     _tier2b_py_central = bool(_tgs_chk) and all(
                         _is_tier2b_unbuf_phase_col(self.xdd_states[_tx].phases[_tp], j)
                         for _tx, _tp in _tgs_chk
+                    )
+                    if (
+                        not self._phase_penalty_blocks_diffraction
+                        and not self._uses_bkg_at
+                        and j not in self._live_qpa_blocked_cols
+                        and _tgs_chk
+                    ):
+                        _tier1d_py_central = all(
+                            _is_tier1d_py_eligible_phase(self.xdd_states[_tx].phases[_tp])
+                            and j in self.xdd_states[_tx].phases[_tp].str_intensity_only_indices
+                            and j not in self.xdd_states[_tx].phases[_tp].str_offset_param_indices
+                            for _tx, _tp in _tgs_chk
+                        )
+                elif (
+                    kind == "global"
+                    and not self._phase_penalty_blocks_diffraction
+                    and not self._uses_bkg_at
+                    and j not in self._live_qpa_blocked_cols
+                    and not any(
+                        j in _xs_g.all_bkg_param_indices
+                        for _xs_g in self.xdd_states
+                        if batch_set is None or _xs_g.xdd_idx in batch_set
+                    )
+                ):
+                    _tg_g = [
+                        _ps_g
+                        for _xs_g in self.xdd_states
+                        if batch_set is None or _xs_g.xdd_idx in batch_set
+                        for _ps_g in _xs_g.phases
+                        if _ps_g.phase_all_dep_indices is None or j in _ps_g.phase_all_dep_indices
+                    ]
+                    _tier1d_py_central = bool(_tg_g) and all(
+                        _is_tier1d_py_eligible_phase(_ps_g)
+                        and j in _ps_g.str_intensity_only_indices
+                        and j not in _ps_g.str_offset_param_indices
+                        for _ps_g in _tg_g
                     )
             _occ_merge_central = False
             if native_solver is None and (spec.keyword in ("x", "y", "z") or site_targets):
@@ -14971,10 +15904,19 @@ class RietveldModel:
                         self.xdd_states[_tx].phases[_tp].occ_merge_coord is not None
                         for _tx, _tp, *_ in site_targets
                     )
+            _h_central = h
+            if (
+                (_tier2b_py_central or _tier1d_py_central)
+                and not _occ_merge_central
+                and not is_special_coord
+                and self.config.del_approx is None
+            ):
+                _h_central = (1e-6 if _tier1d_py_central else 2e-7) * max(1.0, abs(th_j))
+                h = _h_central
             can_central = _occ_merge_central or (
-                (is_special_coord or _tier2b_py_central)
-                and (not math.isfinite(spec.min_val) or th_j - h >= spec.min_val)
-                and (not math.isfinite(spec.max_val) or th_j + h <= spec.max_val)
+                (is_special_coord or _tier2b_py_central or _tier1d_py_central)
+                and (not math.isfinite(spec.min_val) or th_j - _h_central >= spec.min_val)
+                and (not math.isfinite(spec.max_val) or th_j + _h_central <= spec.max_val)
             )
             if can_central and site_targets:
                 for tx_i, tp_i, sname, sn_idx, ax_i, coeff, _is_da in site_targets:
@@ -15107,7 +16049,7 @@ class RietveldModel:
                     p_st.last_cell = _cell_b
                     p_st.last_scale = _scale_b
                     p_st.last_ctx = _ctx_b
-                    _b_cb, _b_cbk, _b_chk, _b_cck, _b_csf, _b_csfk, _b_pk, _b_pkb = base_phase_caches[xi_t][pi_t]
+                    _b_cb, _b_cbk, _b_chk, _b_cck, _b_csf, _b_csfk, _b_pk, _b_pkb, _b_ao, _b_le, _b_ee = base_phase_caches[xi_t][pi_t]
                     if p_st.cached_basis is not _b_cb:
                         p_st.cached_basis = _b_cb
                         p_st.cached_basis_key = _b_cbk
@@ -15119,6 +16061,9 @@ class RietveldModel:
                         p_st.cached_sf_key = _b_csfk
                     p_st.cached_pk_xo_bounds_key = _b_pk
                     p_st.cached_pk_xo_bounds = _b_pkb
+                    p_st.last_atom_overrides = _b_ao
+                    p_st.last_lam_eff = _b_le
+                    p_st.last_energies_ev = _b_ee
                 elif kind == "xdd":
                     x_st = self.xdd_states[xi_t]
                     if (
@@ -15169,11 +16114,37 @@ class RietveldModel:
                         jac[lo_o:hi_o, j] += -dy_w[x_st.fit_mask] / (2.0 * h)
                     else:
                         jac[lo_o:hi_o, j] = -dy_w[x_st.fit_mask] / (2.0 * h)
+                    for _pi_r, p_st in enumerate(x_st.phases):
+                        _occ_b, _sites_b, _sf_b, _hkls_b, _pks_b, _cell_b, _scale_b, _ctx_b = base_phase_meta[xi_t][_pi_r]
+                        p_st.last_occ_by_site = _occ_b
+                        p_st.last_sites = _sites_b
+                        p_st.last_sf_res = _sf_b
+                        p_st.last_hkls = _hkls_b
+                        p_st.last_peaks = _pks_b
+                        p_st.last_cell = _cell_b
+                        p_st.last_scale = _scale_b
+                        p_st.last_ctx = _ctx_b
+                        _b_cb, _b_cbk, _b_chk, _b_cck, _b_csf, _b_csfk, _b_pk, _b_pkb, _b_ao, _b_le, _b_ee = base_phase_caches[xi_t][_pi_r]
+                        if p_st.cached_basis is not _b_cb:
+                            p_st.cached_basis = _b_cb
+                            p_st.cached_basis_key = _b_cbk
+                        if p_st.cached_hkls is not _b_chk:
+                            p_st.cached_hkls = _b_chk
+                            p_st.cached_cell_key = _b_cck
+                        if p_st.cached_sf_res is not _b_csf:
+                            p_st.cached_sf_res = _b_csf
+                            p_st.cached_sf_key = _b_csfk
+                        p_st.cached_pk_xo_bounds_key = _b_pk
+                        p_st.cached_pk_xo_bounds = _b_pkb
+                        p_st.last_atom_overrides = _b_ao
+                        p_st.last_lam_eff = _b_le
+                        p_st.last_energies_ev = _b_ee
                 elif kind == "multi_phase":
                     targets = self._multi_phase_targets[j]
                     by_xdd: dict[int, list[int]] = {}
                     for x_i, p_i in targets:
-                        by_xdd.setdefault(x_i, []).append(p_i)
+                        if batch_set is None or x_i in batch_set:
+                            by_xdd.setdefault(x_i, []).append(p_i)
                     pos_c: dict[int, np.ndarray] = {}
                     for x_i, p_list in by_xdd.items():
                         x_st = self.xdd_states[x_i]
@@ -15200,10 +16171,45 @@ class RietveldModel:
                         dy_w = self._to_work_grid(x_st, pos_c[x_i] - yc_n_sum)
                         lo_o, hi_o = xdd_offsets[x_i]
                         jac[lo_o:hi_o, j] = -dy_w[x_st.fit_mask] / (2.0 * h)
+                        for p_i in p_list:
+                            p_st = x_st.phases[p_i]
+                            _occ_b, _sites_b, _sf_b, _hkls_b, _pks_b, _cell_b, _scale_b, _ctx_b = base_phase_meta[x_i][p_i]
+                            p_st.last_occ_by_site = _occ_b
+                            p_st.last_sites = _sites_b
+                            p_st.last_sf_res = _sf_b
+                            p_st.last_hkls = _hkls_b
+                            p_st.last_peaks = _pks_b
+                            p_st.last_cell = _cell_b
+                            p_st.last_scale = _scale_b
+                            p_st.last_ctx = _ctx_b
+                            _b_cb, _b_cbk, _b_chk, _b_cck, _b_csf, _b_csfk, _b_pk, _b_pkb, _b_ao, _b_le, _b_ee = base_phase_caches[x_i][p_i]
+                            if p_st.cached_basis is not _b_cb:
+                                p_st.cached_basis = _b_cb
+                                p_st.cached_basis_key = _b_cbk
+                            if p_st.cached_hkls is not _b_chk:
+                                p_st.cached_hkls = _b_chk
+                                p_st.cached_cell_key = _b_cck
+                            if p_st.cached_sf_res is not _b_csf:
+                                p_st.cached_sf_res = _b_csf
+                                p_st.cached_sf_key = _b_csfk
+                            p_st.cached_pk_xo_bounds_key = _b_pk
+                            p_st.cached_pk_xo_bounds = _b_pkb
+                            p_st.last_atom_overrides = _b_ao
+                            p_st.last_lam_eff = _b_le
+                            p_st.last_energies_ev = _b_ee
                 else:
-                    r_pos = self.eval_residuals(th_pos)
-                    r_neg = self.eval_residuals(th_neg)
-                    jac[:, j] = (r_pos - r_neg) / (2.0 * h)
+                    if t3_global_cache is not None:
+                        col_vec = t3_global_cache.get(j)
+                        if col_vec is None:
+                            r_pos = self.eval_residuals(th_pos)
+                            r_neg = self.eval_residuals(th_neg)
+                            col_vec = (r_pos - r_neg) / (2.0 * h)
+                            t3_global_cache[j] = col_vec
+                        jac[:, j] = col_vec[row_shift : row_shift + m]
+                    else:
+                        r_pos = self.eval_residuals(th_pos)
+                        r_neg = self.eval_residuals(th_neg)
+                        jac[:, j] = (r_pos - r_neg) / (2.0 * h)
                 continue
 
             step = h
@@ -15312,7 +16318,7 @@ class RietveldModel:
                 p_st.last_cell = _cell_b
                 p_st.last_scale = _scale_b
                 p_st.last_ctx = _ctx_b
-                _b_cb, _b_cbk, _b_chk, _b_cck, _b_csf, _b_csfk, _b_pk, _b_pkb = base_phase_caches[xi_t][pi_t]
+                _b_cb, _b_cbk, _b_chk, _b_cck, _b_csf, _b_csfk, _b_pk, _b_pkb, _b_ao, _b_le, _b_ee = base_phase_caches[xi_t][pi_t]
                 if p_st.cached_basis is not _b_cb:
                     p_st.cached_basis = _b_cb
                     p_st.cached_basis_key = _b_cbk
@@ -15324,6 +16330,9 @@ class RietveldModel:
                     p_st.cached_sf_key = _b_csfk
                 p_st.cached_pk_xo_bounds_key = _b_pk
                 p_st.cached_pk_xo_bounds = _b_pkb
+                p_st.last_atom_overrides = _b_ao
+                p_st.last_lam_eff = _b_le
+                p_st.last_energies_ev = _b_ee
             elif kind == "xdd":
                 x_st = self.xdd_states[xi_t]
                 if (
@@ -15401,7 +16410,7 @@ class RietveldModel:
                     p_st.last_cell = _cell_b
                     p_st.last_scale = _scale_b
                     p_st.last_ctx = _ctx_b
-                    _b_cb, _b_cbk, _b_chk, _b_cck, _b_csf, _b_csfk, _b_pk, _b_pkb = base_phase_caches[xi_t][_pi_r]
+                    _b_cb, _b_cbk, _b_chk, _b_cck, _b_csf, _b_csfk, _b_pk, _b_pkb, _b_ao, _b_le, _b_ee = base_phase_caches[xi_t][_pi_r]
                     if p_st.cached_basis is not _b_cb:
                         p_st.cached_basis = _b_cb
                         p_st.cached_basis_key = _b_cbk
@@ -15413,11 +16422,15 @@ class RietveldModel:
                         p_st.cached_sf_key = _b_csfk
                     p_st.cached_pk_xo_bounds_key = _b_pk
                     p_st.cached_pk_xo_bounds = _b_pkb
+                    p_st.last_atom_overrides = _b_ao
+                    p_st.last_lam_eff = _b_le
+                    p_st.last_energies_ev = _b_ee
             elif kind == "multi_phase":
                 targets = self._multi_phase_targets[j]
                 by_xdd = {}
                 for x_i, p_i in targets:
-                    by_xdd.setdefault(x_i, []).append(p_i)
+                    if batch_set is None or x_i in batch_set:
+                        by_xdd.setdefault(x_i, []).append(p_i)
                 for x_i, p_list in by_xdd.items():
                     x_st = self.xdd_states[x_i]
                     cbs = self._eval_bkg_on_calc(x_st, extra_p)[1] if self._uses_bkg_at else None
@@ -15443,7 +16456,7 @@ class RietveldModel:
                         p_st.last_cell = _cell_b
                         p_st.last_scale = _scale_b
                         p_st.last_ctx = _ctx_b
-                        _b_cb, _b_cbk, _b_chk, _b_cck, _b_csf, _b_csfk, _b_pk, _b_pkb = base_phase_caches[x_i][p_i]
+                        _b_cb, _b_cbk, _b_chk, _b_cck, _b_csf, _b_csfk, _b_pk, _b_pkb, _b_ao, _b_le, _b_ee = base_phase_caches[x_i][p_i]
                         if p_st.cached_basis is not _b_cb:
                             p_st.cached_basis = _b_cb
                             p_st.cached_basis_key = _b_cbk
@@ -15455,42 +16468,54 @@ class RietveldModel:
                             p_st.cached_sf_key = _b_csfk
                         p_st.cached_pk_xo_bounds_key = _b_pk
                         p_st.cached_pk_xo_bounds = _b_pkb
+                        p_st.last_atom_overrides = _b_ao
+                        p_st.last_lam_eff = _b_le
+                        p_st.last_energies_ev = _b_ee
             else:
-                r_pert = self.eval_residuals(th_pert)
-                jac[:, j] = (r_pert - base_r) / step
+                if t3_global_cache is not None:
+                    col_vec = t3_global_cache.get(j)
+                    if col_vec is None:
+                        r_pert = self.eval_residuals(th_pert)
+                        col_vec = (r_pert - base_r) / step
+                        t3_global_cache[j] = col_vec
+                    jac[:, j] = col_vec[row_shift : row_shift + m]
+                else:
+                    r_pert = self.eval_residuals(th_pert)
+                    jac[:, j] = (r_pert - base_r) / step
 
         m_powder = sum(int(x.y_obs_fit.size) for x in self.xdd_states)
-        for j in self._lpsd_eq_len_cols:
-            spec = self.active_specs[j]
-            if (
-                m_powder > 0
-                and float(np.max(np.abs(jac[:m_powder, j]))) == 0.0
-            ):
-                th_j_base = float(th[j])
-                for mult_w in (0.25, 0.75, 1.5, 3.0):
-                    step_w = float(mult_w) * max(1.0, abs(th_j_base))
-                    if math.isfinite(spec.max_val) and th_j_base + step_w > spec.max_val:
-                        if not math.isfinite(spec.min_val) or th_j_base - step_w >= spec.min_val:
-                            step_w = -step_w
-                        else:
-                            avail_hi_w = spec.max_val - th_j_base
-                            avail_lo_w = th_j_base - spec.min_val
-                            step_w = avail_hi_w if avail_hi_w >= avail_lo_w else -avail_lo_w
-                    if abs(step_w) <= abs(float(steps[j])):
-                        continue
-                    th_w = th.copy()
-                    th_w[j] += step_w
-                    r_w = self.eval_residuals(th_w)
-                    col_w = (r_w[:m_powder] - base_r[:m_powder]) / step_w
-                    if float(np.max(np.abs(col_w))) > 0.0:
-                        jac[:m_powder, j] = col_w
-                        need_python_restore = True
-                        break
-        if self.scr_bundle is not None and self.scr_bundle.m_tot > 0:
-            jac[m_powder:, :] = self.scr_bundle.eval_jacobian_block(th, del_approx=self.config.del_approx)
+        if batch_set is None:
+            for j in self._lpsd_eq_len_cols:
+                spec = self.active_specs[j]
+                if (
+                    m_powder > 0
+                    and float(np.max(np.abs(jac[:m_powder, j]))) == 0.0
+                ):
+                    th_j_base = float(th[j])
+                    for mult_w in (0.25, 0.75, 1.5, 3.0):
+                        step_w = float(mult_w) * max(1.0, abs(th_j_base))
+                        if math.isfinite(spec.max_val) and th_j_base + step_w > spec.max_val:
+                            if not math.isfinite(spec.min_val) or th_j_base - step_w >= spec.min_val:
+                                step_w = -step_w
+                            else:
+                                avail_hi_w = spec.max_val - th_j_base
+                                avail_lo_w = th_j_base - spec.min_val
+                                step_w = avail_hi_w if avail_hi_w >= avail_lo_w else -avail_lo_w
+                        if abs(step_w) <= abs(float(steps[j])):
+                            continue
+                        th_w = th.copy()
+                        th_w[j] += step_w
+                        r_w = self.eval_residuals(th_w)
+                        col_w = (r_w[:m_powder] - base_r[:m_powder]) / step_w
+                        if float(np.max(np.abs(col_w))) > 0.0:
+                            jac[:m_powder, j] = col_w
+                            need_python_restore = True
+                            break
+            if self.scr_bundle is not None and self.scr_bundle.m_tot > 0:
+                jac[m_powder:, :] = self.scr_bundle.eval_jacobian_block(th, del_approx=self.config.del_approx)
 
         # Restore baseline synced values and caches cleanly
-        if need_python_restore or (self.scr_bundle is not None and self.scr_bundle.m_tot > 0):
+        if need_python_restore or (batch_set is None and self.scr_bundle is not None and self.scr_bundle.m_tot > 0):
             _ensure_full_snapshots()
             self._sync_doc_values(th)
             for xi, x_st in enumerate(self.xdd_states):
@@ -15507,7 +16532,7 @@ class RietveldModel:
                     p_st.last_cell = cell_b
                     p_st.last_scale = scale_b
                     p_st.last_ctx = ctx_b
-                    _b_cb, _b_cbk, _b_chk, _b_cck, _b_csf, _b_csfk, _b_pk, _b_pkb = base_phase_caches[xi][pi]
+                    _b_cb, _b_cbk, _b_chk, _b_cck, _b_csf, _b_csfk, _b_pk, _b_pkb, _b_ao, _b_le, _b_ee = base_phase_caches[xi][pi]
                     p_st.cached_basis = _b_cb
                     p_st.cached_basis_key = _b_cbk
                     p_st.cached_hkls = _b_chk
@@ -15516,6 +16541,9 @@ class RietveldModel:
                     p_st.cached_sf_key = _b_csfk
                     p_st.cached_pk_xo_bounds_key = _b_pk
                     p_st.cached_pk_xo_bounds = _b_pkb
+                    p_st.last_atom_overrides = _b_ao
+                    p_st.last_lam_eff = _b_le
+                    p_st.last_energies_ev = _b_ee
         self._last_residuals_theta = th.copy()
         self._last_residuals_vec = base_r
         self._last_id_vals = id_vals_0
@@ -15523,6 +16551,215 @@ class RietveldModel:
         self._last_residuals_lebail_epoch = self._lebail_epoch
         self._last_residuals_native = cur_nat
         return jac
+
+    def eval_normal_eqs(
+        self,
+        theta: np.ndarray,
+        weights: np.ndarray,
+        residuals: np.ndarray,
+        *,
+        need_a: bool = True,
+        need_g: bool = True,
+        need_diag: bool = True,
+        batch_mb: float = 768.0,
+    ) -> tuple[np.ndarray | None, np.ndarray, np.ndarray]:
+        """Assemble normal equations `(A, g, diag)` via contiguous XDD batches to cap peak RSS."""
+        if self._should_stop is not None and self._should_stop():
+            raise SolverCancelled()
+        th = np.asarray(theta, dtype=np.float64)
+        w_arr = np.asarray(weights, dtype=np.float64)
+        r_arr = np.asarray(residuals, dtype=np.float64)
+        p = len(self.active_specs)
+        m_powder = sum(int(x.y_obs_fit.size) for x in self.xdd_states)
+        m_scr = int(self.scr_bundle.m_tot) if self.scr_bundle is not None else 0
+        m_tot = m_powder + m_scr
+        if p == 0 or m_tot == 0:
+            return (
+                np.zeros((p, p), dtype=np.float64) if need_a else None,
+                np.zeros(p, dtype=np.float64),
+                np.zeros(p, dtype=np.float64),
+            )
+
+        native_solver = _get_native_solver_rietveld()
+        if self._lpsd_eq_len_cols or len(self.xdd_states) <= 1:
+            j_full = self.eval_jacobian(th)
+            w_safe = np.where(np.isfinite(w_arr) & (w_arr > 0.0), w_arr, 0.0)
+            if need_a:
+                if native_solver is not None and j_full.shape[0] > 0:
+                    a_out, g_out, d_out, *_ = native_solver.assemble_normal_eqs(
+                        np.ascontiguousarray(j_full, dtype=np.float64),
+                        np.ascontiguousarray(r_arr, dtype=np.float64) if need_g else None,
+                        np.ascontiguousarray(w_arr, dtype=np.float64),
+                        0.0,
+                        100.0,
+                        False,
+                        -1.0,
+                        True,
+                    )
+                    if not need_g:
+                        g_out = np.zeros(p, dtype=np.float64)
+                    if not need_diag:
+                        d_out = np.zeros(p, dtype=np.float64)
+                    return a_out, g_out, d_out
+                from crystra.solver.sparse_a import build_normal_matrix
+
+                a_mat_f, _ = build_normal_matrix(
+                    j_full,
+                    weights=w_safe,
+                    element_tol=0.0,
+                    percent_zeros_threshold=100.0,
+                    approximate_a=False,
+                    memory_limit_mb=128.0,
+                )
+                a_out_f = np.asarray(a_mat_f, dtype=np.float64)
+                g_out_f = (j_full.T @ (w_safe * r_arr)) if need_g else np.zeros(p, dtype=np.float64)
+                d_out_f = np.einsum("i,ij,ij->j", w_safe, j_full, j_full) if need_diag else np.zeros(p, dtype=np.float64)
+                return a_out_f, g_out_f, d_out_f
+            g_out_n = (j_full.T @ (w_safe * r_arr)) if need_g else np.zeros(p, dtype=np.float64)
+            d_out_n = np.einsum("i,ij,ij->j", w_safe, j_full, j_full) if need_diag else np.zeros(p, dtype=np.float64)
+            return None, g_out_n, d_out_n
+
+        cur_nat = native_solver is not None
+        _res_cache_hit = (
+            self._last_residuals_vec is not None
+            and self._last_residuals_theta is not None
+            and self._last_residuals_lebail_epoch == self._lebail_epoch
+            and self._last_residuals_native == cur_nat
+            and self._last_residuals_theta.shape == th.shape
+            and np.array_equal(self._last_residuals_theta, th)
+            and all(
+                x.cached_bkg is not None
+                and x.cached_bkg.shape == x.x_calc.shape
+                and len(x.cached_phase_curves_work) == len(x.phases)
+                and all(pw.shape == x.x_work.shape for pw in x.cached_phase_curves_work)
+                for x in self.xdd_states
+            )
+        )
+        if not _res_cache_hit:
+            self.eval_residuals(th)
+
+        max_batch_rows = max(1, int(float(batch_mb) * 1024.0 * 1024.0) // (8 * max(1, p)))
+        batches: list[tuple[list[int], int, int]] = []
+        cur_xdds: list[int] = []
+        cur_lo = 0
+        cur_rows = 0
+        off = 0
+        for x_st in self.xdd_states:
+            nx_m = int(x_st.y_obs_fit.size)
+            if cur_xdds and cur_rows + nx_m > max_batch_rows:
+                batches.append((cur_xdds, cur_lo, cur_lo + cur_rows))
+                cur_xdds = []
+                cur_lo = off
+                cur_rows = 0
+            cur_xdds.append(x_st.xdd_idx)
+            cur_rows += nx_m
+            off += nx_m
+        if cur_xdds:
+            batches.append((cur_xdds, cur_lo, cur_lo + cur_rows))
+
+        max_blk_rows = max((hi - lo) for _, lo, hi in batches) if batches else 0
+        jac_blk = np.empty((max_blk_rows, p), dtype=np.float64) if max_blk_rows > 0 else np.empty((0, p), dtype=np.float64)
+        a_total = np.zeros((p, p), dtype=np.float64) if need_a else None
+        g_total = np.zeros(p, dtype=np.float64)
+        diag_total = np.zeros(p, dtype=np.float64)
+        w_safe_all = np.where(np.isfinite(w_arr) & (w_arr > 0.0), w_arr, 0.0)
+        t3_cache: dict[int, np.ndarray] = {}
+
+        for batch_xdds, row_lo_b, row_hi_b in batches:
+            m_blk = row_hi_b - row_lo_b
+            if m_blk <= 0:
+                continue
+            jac_view = jac_blk[:m_blk]
+            jac_view.fill(0.0)
+            self._eval_jacobian_impl(
+                th,
+                xdd_indices=batch_xdds,
+                jac_out=jac_view,
+                row_shift=row_lo_b,
+                t3_global_cache=t3_cache,
+            )
+            w_b = w_arr[row_lo_b:row_hi_b]
+            r_b = r_arr[row_lo_b:row_hi_b]
+            if need_a:
+                assert a_total is not None
+                if native_solver is not None:
+                    a_b, g_b, d_b, *_ = native_solver.assemble_normal_eqs(
+                        jac_view,
+                        np.ascontiguousarray(r_b, dtype=np.float64) if need_g else None,
+                        np.ascontiguousarray(w_b, dtype=np.float64),
+                        0.0,
+                        100.0,
+                        False,
+                        -1.0,
+                        True,
+                    )
+                    a_total += a_b
+                    if need_g:
+                        g_total += g_b
+                    if need_diag:
+                        diag_total += d_b
+                else:
+                    from crystra.solver.sparse_a import build_normal_matrix
+
+                    w_safe_b = w_safe_all[row_lo_b:row_hi_b]
+                    a_b, _ = build_normal_matrix(
+                        jac_view,
+                        weights=w_safe_b,
+                        element_tol=0.0,
+                        percent_zeros_threshold=100.0,
+                        approximate_a=False,
+                        memory_limit_mb=128.0,
+                    )
+                    a_total += np.asarray(a_b, dtype=np.float64)
+                    if need_g:
+                        g_total += jac_view.T @ (w_safe_b * r_b)
+                    if need_diag:
+                        diag_total += np.einsum("i,ij,ij->j", w_safe_b, jac_view, jac_view)
+            else:
+                w_safe_b = w_safe_all[row_lo_b:row_hi_b]
+                if need_g:
+                    g_total += jac_view.T @ (w_safe_b * r_b)
+                if need_diag:
+                    diag_total += np.einsum("i,ij,ij->j", w_safe_b, jac_view, jac_view)
+
+        if self.scr_bundle is not None and m_scr > 0:
+            j_scr = self.scr_bundle.eval_jacobian_block(th, del_approx=self.config.del_approx)
+            w_scr = w_safe_all[m_powder:]
+            r_scr = r_arr[m_powder:]
+            if need_a:
+                assert a_total is not None
+                if native_solver is not None:
+                    a_s, g_s, d_s, *_ = native_solver.assemble_normal_eqs(
+                        np.ascontiguousarray(j_scr, dtype=np.float64),
+                        np.ascontiguousarray(r_scr, dtype=np.float64) if need_g else None,
+                        np.ascontiguousarray(w_arr[m_powder:], dtype=np.float64),
+                        0.0,
+                        100.0,
+                        False,
+                        -1.0,
+                        True,
+                    )
+                    a_total += a_s
+                    if need_g:
+                        g_total += g_s
+                    if need_diag:
+                        diag_total += d_s
+                else:
+                    jw_s = np.sqrt(w_scr)[:, None] * j_scr
+                    a_total += jw_s.T @ jw_s
+                    if need_g:
+                        g_total += j_scr.T @ (w_scr * r_scr)
+                    if need_diag:
+                        diag_total += np.einsum("ij,ij->j", jw_s, jw_s)
+            else:
+                if need_g:
+                    g_total += j_scr.T @ (w_scr * r_scr)
+                if need_diag:
+                    diag_total += np.einsum("i,ij,ij->j", w_scr, j_scr, j_scr)
+            self._sync_doc_values(th)
+
+        t3_cache.clear()
+        return a_total, g_total, diag_total
 
     def eval_yobs(self) -> np.ndarray:
         parts = [x.y_obs_fit for x in self.xdd_states]
@@ -15702,6 +16939,7 @@ class RietveldModel:
             eval_bkg=self.eval_bkg,
             eval_weights_for_theta=self.eval_weights_for_theta,
             eval_jacobian=self.eval_jacobian,
+            eval_normal_eqs=self.eval_normal_eqs,
             doc=self.doc,
             config=self.config,
             unrefined_params=self.unrefined_specs,
@@ -16352,6 +17590,9 @@ def _finalize_refinement_result(
                     sp_ids_r,  # type: ignore[arg-type]
                     doc=doc,
                 )
+            merged_nm: dict[str, Any] = dict(extra_state)
+            merged_nm.update(rs_eval.named_values)
+            _fin_ctx_cache: dict[tuple[int, int], Any] = {}
             for pdef in doc.params.all_params:
                 if pdef.is_refined or pdef.expr is None:
                     continue
@@ -16365,25 +17606,27 @@ def _finalize_refinement_result(
                     cur = cur.parent
                 if x_st_match is None or x_st_match.xdd_idx == 0:
                     continue
-                x_res_p, yobs_cbs_p = model._xdd_eval_env(x_st_match)
-                cbs_p: dict[str, Any] = dict(yobs_cbs_p or {})
-                cbs_p.update(sg_cbs)
-                if err_cb_r is not None:
-                    cbs_p["Error"] = err_cb_r
-                merged_nm: dict[str, Any] = dict(extra_state)
-                merged_nm.update(rs_eval.named_values)
-                ctx_p = build_scoped_eval_context(
-                    doc,
-                    id_values,
-                    name_overrides=merged_nm or None,
-                    scope_node=scope,
-                    reserved=x_res_p,
-                    callbacks=cbs_p or None,
-                    param_esds=name_esds_r,
-                    id_esds=id_esds_r,
-                )
-                setattr(ctx_p, "_solver_param_names", sp_names_r)
-                setattr(ctx_p, "_solver_param_ids", sp_ids_r)
+                _fck = (id(scope), x_st_match.xdd_idx)
+                ctx_p = _fin_ctx_cache.get(_fck)
+                if ctx_p is None:
+                    x_res_p, yobs_cbs_p = model._xdd_eval_env(x_st_match)
+                    cbs_p: dict[str, Any] = dict(yobs_cbs_p or {})
+                    cbs_p.update(sg_cbs)
+                    if err_cb_r is not None:
+                        cbs_p["Error"] = err_cb_r
+                    ctx_p = build_scoped_eval_context(
+                        doc,
+                        id_values,
+                        name_overrides=merged_nm or None,
+                        scope_node=scope,
+                        reserved=x_res_p,
+                        callbacks=cbs_p or None,
+                        param_esds=name_esds_r,
+                        id_esds=id_esds_r,
+                    )
+                    setattr(ctx_p, "_solver_param_names", sp_names_r)
+                    setattr(ctx_p, "_solver_param_ids", sp_ids_r)
+                    _fin_ctx_cache[_fck] = ctx_p
                 try:
                     val_p = float(pdef.expr.eval_float(ctx_p))
                 except ExprEvalError:
@@ -18182,6 +19425,8 @@ def solve_rietveld(
                             model.active_specs[j_pv].min_expr = None
                             model.active_specs[j_pv].max_expr = None
                             setattr(model.active_specs[j_pv], "_static_bounds_done", True)
+                        setattr(problem, "_dyn_needs_rebuild", True)
+                        setattr(problem, "_dyn_val_state", None)
                         _cfg_s1 = _copy.copy(cfg_solve)
                         _cfg_s1.iters = _stage1_iters
                         _cfg_s1.do_errors = False
@@ -18204,6 +19449,8 @@ def solve_rietveld(
                             model.active_specs[j_pv].min_expr = min_e_orig
                             model.active_specs[j_pv].max_expr = max_e_orig
                             setattr(model.active_specs[j_pv], "_static_bounds_done", s_sbd)
+                        setattr(problem, "_dyn_needs_rebuild", True)
+                        setattr(problem, "_dyn_val_state", None)
                     _cfg_s2 = _copy.copy(cfg_solve)
                     _cfg_s2.iters = max(1, int(cfg_solve.iters) - int(_res_s1.iters_run))
                     solve_res = run_lm(

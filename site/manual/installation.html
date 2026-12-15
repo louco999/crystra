@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Cross-Platform Installation — Crystra v0.1.0 User Manual</title>
+  <title>Cross-Platform Installation — Crystra v0.2.0 User Manual</title>
   <link rel="stylesheet" href="../assets/style.css" />
 </head>
 <body>
@@ -33,7 +33,7 @@
 
   <div class="docs-shell">
     <aside class="docs-sidebar" aria-label="Manual navigation">
-      <div class="docs-sidebar-title">User Manual · v0.1.0</div>
+      <div class="docs-sidebar-title">User Manual · v0.2.0</div>
       <ul class="docs-nav">
           <li><a href="index.html">1. Overview & Quick Start</a></li>
           <li><a href="installation.html" class="active">2. Installation (Win / Mac / Linux)</a></li>
@@ -45,7 +45,7 @@
       </ul>
       <div style="margin-top:18px; padding:12px 10px 0; border-top:1px solid #e2e8f0; font-size:0.82rem; color:#64748b;">
         <a href="../">&larr; Back to Bilingual Home</a><br/>
-        <a href="https://github.com/louco999/crystra/releases/tag/v0.1.0" target="_blank" rel="noopener">Download v0.1.0 Wheels</a>
+        <a href="https://github.com/louco999/crystra/releases/tag/v0.2.0" target="_blank" rel="noopener">Download v0.2.0 Release</a>
       </div>
     </aside>
 
@@ -61,9 +61,9 @@
 <h3>Option A — Standalone Windows Desktop Installer (Recommended — No Python / No Command Line)</h3>
 <p>Designed for lab users who prefer point-and-click installation without touching a terminal:</p>
 <ol>
-  <li>Download <a href="https://github.com/louco999/crystra/releases/download/v0.1.0/Crystra-0.1.0-Windows-x64-Setup.exe"><strong>Crystra-0.1.0-Windows-x64-Setup.exe</strong></a> from <a href="https://github.com/louco999/crystra/releases/tag/v0.1.0" target="_blank" rel="noopener">GitHub Releases</a>.</li>
-  <li>Double-click the installer and follow the setup wizard (per-user install by default; no Administrator rights required). It creates Desktop and Start Menu shortcuts, registers <code>.inp</code> file associations, and bundles the PyQt6 + OpenGL workbench, precompiled C++20/OpenMP native kernels, and built-in examples (<strong>File &rarr; Open Example</strong>).</li>
-  <li>Prefer a portable folder with zero installation? Download <a href="https://github.com/louco999/crystra/releases/download/v0.1.0/Crystra-0.1.0-Windows-x64-Portable.zip"><strong>Crystra-0.1.0-Windows-x64-Portable.zip</strong></a>, extract it anywhere, and double-click <code>Crystra.exe</code> (the standalone CLI <code>crystra-cli.exe</code> is bundled alongside it).</li>
+  <li>Download <a href="https://github.com/louco999/crystra/releases/download/v0.2.0/Crystra-0.2.0-Windows-x64-Setup.exe"><strong>Crystra-0.2.0-Windows-x64-Setup.exe</strong></a> from <a href="https://github.com/louco999/crystra/releases/tag/v0.2.0" target="_blank" rel="noopener">GitHub Releases</a>.</li>
+  <li>Double-click the installer and follow the setup wizard (per-user install by default; no Administrator rights required). It creates Desktop and Start Menu shortcuts, registers <code>.inp</code> file associations, and bundles the PyQt6 + OpenGL workbench, precompiled C++20/OpenMP native kernels, and all 17 categorized examples (<strong>File &rarr; Open Example</strong>).</li>
+  <li>Prefer a portable folder with zero installation? Download <a href="https://github.com/louco999/crystra/releases/download/v0.2.0/Crystra-0.2.0-Windows-x64-Portable.zip"><strong>Crystra-0.2.0-Windows-x64-Portable.zip</strong></a>, extract it anywhere, and double-click <code>Crystra.exe</code> (the standalone CLI <code>crystra-cli.exe</code> is bundled alongside it).</li>
 </ol>
 
 <h3>Option B — Prebuilt Native C++20 Python Wheel (Python 3.12 x64)</h3>
@@ -71,13 +71,13 @@
 <div class="code-wrap"><pre>python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install --upgrade pip
-pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-cp312-cp312-win_amd64.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-cp312-cp312-win_amd64.whl
 crystra info</pre></div>
 
 <h3>Option C — Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13)</h3>
 <div class="code-wrap"><pre>python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
 crystra info</pre></div>
 
 <h3>Option D — Compile C++20 Native Kernels from Source on Windows</h3>
@@ -94,7 +94,7 @@ python tools/build_native.py --verify</pre></div>
 <h3>Option A — Instant Install (Pure-Python Backend)</h3>
 <div class="code-wrap"><pre>python3 -m venv .venv &amp;&amp; source .venv/bin/activate
 pip install --upgrade pip
-pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
 crystra info</pre></div>
 
 <h3>Option B — Compile C++20 / OpenMP Native Kernels via Homebrew</h3>
@@ -123,7 +123,7 @@ sudo pacman -S --needed mesa libxkbcommon xcb-util-cursor</pre></div>
 <h3>Step 2 — Install Crystra</h3>
 <div class="code-wrap"><pre>python3 -m venv .venv &amp;&amp; source .venv/bin/activate
 pip install --upgrade pip
-pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
 crystra info</pre></div>
 
 <h3>Step 3 — Optional C++20 / OpenMP Native Build</h3>
@@ -145,21 +145,21 @@ python tools/build_native.py --verify</pre></div>
 <div class="code-wrap"><pre># Conda / Mamba
 conda create -n crystra python=3.12 -y
 conda activate crystra
-pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
 
 # Astral uv
 uv venv --python 3.12
-uv pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl</pre></div>
+uv pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl</pre></div>
 
 <h2>5. Verifying Installation &amp; Controlling Threads</h2>
 <div class="code-wrap"><pre># Inspect active backend and OpenMP threads
 crystra info
 
 # Cap threads to 2 on laptops or shared servers
-OMP_NUM_THREADS=2 crystra run examples/corundum_fpa/corundum_fpa.inp
+OMP_NUM_THREADS=2 crystra run examples/01_rietveld/corundum_fpa/corundum_fpa.inp
 
 # Force pure-Python reference backend (any OS)
-CRYSTRA_DISABLE_NATIVE=1 crystra run examples/corundum_fpa/corundum_fpa.inp</pre></div>
+CRYSTRA_DISABLE_NATIVE=1 crystra run examples/01_rietveld/corundum_fpa/corundum_fpa.inp</pre></div>
       <div class="docs-pager">
         <a href="index.html">&larr; 1. Overview & Quick Start</a>
         <a href="gui.html">3. Desktop Workbench (GUI) &rarr;</a>
@@ -169,7 +169,7 @@ CRYSTRA_DISABLE_NATIVE=1 crystra run examples/corundum_fpa/corundum_fpa.inp</pre
 
   <footer>
     <div class="container footer-inner">
-      <div><strong>Crystra v0.1.0 User Manual (English)</strong> · Apache-2.0 License</div>
+      <div><strong>Crystra v0.2.0 User Manual (English)</strong> · Apache-2.0 License</div>
       <div style="display:flex; gap:18px; flex-wrap:wrap;">
         <a href="../">Bilingual Home</a>
         <a href="installation.html">Installation</a>

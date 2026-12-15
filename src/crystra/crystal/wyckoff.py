@@ -28,6 +28,18 @@ _SG_RT_CACHE: dict[
 ] = {}
 
 
+def clear_wyckoff_caches() -> None:
+    """Clear module-level Wyckoff symmetry and ADP constraint caches at session boundaries."""
+    _SG_STAB_CACHE.clear()
+    _SG_INDEX_CACHE.clear()
+    _SG_RT_CACHE.clear()
+    _RREF_STAB_CACHE.clear()
+    _FAST_PROJ_CACHE.clear()
+    _CROSS_SG_SITE_CACHE.clear()
+    _MULT_CACHE.clear()
+    _ADP_CONSTRAINT_CACHE.clear()
+
+
 def _sg_ops_sig(sg: SpaceGroup) -> tuple[Any, ...]:
     sig = getattr(sg, "_wyckoff_ops_sig", None)
     if sig is None:
@@ -1248,6 +1260,79 @@ def constrain_adp(
     Uses right-to-left RREF on [u11, u22, u33, u12, u13, u23] so diagonal terms take
     priority as free parameters, and computes the Reynolds symmetry projector.
     """
+    if len(xyz) == 3 and float(tol) < 0.1:
+        _hi_snap = 1.0 - _SNAP_TOL
+        _v0 = float(xyz[0]) % 1.0
+        _v1 = float(xyz[1]) % 1.0
+        _v2 = float(xyz[2]) % 1.0
+        _w0 = 0.0 if (_v0 < _SNAP_TOL or _v0 > _hi_snap) else _v0
+        _w1 = 0.0 if (_v1 < _SNAP_TOL or _v1 > _hi_snap) else _v1
+        _w2 = 0.0 if (_v2 < _SNAP_TOL or _v2 > _hi_snap) else _v2
+        _, r_stack_a, t_stack_a, eye_idx_a, _, _, _ = _get_sg_rt_entry(sg)
+        n_ops_a = int(r_stack_a.shape[0])
+        tol_chk = 2.5 * float(tol)
+        is_gen_adp = False
+        id_op_fast: SymOp | None = None
+        if n_ops_a == 1 and eye_idx_a == 0:
+            is_gen_adp = True
+            id_op_fast = sg.ops[0]
+        elif 1 < n_ops_a <= 24 and eye_idx_a >= 0:
+            sg_id_a = id(sg)
+            f_entry_a = _FAST_PROJ_CACHE.get(sg_id_a)
+            if f_entry_a is None or f_entry_a[0]() is not sg:
+                if len(_FAST_PROJ_CACHE) > 64:
+                    _FAST_PROJ_CACHE.clear()
+                non_id_list_a: list[tuple[float, ...]] = []
+                for oi in range(n_ops_a):
+                    if oi == eye_idx_a:
+                        continue
+                    r_m = r_stack_a[oi]
+                    t_v = t_stack_a[oi]
+                    non_id_list_a.append(
+                        (
+                            float(r_m[0, 0]), float(r_m[0, 1]), float(r_m[0, 2]), float(t_v[0]),
+                            float(r_m[1, 0]), float(r_m[1, 1]), float(r_m[1, 2]), float(t_v[1]),
+                            float(r_m[2, 0]), float(r_m[2, 1]), float(r_m[2, 2]), float(t_v[2]),
+                        )
+                    )
+                sg_ref_a = weakref.ref(sg)
+                try:
+                    weakref.finalize(sg, _FAST_PROJ_CACHE.pop, sg_id_a, None)
+                except TypeError:
+                    pass
+                f_entry_a = (sg_ref_a, {}, tuple(non_id_list_a))
+                _FAST_PROJ_CACHE[sg_id_a] = f_entry_a
+            hit_non_id_a = False
+            for r00, r01, r02, t0, r10, r11, r12, t1, r20, r21, r22, t2 in f_entry_a[2]:
+                dx = r00 * _w0 + r01 * _w1 + r02 * _w2 + t0 - _w0
+                if abs(dx - round(dx)) < tol_chk:
+                    dy = r10 * _w0 + r11 * _w1 + r12 * _w2 + t1 - _w1
+                    if abs(dy - round(dy)) < tol_chk:
+                        dz = r20 * _w0 + r21 * _w1 + r22 * _w2 + t2 - _w2
+                        if abs(dz - round(dz)) < tol_chk:
+                            hit_non_id_a = True
+                            break
+            if not hit_non_id_a:
+                is_gen_adp = True
+                id_op_fast = sg.ops[eye_idx_a]
+        if is_gen_adp and id_op_fast is not None:
+            u6_proj_gen: np.ndarray | None = None
+            if u6 is not None:
+                u_arr_g = np.asarray(u6, dtype=np.float64)
+                if u_arr_g.shape != (6,):
+                    raise ValueError(f"u6 must have length 6, got shape {u_arr_g.shape}")
+                u6_proj_gen = u_arr_g.copy()
+            return AdpConstraintResult(
+                stabilizer_ops=[id_op_fast],
+                free_dof=6,
+                free_indices=_ADP_ALL_FREE_INDICES,
+                free_names=_ADP_NAMES,
+                basis_matrix=_EYE6,
+                projection_matrix=_EYE6,
+                constraints={},
+                u6_projected=u6_proj_gen,
+            )
+
     x_in = np.asarray(xyz, dtype=np.float64)
     if x_in.shape != (3,):
         raise ValueError(f"xyz must have length 3, got shape {x_in.shape}")

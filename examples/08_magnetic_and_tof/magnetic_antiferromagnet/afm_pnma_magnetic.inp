@@ -1,0 +1,30 @@
+/*
+   Crystra 0.2.0 - Joint Nuclear & Magnetic Neutron Diffraction Demo
+   Shubnikov Magnetic Space Group 62.441 (Pnma antiferromagnetic sublattice, |M| = 3.80 mu_B)
+*/
+iters 60
+do_errors
+
+xdd afm_pnma_magnetic.xy
+   lam ymin_on_ymax 0.0001 la 1.0 lo 2.40 lh 0.0001
+   neutron_data
+   LP_Factor(90)
+   bkg @ 160.0 0.0
+
+   str
+      phase_name Nuclear_Pnma
+      space_group Pnma
+      a @ 5.545 b @ 7.715 c @ 5.435
+      scale sc_nuc @ 0.16
+      peak_type pv pv_fwhm @ 0.35 pv_lor @ 0.25
+      site Fe1 x 0.0 y 0.0 z 0.0 occ Fe 1.0 beq 0.5
+
+   str
+      phase_name Magnetic_BNS_62_441
+      mag_space_group 62.441
+      mag_only
+      a 5.55 b 7.72 c 5.44
+      scale = sc_nuc;
+      peak_type pv pv_fwhm 0.35 pv_lor 0.25
+      site Fe_m x 0.0 y 0.0 z 0.0 occ Fe+3 1.0 beq 0.5
+         MM_CrystalAxis_Refine(mx, 2.0, !my, 0.0, !mz, 0.0, 0.36, 0.0, 0.0)

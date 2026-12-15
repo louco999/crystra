@@ -21,16 +21,25 @@ PEAK_KIND_MAP: dict[str, int] = {
 
 _FT_VM_KERNEL_CACHE: OrderedDict[Any, tuple[Any, np.ndarray, float]] = OrderedDict()
 _FT_VM_KERNEL_LOCK = threading.Lock()
-_PB_ANCHOR_PROF_CACHE: OrderedDict[tuple[Any, ...], tuple[tuple[Any, ...], np.ndarray]] = OrderedDict()
+_PB_ANCHOR_PROF_CACHE: OrderedDict[tuple[Any, ...], tuple[tuple[Any, ...], np.ndarray, int]] = OrderedDict()
 _PB_ANCHOR_PROF_LOCK = threading.Lock()
+_PB_ANCHOR_PROF_BYTES = 0
+_PB_ANCHOR_PROF_MAX_BYTES = 256 * 1024 * 1024
 
 
 def clear_native_bridge_caches() -> None:
     """Clear bounded module-global native bridge caches at session boundaries."""
+    global _PB_ANCHOR_PROF_BYTES
     with _FT_VM_KERNEL_LOCK:
         _FT_VM_KERNEL_CACHE.clear()
     with _PB_ANCHOR_PROF_LOCK:
         _PB_ANCHOR_PROF_CACHE.clear()
+        _PB_ANCHOR_PROF_BYTES = 0
+    _RFFTFREQ_CACHE.clear()
+    with _PREPACKED_FT_UD_LOCK:
+        _PREPACKED_FT_UD_CACHE.clear()
+        _PREPACKED_SLOT_CACHE.clear()
+        _PREPACKED_ALL_SLOTS_CACHE.clear()
 
 
 def get_native_physics() -> Any:
@@ -310,7 +319,7 @@ def _build_prepacked_ft_ud_csr(
 
     for (ci, ce), ce_sig_i in zip(ft_ud_encs, ce_sig_parts):
         ek = ce[0]
-        slot_key = (id(phys_mod), int(m), ridx_bytes, dx_bytes, ce_sig_i)
+        slot_key = (id(phys_mod), int(m), dx_bytes, ce_sig_i)
         with _PREPACKED_FT_UD_LOCK:
             slot_hit = _PREPACKED_SLOT_CACHE.get(slot_key)
             if slot_hit is not None:
@@ -351,94 +360,106 @@ def _build_prepacked_ft_ud_csr(
             s_meta = np.asarray(meta_u, dtype=np.float64).reshape(-1, 3)
         elif ek == "ft":
             _, vm_f, prog_f, bp_f, rs_mat_f, rngs_f, mins_f, hfk_f, _ = ce
-            if not hasattr(vm_f, "eval_batch_multi_rs"):
-                return None
             rs_m = rs_mat_f if row_idxs is None else np.ascontiguousarray(rs_mat_f[row_idxs], dtype=np.float64)
-            rngs_m = rngs_f if row_idxs is None else rngs_f[row_idxs]
-            mins_m = mins_f if row_idxs is None else mins_f[row_idxs]
+            rngs_m = np.ascontiguousarray(rngs_f if row_idxs is None else rngs_f[row_idxs], dtype=np.float64)
+            mins_m = np.ascontiguousarray(mins_f if row_idxs is None else mins_f[row_idxs], dtype=np.float64)
             if np.any(rngs_m <= 0.0) or not np.all(np.isfinite(rngs_m)):
                 return None
-            if dx_list is None:
-                dx_list = dx_arr.tolist()
-            ch_all = np.maximum(1, np.ceil(rngs_m / dx_arr).astype(np.int64)) + 4
-            min_n_all = np.maximum(64, 4 * ch_all + 1)
-            n_fft_all = np.where(min_n_all <= 1, 1, np.left_shift(1, np.ceil(np.log2(np.maximum(min_n_all, 1))).astype(np.int64)))
-            n_fft_list = n_fft_all.tolist()
-            mins_list = mins_m.tolist()
-            has_multi_ft = hasattr(phys_mod, "ft_conv_kernels_packed_from_spec_multi")
-            groups: dict[tuple[Any, ...], list[int]] = {}
-            if has_multi_ft:
-                for ri in range(m):
-                    groups.setdefault((dx_list[ri], n_fft_list[ri]), []).append(ri)
-            else:
-                for ri in range(m):
-                    groups.setdefault((dx_list[ri], n_fft_list[ri], mins_list[ri]), []).append(ri)
-            ft_offs_chunks: list[np.ndarray] = []
-            ft_w_chunks: list[np.ndarray] = []
-            ft_meta_chunks: list[np.ndarray] = []
-            ft_w_off = 0
-            ft_pk_off = 0
-            s_i32 = np.empty(m, dtype=np.int32)
-            for gkey, idx_list in groups.items():
-                dx_v = float(gkey[0])
-                n_fft_v = int(gkey[1])
-                idx_a = np.asarray(idx_list, dtype=np.intp)
-                m_g = int(idx_a.size)
-                freqs = _get_cached_rfftfreq(n_fft_v, 0.5 * dx_v)
-                n_fi = int(freqs.size)
-                rs_sub = rs_m if m_g == m else np.ascontiguousarray(rs_m[idx_a], dtype=np.float64)
-                out_t = np.empty((m_g, n_fi), dtype=np.float64)
-                if not vm_f.eval_batch_multi_rs(prog_f, bp_f, rs_sub, [freqs] if hfk_f else [], n_fi, out_t, []):
+            if hasattr(vm_f, "eval_ft_conv_kernels_packed_multi"):
+                ok_f, offs_f, w_f, meta_f = vm_f.eval_ft_conv_kernels_packed_multi(
+                    prog_f, bp_f, rs_m, dx_arr, rngs_m, mins_m, bool(hfk_f), True
+                )
+                if not ok_f:
                     return None
-                ch_sub = np.ascontiguousarray(ch_all[idx_a], dtype=np.int64)
+                s_f64 = rngs_m
+                s_i32 = np.arange(m, dtype=np.int32)
+                s_offs_rel = np.asarray(offs_f[1:], dtype=np.int64)
+                s_w = np.asarray(w_f, dtype=np.float64)
+                s_meta = np.asarray(meta_f, dtype=np.float64).reshape(-1, 3)
+            else:
+                if not hasattr(vm_f, "eval_batch_multi_rs"):
+                    return None
+                if dx_list is None:
+                    dx_list = dx_arr.tolist()
+                ch_all = np.maximum(1, np.ceil(rngs_m / dx_arr).astype(np.int64)) + 4
+                min_n_all = np.maximum(64, 4 * ch_all + 1)
+                n_fft_all = np.where(min_n_all <= 1, 1, np.left_shift(1, np.ceil(np.log2(np.maximum(min_n_all, 1))).astype(np.int64)))
+                n_fft_list = n_fft_all.tolist()
+                mins_list = mins_m.tolist()
+                has_multi_ft = hasattr(phys_mod, "ft_conv_kernels_packed_from_spec_multi")
+                groups: dict[tuple[Any, ...], list[int]] = {}
                 if has_multi_ft:
-                    min_sub = np.ascontiguousarray(mins_m[idx_a], dtype=np.float64)
-                    offs_g_p, w_flat_p, meta_p = phys_mod.ft_conv_kernels_packed_from_spec_multi(
-                        out_t, n_fft_v, ch_sub, dx_v, min_sub, True
-                    )
-                    ft_w_chunks.append(np.asarray(w_flat_p, dtype=np.float64))
-                    offs_g_np = np.asarray(offs_g_p, dtype=np.int64)
-                    ft_offs_chunks.append(offs_g_np[1:] + ft_w_off)
-                    ft_w_off += int(offs_g_np[-1])
-                    ft_meta_chunks.append(np.asarray(meta_p, dtype=np.float64).reshape(-1, 3))
-                elif hasattr(phys_mod, "ft_conv_kernels_packed_from_spec"):
-                    min_v = float(gkey[2])
-                    offs_g_p, w_flat_p, meta_p = phys_mod.ft_conv_kernels_packed_from_spec(
-                        out_t, n_fft_v, ch_sub, dx_v, min_v, True
-                    )
-                    ft_w_chunks.append(np.asarray(w_flat_p, dtype=np.float64))
-                    offs_g_np = np.asarray(offs_g_p, dtype=np.int64)
-                    ft_offs_chunks.append(offs_g_np[1:] + ft_w_off)
-                    ft_w_off += int(offs_g_np[-1])
-                    ft_meta_chunks.append(np.asarray(meta_p, dtype=np.float64).reshape(-1, 3))
+                    for ri in range(m):
+                        groups.setdefault((dx_list[ri], n_fft_list[ri]), []).append(ri)
                 else:
-                    min_v = float(gkey[2])
-                    max_ch = int(np.max(ch_sub))
-                    w_mat, origs, wlens = phys_mod.ft_conv_kernels_batch_from_spec(
-                        out_t, n_fft_v, max_ch, dx_v, min_v, True, ch_sub
-                    )
-                    out_n = int(w_mat.shape[1])
-                    all_full = bool(np.all(wlens == out_n))
-                    if all_full:
-                        ft_w_chunks.append(np.ascontiguousarray(w_mat.reshape(-1), dtype=np.float64))
-                        offs_g = np.arange(1, m_g + 1, dtype=np.int64) * out_n + ft_w_off
-                        ft_w_off += m_g * out_n
+                    for ri in range(m):
+                        groups.setdefault((dx_list[ri], n_fft_list[ri], mins_list[ri]), []).append(ri)
+                ft_offs_chunks: list[np.ndarray] = []
+                ft_w_chunks: list[np.ndarray] = []
+                ft_meta_chunks: list[np.ndarray] = []
+                ft_w_off = 0
+                ft_pk_off = 0
+                s_i32 = np.empty(m, dtype=np.int32)
+                for gkey, idx_list in groups.items():
+                    dx_v = float(gkey[0])
+                    n_fft_v = int(gkey[1])
+                    idx_a = np.asarray(idx_list, dtype=np.intp)
+                    m_g = int(idx_a.size)
+                    freqs = _get_cached_rfftfreq(n_fft_v, 0.5 * dx_v)
+                    n_fi = int(freqs.size)
+                    rs_sub = rs_m if m_g == m else np.ascontiguousarray(rs_m[idx_a], dtype=np.float64)
+                    out_t = np.empty((m_g, n_fi), dtype=np.float64)
+                    if not vm_f.eval_batch_multi_rs(prog_f, bp_f, rs_sub, [freqs] if hfk_f else [], n_fi, out_t, []):
+                        return None
+                    ch_sub = np.ascontiguousarray(ch_all[idx_a], dtype=np.int64)
+                    if has_multi_ft:
+                        min_sub = np.ascontiguousarray(mins_m[idx_a], dtype=np.float64)
+                        offs_g_p, w_flat_p, meta_p = phys_mod.ft_conv_kernels_packed_from_spec_multi(
+                            out_t, n_fft_v, ch_sub, dx_v, min_sub, True
+                        )
+                        ft_w_chunks.append(np.asarray(w_flat_p, dtype=np.float64))
+                        offs_g_np = np.asarray(offs_g_p, dtype=np.int64)
+                        ft_offs_chunks.append(offs_g_np[1:] + ft_w_off)
+                        ft_w_off += int(offs_g_np[-1])
+                        ft_meta_chunks.append(np.asarray(meta_p, dtype=np.float64).reshape(-1, 3))
+                    elif hasattr(phys_mod, "ft_conv_kernels_packed_from_spec"):
+                        min_v = float(gkey[2])
+                        offs_g_p, w_flat_p, meta_p = phys_mod.ft_conv_kernels_packed_from_spec(
+                            out_t, n_fft_v, ch_sub, dx_v, min_v, True
+                        )
+                        ft_w_chunks.append(np.asarray(w_flat_p, dtype=np.float64))
+                        offs_g_np = np.asarray(offs_g_p, dtype=np.int64)
+                        ft_offs_chunks.append(offs_g_np[1:] + ft_w_off)
+                        ft_w_off += int(offs_g_np[-1])
+                        ft_meta_chunks.append(np.asarray(meta_p, dtype=np.float64).reshape(-1, 3))
                     else:
-                        wl_np = np.asarray(wlens, dtype=np.int64)
-                        offs_g = np.cumsum(wl_np) + ft_w_off
-                        ft_w_off += int(offs_g[-1] - ft_w_off)
-                        for r_g in range(m_g):
-                            ft_w_chunks.append(np.ascontiguousarray(w_mat[r_g, : int(wl_np[r_g])], dtype=np.float64))
-                    ft_offs_chunks.append(offs_g)
-                    meta_g = np.ones((m_g, 3), dtype=np.float64)
-                    meta_g[:, 0] = np.asarray(origs, dtype=np.float64)
-                    ft_meta_chunks.append(meta_g)
-                s_i32[idx_a] = ft_pk_off + np.arange(m_g, dtype=np.int32)
-                ft_pk_off += m_g
-            s_f64 = np.ascontiguousarray(rngs_m, dtype=np.float64)
-            s_offs_rel = np.ascontiguousarray(np.concatenate(ft_offs_chunks), dtype=np.int64)
-            s_w = np.ascontiguousarray(np.concatenate(ft_w_chunks), dtype=np.float64) if ft_w_chunks else np.empty(0, dtype=np.float64)
-            s_meta = np.ascontiguousarray(np.vstack(ft_meta_chunks), dtype=np.float64)
+                        min_v = float(gkey[2])
+                        max_ch = int(np.max(ch_sub))
+                        w_mat, origs, wlens = phys_mod.ft_conv_kernels_batch_from_spec(
+                            out_t, n_fft_v, max_ch, dx_v, min_v, True, ch_sub
+                        )
+                        out_n = int(w_mat.shape[1])
+                        all_full = bool(np.all(wlens == out_n))
+                        if all_full:
+                            ft_w_chunks.append(np.ascontiguousarray(w_mat.reshape(-1), dtype=np.float64))
+                            offs_g = np.arange(1, m_g + 1, dtype=np.int64) * out_n + ft_w_off
+                            ft_w_off += m_g * out_n
+                        else:
+                            wl_np = np.asarray(wlens, dtype=np.int64)
+                            offs_g = np.cumsum(wl_np) + ft_w_off
+                            ft_w_off += int(offs_g[-1] - ft_w_off)
+                            for r_g in range(m_g):
+                                ft_w_chunks.append(np.ascontiguousarray(w_mat[r_g, : int(wl_np[r_g])], dtype=np.float64))
+                        ft_offs_chunks.append(offs_g)
+                        meta_g = np.ones((m_g, 3), dtype=np.float64)
+                        meta_g[:, 0] = np.asarray(origs, dtype=np.float64)
+                        ft_meta_chunks.append(meta_g)
+                    s_i32[idx_a] = ft_pk_off + np.arange(m_g, dtype=np.int32)
+                    ft_pk_off += m_g
+                s_f64 = np.ascontiguousarray(rngs_m, dtype=np.float64)
+                s_offs_rel = ft_offs_chunks[0] if len(ft_offs_chunks) == 1 else np.ascontiguousarray(np.concatenate(ft_offs_chunks), dtype=np.int64)
+                s_w = ft_w_chunks[0] if len(ft_w_chunks) == 1 else (np.ascontiguousarray(np.concatenate(ft_w_chunks), dtype=np.float64) if ft_w_chunks else np.empty(0, dtype=np.float64))
+                s_meta = ft_meta_chunks[0] if len(ft_meta_chunks) == 1 else np.ascontiguousarray(np.vstack(ft_meta_chunks), dtype=np.float64)
         else:
             continue
 
@@ -1613,7 +1634,7 @@ def populate_peak_buffer_anchors_native(
     with _PB_ANCHOR_PROF_LOCK:
         _pb_hit = _PB_ANCHOR_PROF_CACHE.get(_pb_ckey)
         if _pb_hit is not None:
-            _prev_sig, _prev_pm = _pb_hit
+            _prev_sig, _prev_pm, _ = _pb_hit
             if len(_prev_sig) == len(_pb_arr_sig) and all(np.array_equal(a, b) for a, b in zip(_pb_arr_sig, _prev_sig)):
                 _PB_ANCHOR_PROF_CACHE.move_to_end(_pb_ckey)
                 prof_mat = _prev_pm
@@ -1652,10 +1673,22 @@ def populate_peak_buffer_anchors_native(
             dtype=np.float64,
         )
         prof_mat.setflags(write=False)
-        with _PB_ANCHOR_PROF_LOCK:
-            _PB_ANCHOR_PROF_CACHE[_pb_ckey] = (_pb_arr_sig, prof_mat)
-            if len(_PB_ANCHOR_PROF_CACHE) > 64:
-                _PB_ANCHOR_PROF_CACHE.popitem(last=False)
+        _entry_bytes = int(prof_mat.nbytes) + sum(
+            int(a.nbytes) for a in _pb_arr_sig if isinstance(a, np.ndarray)
+        )
+        if _entry_bytes <= _PB_ANCHOR_PROF_MAX_BYTES:
+            global _PB_ANCHOR_PROF_BYTES
+            with _PB_ANCHOR_PROF_LOCK:
+                _old_ent = _PB_ANCHOR_PROF_CACHE.pop(_pb_ckey, None)
+                if _old_ent is not None:
+                    _PB_ANCHOR_PROF_BYTES -= _old_ent[2]
+                _PB_ANCHOR_PROF_CACHE[_pb_ckey] = (_pb_arr_sig, prof_mat, _entry_bytes)
+                _PB_ANCHOR_PROF_BYTES += _entry_bytes
+                while _PB_ANCHOR_PROF_CACHE and (
+                    len(_PB_ANCHOR_PROF_CACHE) > 512 or _PB_ANCHOR_PROF_BYTES > _PB_ANCHOR_PROF_MAX_BYTES
+                ):
+                    _, _ev_ent = _PB_ANCHOR_PROF_CACHE.popitem(last=False)
+                    _PB_ANCHOR_PROF_BYTES -= _ev_ent[2]
 
     _fast_kr_cur = getattr(pb, "_fast_k_to_row", None)
     was_empty = (len(pb._entries) == 0 and _fast_kr_cur is None)

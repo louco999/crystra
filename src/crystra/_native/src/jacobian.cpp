@@ -2345,13 +2345,17 @@ void eval_unbuf_fd_cols_native(
         && (base_in.peak_kind == PeakKind::FP || base_in.peak_kind == PeakKind::PV)
     ) {
         const std::size_t n_ops_tot = (n_r > 0) ? static_cast<std::size_t>(op_offs_arr.data()[n_r]) : 0;
-        bool has_stack_op = false, has_exp_op = false, has_other_instr = false;
+        bool has_stack_op = false, has_exp_op = false, has_other_instr = false, has_pre_kern = false;
         for (std::size_t oi = 0; oi < n_ops_tot; ++oi) {
             const auto k = static_cast<ConvOpKind>(base_in.op_kinds[oi]);
             if (k == ConvOpKind::EXP_CONV_CONST) has_exp_op = true;
             else if (k == ConvOpKind::STACK_PUSH || k == ConvOpKind::STACK_BRING_2ND
                      || k == ConvOpKind::STACK_ADD_POP || k == ConvOpKind::STACK_SCALE_TOP
                      || k == ConvOpKind::STACK_SET_AREA) has_stack_op = true;
+            else if (k == ConvOpKind::PRECOMPUTED_KERNEL) {
+                has_pre_kern = true;
+                has_other_instr = true;
+            }
             else if (k != ConvOpKind::GAUSS && k != ConvOpKind::LOR && k != ConvOpKind::HAT) has_other_instr = true;
         }
         if (has_stack_op && has_exp_op && !has_other_instr) {
@@ -2364,12 +2368,11 @@ void eval_unbuf_fd_cols_native(
                     break;
                 }
             }
-            if (all_have_em) {
+            if (all_have_em && !has_pre_kern) {
                 for (std::size_t oi = 0; oi < n_ops_tot; ++oi) {
                     if (
                         base_in.op_kinds[oi] == static_cast<std::int32_t>(ConvOpKind::CIRCLES_CONV)
                         || base_in.op_kinds[oi] == static_cast<std::int32_t>(ConvOpKind::AXIAL_CONV)
-                        || base_in.op_kinds[oi] == static_cast<std::int32_t>(ConvOpKind::PRECOMPUTED_KERNEL)
                     ) {
                         use_core_tail_approx = true;
                         break;
@@ -2480,10 +2483,13 @@ void eval_unbuf_fd_cols_native(
             if (ev_pre_spans_ptr != nullptr) {
                 const std::int64_t* sa_p = ev_pre_spans_ptr + a * 4;
                 const std::int64_t* sb_p = ev_pre_spans_ptr + b * 4;
+                if (sa_p[0] == sb_p[0] && sa_p[1] == sb_p[1] && sa_p[2] == sb_p[2] && sa_p[3] == sb_p[3]) {
+                    return true;
+                }
                 const std::int64_t na_p = sa_p[3];
                 const std::int64_t nb_p = sb_p[3];
                 if (na_p != nb_p) return false;
-                if (na_p > 0 && (sa_p[0] != sb_p[0] || sa_p[1] != sb_p[1] || sa_p[2] != sb_p[2])) {
+                if (na_p > 0) {
                     const std::int64_t* oa = ev_pre_offs_ptr + sa_p[0];
                     const std::int64_t* ob = ev_pre_offs_ptr + sb_p[0];
                     if (std::memcmp(oa, ob, static_cast<std::size_t>(na_p + 1) * sizeof(std::int64_t)) != 0) return false;
@@ -2502,6 +2508,23 @@ void eval_unbuf_fd_cols_native(
             }
             return true;
         };
+
+        struct PreSpanKey {
+            std::int64_t o0, w0, m0, n_pe;
+            bool operator==(const PreSpanKey& o) const noexcept {
+                return o0 == o.o0 && w0 == o.w0 && m0 == o.m0 && n_pe == o.n_pe;
+            }
+        };
+        struct PreSpanHash {
+            std::size_t operator()(const PreSpanKey& k) const noexcept {
+                std::uint64_t x = static_cast<std::uint64_t>(k.o0) * 0x9e3779b97f4a7c15ULL;
+                x ^= static_cast<std::uint64_t>(k.w0) * 0xbf58476d1ce4e5b9ULL;
+                x ^= static_cast<std::uint64_t>(k.m0) * 0x94d049bb133111ebULL;
+                x ^= static_cast<std::uint64_t>(k.n_pe) * 0x517cc1b727220a95ULL;
+                return static_cast<std::size_t>(x ^ (x >> 32));
+            }
+        };
+        std::unordered_map<PreSpanKey, std::uint64_t, PreSpanHash> pre_hash_memo;
 
         std::vector<std::vector<std::size_t>> groups;
         groups.reserve(n_evals);
@@ -2527,16 +2550,27 @@ void eval_unbuf_fd_cols_native(
                 h = hash_bytes(h, ev_wppm_params_ptr + e * ev_wppm_stride, ev_wppm_stride * sizeof(double));
             }
             if (ev_pre_spans_ptr != nullptr) {
-                const std::int64_t n_pe = ev_pre_spans_ptr[e * 4 + 3];
-                h = hash_bytes(h, &n_pe, sizeof(n_pe));
-                if (n_pe > 0) {
-                    const std::int64_t* oe = ev_pre_offs_ptr + ev_pre_spans_ptr[e * 4 + 0];
-                    const std::size_t we_len = static_cast<std::size_t>(oe[n_pe]);
-                    h = hash_bytes(h, ev_pre_meta_ptr + ev_pre_spans_ptr[e * 4 + 2] * 3, static_cast<std::size_t>(n_pe) * 3 * sizeof(double));
-                    if (we_len > 0) {
-                        h = hash_bytes(h, ev_pre_weights_ptr + ev_pre_spans_ptr[e * 4 + 1], we_len * sizeof(double));
+                const std::int64_t* sp = ev_pre_spans_ptr + e * 4;
+                const PreSpanKey psk{sp[0], sp[1], sp[2], sp[3]};
+                auto it_ph = pre_hash_memo.find(psk);
+                std::uint64_t pre_h = 0;
+                if (it_ph != pre_hash_memo.end()) {
+                    pre_h = it_ph->second;
+                } else {
+                    pre_h = 14695981039346656037ULL;
+                    pre_h = hash_bytes(pre_h, &psk.n_pe, sizeof(psk.n_pe));
+                    if (psk.n_pe > 0) {
+                        const std::int64_t* oe = ev_pre_offs_ptr + psk.o0;
+                        const std::size_t we_len = static_cast<std::size_t>(oe[psk.n_pe]);
+                        pre_h = hash_bytes(pre_h, ev_pre_meta_ptr + psk.m0 * 3, static_cast<std::size_t>(psk.n_pe) * 3 * sizeof(double));
+                        if (we_len > 0) {
+                            pre_h = hash_bytes(pre_h, ev_pre_weights_ptr + psk.w0, we_len * sizeof(double));
+                        }
                     }
+                    pre_hash_memo.emplace(psk, pre_h);
                 }
+                h ^= pre_h;
+                h *= 1099511628211ULL;
             }
             auto& bvec = buckets[h];
             std::size_t found_g = std::numeric_limits<std::size_t>::max();
@@ -2612,7 +2646,7 @@ void eval_unbuf_fd_cols_native(
             && can_omp
             && n_groups * n_r >= static_cast<std::size_t>(nthreads)
             && n_bytes_tls <= 128ULL * 1024ULL * 1024ULL
-            && (_has_cell_sl_pre || n_groups < static_cast<std::size_t>(2 * nthreads))
+            && (_has_cell_sl_pre || n_groups < static_cast<std::size_t>(2 * nthreads) || (ev_pre_spans_ptr != nullptr && n_groups <= 24))
         );
         if (!use_flat_omp && n_groups > 0 && can_omp && n_groups >= static_cast<std::size_t>(2 * nthreads)) {
 #pragma omp parallel for num_threads(nthreads) schedule(dynamic, 1)

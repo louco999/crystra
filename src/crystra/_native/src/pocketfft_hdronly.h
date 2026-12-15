@@ -361,14 +361,291 @@ inline const BluesteinPlan& get_bluestein_plan(std::size_t n) {
     return inserted->second;
 }
 
-// Mixed-radix recursive out-of-place Stockham/Cooley-Tukey for small prime factors (2, 3, 5)
-// and Bluestein fallback for large prime factors.
-inline void fft_arbitrary_1d_depth(
+struct Stockham5SmoothPlan {
+    struct Stage {
+        std::size_t radix = 2;
+        std::size_t m = 1;
+        std::size_t q = 1;
+        // Up to (radix - 1) twiddle vectors stored packed as [r * m + p] for r = 1 .. radix-1
+        std::vector<double> tw_re;
+        std::vector<double> tw_im_fwd;
+    };
+    std::size_t n = 0;
+    std::vector<Stage> stages;
+};
+
+inline const Stockham5SmoothPlan& get_stockham_5smooth_plan(std::size_t n) {
+    thread_local std::unordered_map<std::size_t, Stockham5SmoothPlan> cache;
+    auto it = cache.find(n);
+    if (it != cache.end()) {
+        return it->second;
+    }
+    Stockham5SmoothPlan plan;
+    plan.n = n;
+    std::size_t rem = n;
+    std::size_t m = 1;
+    // Match exact radix selection order of recursive decomposition: 4, 3, 5, 2
+    std::vector<std::size_t> radices;
+    while (rem > 1) {
+        std::size_t r = 2;
+        if (rem % 4 == 0) {
+            r = 4;
+        } else if (rem % 3 == 0) {
+            r = 3;
+        } else if (rem % 5 == 0) {
+            r = 5;
+        } else {
+            r = 2;
+        }
+        radices.push_back(r);
+        rem /= r;
+    }
+    // Reverse so Stockham executes bottom-up from m=1 (innermost leaf) up to m=n/r0
+    for (std::size_t idx = radices.size(); idx-- > 0;) {
+        const std::size_t radix = radices[idx];
+        Stockham5SmoothPlan::Stage st;
+        st.radix = radix;
+        st.m = m;
+        st.q = n / (m * radix);
+        if (m > 1) {
+            st.tw_re.resize((radix - 1) * m);
+            st.tw_im_fwd.resize((radix - 1) * m);
+            const double ang_base = -kTwoPi / static_cast<double>(m * radix);
+            for (std::size_t r = 1; r < radix; ++r) {
+                const double ang_r = ang_base * static_cast<double>(r);
+                double* re_p = st.tw_re.data() + (r - 1) * m;
+                double* im_p = st.tw_im_fwd.data() + (r - 1) * m;
+                for (std::size_t p = 0; p < m; ++p) {
+                    const double a = ang_r * static_cast<double>(p);
+                    re_p[p] = std::cos(a);
+                    im_p[p] = std::sin(a);
+                }
+            }
+        }
+        plan.stages.push_back(std::move(st));
+        m *= radix;
+    }
+    auto [ins, _] = cache.emplace(n, std::move(plan));
+    return ins->second;
+}
+
+inline void fft_5smooth_flat(
+    const std::complex<double>* in,
+    std::complex<double>* out,
+    std::size_t n,
+    bool forward
+) {
+    thread_local std::vector<double> a_re, a_im, b_re, b_im;
+    if (a_re.size() < n) {
+        a_re.resize(n);
+        a_im.resize(n);
+        b_re.resize(n);
+        b_im.resize(n);
+    }
+
+    double* __restrict in_re = a_re.data();
+    double* __restrict in_im = a_im.data();
+    double* __restrict out_re = b_re.data();
+    double* __restrict out_im = b_im.data();
+
+    const double* __restrict src_d = reinterpret_cast<const double*>(in);
+    for (std::size_t i = 0; i < n; ++i) {
+        in_re[i] = src_d[2 * i];
+        in_im[i] = src_d[2 * i + 1];
+    }
+
+    const auto& plan = get_stockham_5smooth_plan(n);
+    const double sgn = forward ? 1.0 : -1.0;
+    constexpr double kSqrt3Half = 0.86602540378443864676372317075294;
+    constexpr double kCos2Pi5 = 0.30901699437494742410229341718282;
+    constexpr double kCos4Pi5 = -0.80901699437494742410229341718282;
+    constexpr double kSin2Pi5 = 0.95105651629515357211643933337938;
+    constexpr double kSin4Pi5 = 0.58778525229247312916870595463907;
+
+    for (const auto& st : plan.stages) {
+        const std::size_t radix = st.radix;
+        const std::size_t m = st.m;
+        const std::size_t q = st.q;
+        if (radix == 2) {
+            const std::size_t q2 = 2 * q;
+            const std::size_t mq = m * q;
+            const double* __restrict w1r_p = (m > 1) ? st.tw_re.data() : nullptr;
+            const double* __restrict w1i_p = (m > 1) ? st.tw_im_fwd.data() : nullptr;
+            for (std::size_t p = 0; p < m; ++p) {
+                const double wr = (m > 1) ? w1r_p[p] : 1.0;
+                const double wi = (m > 1) ? (sgn * w1i_p[p]) : 0.0;
+                const double* __restrict xr0 = in_re + p * q2;
+                const double* __restrict xi0 = in_im + p * q2;
+                const double* __restrict xr1 = xr0 + q;
+                const double* __restrict xi1 = xi0 + q;
+                double* __restrict yr0 = out_re + p * q;
+                double* __restrict yi0 = out_im + p * q;
+                double* __restrict yr1 = yr0 + mq;
+                double* __restrict yi1 = yi0 + mq;
+                for (std::size_t j = 0; j < q; ++j) {
+                    const double ur = xr0[j], ui = xi0[j];
+                    const double b1r = xr1[j], b1i = xi1[j];
+                    const double vr = b1r * wr - b1i * wi;
+                    const double vi = b1r * wi + b1i * wr;
+                    yr0[j] = ur + vr; yi0[j] = ui + vi;
+                    yr1[j] = ur - vr; yi1[j] = ui - vi;
+                }
+            }
+        } else if (radix == 4) {
+            const std::size_t q4 = 4 * q;
+            const std::size_t mq = m * q;
+            const std::size_t m2q = 2 * mq;
+            const std::size_t m3q = 3 * mq;
+            const double* __restrict w1r_p = (m > 1) ? st.tw_re.data() : nullptr;
+            const double* __restrict w1i_p = (m > 1) ? st.tw_im_fwd.data() : nullptr;
+            const double* __restrict w2r_p = (m > 1) ? (w1r_p + m) : nullptr;
+            const double* __restrict w2i_p = (m > 1) ? (w1i_p + m) : nullptr;
+            const double* __restrict w3r_p = (m > 1) ? (w1r_p + 2 * m) : nullptr;
+            const double* __restrict w3i_p = (m > 1) ? (w1i_p + 2 * m) : nullptr;
+            for (std::size_t p = 0; p < m; ++p) {
+                const double w1r = (m > 1) ? w1r_p[p] : 1.0, w1i = (m > 1) ? (sgn * w1i_p[p]) : 0.0;
+                const double w2r = (m > 1) ? w2r_p[p] : 1.0, w2i = (m > 1) ? (sgn * w2i_p[p]) : 0.0;
+                const double w3r = (m > 1) ? w3r_p[p] : 1.0, w3i = (m > 1) ? (sgn * w3i_p[p]) : 0.0;
+                const double* __restrict xr0 = in_re + p * q4;
+                const double* __restrict xi0 = in_im + p * q4;
+                const double* __restrict xr1 = xr0 + q, * __restrict xi1 = xi0 + q;
+                const double* __restrict xr2 = xr0 + 2 * q, * __restrict xi2 = xi0 + 2 * q;
+                const double* __restrict xr3 = xr0 + 3 * q, * __restrict xi3 = xi0 + 3 * q;
+                double* __restrict yr0 = out_re + p * q, * __restrict yi0 = out_im + p * q;
+                double* __restrict yr1 = yr0 + mq, * __restrict yi1 = yi0 + mq;
+                double* __restrict yr2 = yr0 + m2q, * __restrict yi2 = yi0 + m2q;
+                double* __restrict yr3 = yr0 + m3q, * __restrict yi3 = yi0 + m3q;
+                for (std::size_t j = 0; j < q; ++j) {
+                    const double a0r = xr0[j], a0i = xi0[j];
+                    const double b1r = xr1[j], b1i = xi1[j];
+                    const double b2r = xr2[j], b2i = xi2[j];
+                    const double b3r = xr3[j], b3i = xi3[j];
+                    const double a1r = b1r * w1r - b1i * w1i, a1i = b1r * w1i + b1i * w1r;
+                    const double a2r = b2r * w2r - b2i * w2i, a2i = b2r * w2i + b2i * w2r;
+                    const double a3r = b3r * w3r - b3i * w3i, a3i = b3r * w3i + b3i * w3r;
+                    const double t0r = a0r + a2r, t0i = a0i + a2i;
+                    const double t1r = a0r - a2r, t1i = a0i - a2i;
+                    const double t2r = a1r + a3r, t2i = a1i + a3i;
+                    const double d3r = a1r - a3r, d3i = a1i - a3i;
+                    const double t3r = sgn * d3i, t3i = -sgn * d3r;
+                    yr0[j] = t0r + t2r; yi0[j] = t0i + t2i;
+                    yr1[j] = t1r + t3r; yi1[j] = t1i + t3i;
+                    yr2[j] = t0r - t2r; yi2[j] = t0i - t2i;
+                    yr3[j] = t1r - t3r; yi3[j] = t1i - t3i;
+                }
+            }
+        } else if (radix == 3) {
+            const std::size_t q3 = 3 * q;
+            const std::size_t mq = m * q;
+            const std::size_t m2q = 2 * mq;
+            const double s3 = sgn * kSqrt3Half;
+            const double* __restrict w1r_p = (m > 1) ? st.tw_re.data() : nullptr;
+            const double* __restrict w1i_p = (m > 1) ? st.tw_im_fwd.data() : nullptr;
+            const double* __restrict w2r_p = (m > 1) ? (w1r_p + m) : nullptr;
+            const double* __restrict w2i_p = (m > 1) ? (w1i_p + m) : nullptr;
+            for (std::size_t p = 0; p < m; ++p) {
+                const double w1r = (m > 1) ? w1r_p[p] : 1.0, w1i = (m > 1) ? (sgn * w1i_p[p]) : 0.0;
+                const double w2r = (m > 1) ? w2r_p[p] : 1.0, w2i = (m > 1) ? (sgn * w2i_p[p]) : 0.0;
+                const double* __restrict xr0 = in_re + p * q3;
+                const double* __restrict xi0 = in_im + p * q3;
+                const double* __restrict xr1 = xr0 + q, * __restrict xi1 = xi0 + q;
+                const double* __restrict xr2 = xr0 + 2 * q, * __restrict xi2 = xi0 + 2 * q;
+                double* __restrict yr0 = out_re + p * q, * __restrict yi0 = out_im + p * q;
+                double* __restrict yr1 = yr0 + mq, * __restrict yi1 = yi0 + mq;
+                double* __restrict yr2 = yr0 + m2q, * __restrict yi2 = yi0 + m2q;
+                for (std::size_t j = 0; j < q; ++j) {
+                    const double a0r = xr0[j], a0i = xi0[j];
+                    const double b1r = xr1[j], b1i = xi1[j];
+                    const double b2r = xr2[j], b2i = xi2[j];
+                    const double a1r = b1r * w1r - b1i * w1i, a1i = b1r * w1i + b1i * w1r;
+                    const double a2r = b2r * w2r - b2i * w2i, a2i = b2r * w2i + b2i * w2r;
+                    const double tr = a1r + a2r, ti = a1i + a2i;
+                    const double dr = a1r - a2r, di = a1i - a2i;
+                    const double mr = a0r - 0.5 * tr, mi = a0i - 0.5 * ti;
+                    const double sr = s3 * di, si = -s3 * dr;
+                    yr0[j] = a0r + tr; yi0[j] = a0i + ti;
+                    yr1[j] = mr + sr;  yi1[j] = mi + si;
+                    yr2[j] = mr - sr;  yi2[j] = mi - si;
+                }
+            }
+        } else {  // radix == 5
+            const std::size_t q5 = 5 * q;
+            const std::size_t mq = m * q;
+            const std::size_t m2q = 2 * mq, m3q = 3 * mq, m4q = 4 * mq;
+            const double s1 = -sgn * kSin2Pi5;
+            const double s2 = -sgn * kSin4Pi5;
+            const double* __restrict w1r_p = (m > 1) ? st.tw_re.data() : nullptr;
+            const double* __restrict w1i_p = (m > 1) ? st.tw_im_fwd.data() : nullptr;
+            const double* __restrict w2r_p = (m > 1) ? (w1r_p + m) : nullptr;
+            const double* __restrict w2i_p = (m > 1) ? (w1i_p + m) : nullptr;
+            const double* __restrict w3r_p = (m > 1) ? (w1r_p + 2 * m) : nullptr;
+            const double* __restrict w3i_p = (m > 1) ? (w1i_p + 2 * m) : nullptr;
+            const double* __restrict w4r_p = (m > 1) ? (w1r_p + 3 * m) : nullptr;
+            const double* __restrict w4i_p = (m > 1) ? (w1i_p + 3 * m) : nullptr;
+            for (std::size_t p = 0; p < m; ++p) {
+                const double w1r = (m > 1) ? w1r_p[p] : 1.0, w1i = (m > 1) ? (sgn * w1i_p[p]) : 0.0;
+                const double w2r = (m > 1) ? w2r_p[p] : 1.0, w2i = (m > 1) ? (sgn * w2i_p[p]) : 0.0;
+                const double w3r = (m > 1) ? w3r_p[p] : 1.0, w3i = (m > 1) ? (sgn * w3i_p[p]) : 0.0;
+                const double w4r = (m > 1) ? w4r_p[p] : 1.0, w4i = (m > 1) ? (sgn * w4i_p[p]) : 0.0;
+                const double* __restrict xr0 = in_re + p * q5;
+                const double* __restrict xi0 = in_im + p * q5;
+                const double* __restrict xr1 = xr0 + q, * __restrict xi1 = xi0 + q;
+                const double* __restrict xr2 = xr0 + 2 * q, * __restrict xi2 = xi0 + 2 * q;
+                const double* __restrict xr3 = xr0 + 3 * q, * __restrict xi3 = xi0 + 3 * q;
+                const double* __restrict xr4 = xr0 + 4 * q, * __restrict xi4 = xi0 + 4 * q;
+                double* __restrict yr0 = out_re + p * q, * __restrict yi0 = out_im + p * q;
+                double* __restrict yr1 = yr0 + mq, * __restrict yi1 = yi0 + mq;
+                double* __restrict yr2 = yr0 + m2q, * __restrict yi2 = yi0 + m2q;
+                double* __restrict yr3 = yr0 + m3q, * __restrict yi3 = yi0 + m3q;
+                double* __restrict yr4 = yr0 + m4q, * __restrict yi4 = yi0 + m4q;
+                for (std::size_t j = 0; j < q; ++j) {
+                    const double a0r = xr0[j], a0i = xi0[j];
+                    const double b1r = xr1[j], b1i = xi1[j];
+                    const double b2r = xr2[j], b2i = xi2[j];
+                    const double b3r = xr3[j], b3i = xi3[j];
+                    const double b4r = xr4[j], b4i = xi4[j];
+                    const double a1r = b1r * w1r - b1i * w1i, a1i = b1r * w1i + b1i * w1r;
+                    const double a2r = b2r * w2r - b2i * w2i, a2i = b2r * w2i + b2i * w2r;
+                    const double a3r = b3r * w3r - b3i * w3i, a3i = b3r * w3i + b3i * w3r;
+                    const double a4r = b4r * w4r - b4i * w4i, a4i = b4r * w4i + b4i * w4r;
+                    const double t1r = a1r + a4r, t1i = a1i + a4i;
+                    const double t2r = a2r + a3r, t2i = a2i + a3i;
+                    const double d1r = a1r - a4r, d1i = a1i - a4i;
+                    const double d2r = a2r - a3r, d2i = a2i - a3i;
+                    yr0[j] = a0r + t1r + t2r;
+                    yi0[j] = a0i + t1i + t2i;
+                    const double y14er = a0r + kCos2Pi5 * t1r + kCos4Pi5 * t2r;
+                    const double y14ei = a0i + kCos2Pi5 * t1i + kCos4Pi5 * t2i;
+                    const double y23er = a0r + kCos4Pi5 * t1r + kCos2Pi5 * t2r;
+                    const double y23ei = a0i + kCos4Pi5 * t1i + kCos2Pi5 * t2i;
+                    const double y14or = -(s1 * d1i + s2 * d2i);
+                    const double y14oi = (s1 * d1r + s2 * d2r);
+                    const double y23or = -(s2 * d1i - s1 * d2i);
+                    const double y23oi = (s2 * d1r - s1 * d2r);
+                    yr1[j] = y14er + y14or; yi1[j] = y14ei + y14oi;
+                    yr4[j] = y14er - y14or; yi4[j] = y14ei - y14oi;
+                    yr2[j] = y23er + y23or; yi2[j] = y23ei + y23oi;
+                    yr3[j] = y23er - y23or; yi3[j] = y23ei - y23oi;
+                }
+            }
+        }
+        std::swap(in_re, out_re);
+        std::swap(in_im, out_im);
+    }
+
+    double* __restrict dst_d = reinterpret_cast<double*>(out);
+    for (std::size_t i = 0; i < n; ++i) {
+        dst_d[2 * i] = in_re[i];
+        dst_d[2 * i + 1] = in_im[i];
+    }
+}
+
+inline void fft_arbitrary_1d(
     const std::complex<double>* in,
     std::complex<double>* out,
     std::size_t n,
     bool forward,
-    std::size_t depth
+    std::vector<std::complex<double>>& scratch
 ) {
     if (n == 0) {
         return;
@@ -384,110 +661,20 @@ inline void fft_arbitrary_1d_depth(
         fft_pow2_inplace(out, n, forward);
         return;
     }
-
-    thread_local std::deque<std::vector<std::complex<double>>> level_bufs;
-    if (depth >= level_bufs.size()) {
-        level_bufs.resize(depth + 1);
-    }
-
-    // Check if n factors completely into 2, 3, 5; if not, Bluestein is O(N log N)
     std::size_t tmp_n = n;
     while (tmp_n % 2 == 0) tmp_n /= 2;
     while (tmp_n % 3 == 0) tmp_n /= 3;
     while (tmp_n % 5 == 0) tmp_n /= 5;
-
-    if (tmp_n == 1 && (n % 2 == 0 || n % 3 == 0 || n % 5 == 0)) {
-        std::size_t radix = 2;
-        if (n % 4 == 0) {
-            radix = 4;
-        } else if (n % 3 == 0) {
-            radix = 3;
-        } else if (n % 5 == 0) {
-            radix = 5;
-        } else {
-            radix = 2;
-        }
-        const std::size_t m = n / radix;
-        auto& frame_buf = level_bufs[depth];
-        frame_buf.resize(n);
-
-        // Strided sub-FFTs into frame_buf[0 .. n); depth+1 uses a distinct vector so frame_buf never reallocates
-        for (std::size_t r = 0; r < radix; ++r) {
-            std::complex<double>* sub = frame_buf.data() + r * m;
-            for (std::size_t j = 0; j < m; ++j) {
-                sub[j] = in[j * radix + r];
-            }
-            fft_arbitrary_1d_depth(sub, sub, m, forward, depth + 1);
-        }
-
-        const auto& tbl = get_twiddles(n);
-        const std::complex<double>* tw = forward ? tbl.fwd.data() : tbl.bwd.data();
-        const std::complex<double>* sub_base = frame_buf.data();
-
-        if (radix == 2) {
-            for (std::size_t k = 0; k < m; ++k) {
-                const auto a0 = sub_base[k];
-                const auto a1 = sub_base[m + k] * tw[k];
-                out[k] = a0 + a1;
-                out[k + m] = a0 - a1;
-            }
-        } else if (radix == 3) {
-            const double sgn = forward ? -1.0 : 1.0;
-            const std::complex<double> w3_1(-0.5, sgn * 0.86602540378443864676372317075294);
-            const std::complex<double> w3_2(-0.5, -sgn * 0.86602540378443864676372317075294);
-            for (std::size_t k = 0; k < m; ++k) {
-                const auto a0 = sub_base[k];
-                const auto a1 = sub_base[m + k] * tw[k];
-                const auto a2 = sub_base[2 * m + k] * tw[2 * k];
-                out[k] = a0 + a1 + a2;
-                out[k + m] = a0 + a1 * w3_1 + a2 * w3_2;
-                out[k + 2 * m] = a0 + a1 * w3_2 + a2 * w3_1;
-            }
-        } else if (radix == 4) {
-            const std::complex<double> j_rot = forward ? std::complex<double>(0.0, -1.0)
-                                                       : std::complex<double>(0.0, 1.0);
-            for (std::size_t k = 0; k < m; ++k) {
-                const auto a0 = sub_base[k];
-                const auto a1 = sub_base[m + k] * tw[k];
-                const auto a2 = sub_base[2 * m + k] * tw[2 * k];
-                const auto a3 = sub_base[3 * m + k] * tw[3 * k];
-                const auto t0 = a0 + a2;
-                const auto t1 = a0 - a2;
-                const auto t2 = a1 + a3;
-                const auto t3 = (a1 - a3) * j_rot;
-                out[k] = t0 + t2;
-                out[k + m] = t1 + t3;
-                out[k + 2 * m] = t0 - t2;
-                out[k + 3 * m] = t1 - t3;
-            }
-        } else {  // radix == 5
-            const double sgn = forward ? -1.0 : 1.0;
-            const std::complex<double> w1(std::cos(kTwoPi / 5.0), sgn * std::sin(kTwoPi / 5.0));
-            const std::complex<double> w2(std::cos(2.0 * kTwoPi / 5.0), sgn * std::sin(2.0 * kTwoPi / 5.0));
-            const std::complex<double> w3(std::cos(3.0 * kTwoPi / 5.0), sgn * std::sin(3.0 * kTwoPi / 5.0));
-            const std::complex<double> w4(std::cos(4.0 * kTwoPi / 5.0), sgn * std::sin(4.0 * kTwoPi / 5.0));
-            for (std::size_t k = 0; k < m; ++k) {
-                const auto a0 = sub_base[k];
-                const auto a1 = sub_base[m + k] * tw[k];
-                const auto a2 = sub_base[2 * m + k] * tw[2 * k];
-                const auto a3 = sub_base[3 * m + k] * tw[3 * k];
-                const auto a4 = sub_base[4 * m + k] * tw[4 * k];
-                out[k] = a0 + a1 + a2 + a3 + a4;
-                out[k + m] = a0 + a1 * w1 + a2 * w2 + a3 * w3 + a4 * w4;
-                out[k + 2 * m] = a0 + a1 * w2 + a2 * w4 + a3 * w1 + a4 * w3;
-                out[k + 3 * m] = a0 + a1 * w3 + a2 * w1 + a3 * w4 + a4 * w2;
-                out[k + 4 * m] = a0 + a1 * w4 + a2 * w3 + a3 * w2 + a4 * w1;
-            }
-        }
+    if (tmp_n == 1) {
+        fft_5smooth_flat(in, out, n, forward);
         return;
     }
 
     // Bluestein chirp-Z transform
     const auto& plan = get_bluestein_plan(n);
     const std::size_t m = plan.m;
-    auto& a_vec = level_bufs[depth];
-    a_vec.assign(m, std::complex<double>(0.0, 0.0));
-    std::complex<double>* a = a_vec.data();
+    scratch.assign(m, std::complex<double>(0.0, 0.0));
+    std::complex<double>* a = scratch.data();
 
     if (forward) {
         for (std::size_t k = 0; k < n; ++k) {
@@ -516,17 +703,6 @@ inline void fft_arbitrary_1d_depth(
             out[k] = (a[k] * inv_m) * std::conj(plan.chirp[k]);
         }
     }
-}
-
-inline void fft_arbitrary_1d(
-    const std::complex<double>* in,
-    std::complex<double>* out,
-    std::size_t n,
-    bool forward,
-    std::vector<std::complex<double>>& scratch
-) {
-    (void)scratch;
-    fft_arbitrary_1d_depth(in, out, n, forward, 0);
 }
 
 inline void rfft_even_1d(

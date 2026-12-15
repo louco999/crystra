@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional GitHub Release tag to attach installers to (e.g. v0.1.0)"
+        description: "Optional GitHub Release tag to attach installers to (e.g. v0.2.0)"
         required: false
         default: ""
 
@@ -67,10 +67,16 @@ jobs:
           .\dist\Crystra\crystra-cli.exe --version
           .\dist\Crystra\crystra-cli.exe info
           $tmp = Join-Path $env:RUNNER_TEMP "frozen_smoke"
-          Copy-Item -Recurse -Force ".\dist\Crystra\_internal\examples\corundum_fpa" $tmp
+          Copy-Item -Recurse -Force ".\dist\Crystra\_internal\examples\01_rietveld\corundum_fpa" $tmp
           .\dist\Crystra\crystra-cli.exe run (Join-Path $tmp "corundum_fpa.inp")
           if (-not (Test-Path (Join-Path $tmp "corundum_fpa.out"))) {
             throw "Expected corundum_fpa.out from frozen crystra-cli.exe"
+          }
+          $tmpPdf = Join-Path $env:RUNNER_TEMP "frozen_smoke_pdf"
+          Copy-Item -Recurse -Force ".\dist\Crystra\_internal\examples\07_pdf_total_scattering\ceo2_pdf_gr" $tmpPdf
+          .\dist\Crystra\crystra-cli.exe run (Join-Path $tmpPdf "ceo2_pdf.inp")
+          if (-not (Test-Path (Join-Path $tmpPdf "ceo2_pdf.out"))) {
+            throw "Expected ceo2_pdf.out from frozen crystra-cli.exe"
           }
 
       - name: Package Portable ZIP and Inno Setup Windows Installer (.exe)

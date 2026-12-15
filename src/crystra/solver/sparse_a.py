@@ -131,7 +131,7 @@ def build_normal_matrix(
 
     if m > 0:
         _bnm_nat = None
-        if not bool(int(os.environ.get("NEWTOPAS_DISABLE_NATIVE", "0") or "0")):
+        if not bool(int(os.environ.get("CRYSTRA_DISABLE_NATIVE") or os.environ.get("NEWTOPAS_DISABLE_NATIVE") or "0")):
             try:
                 from crystra._native import _core as _nat_core  # type: ignore[attr-defined]
                 _bnm_nat = getattr(_nat_core.solver, "build_normal_matrix_native", None)

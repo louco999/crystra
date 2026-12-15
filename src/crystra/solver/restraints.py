@@ -4243,22 +4243,34 @@ class RestraintSystem:
         dep_pids: set[int] = set()
         dep_names: set[str] = set()
         visited_pdefs: set[int] = set()
+        visited_expr_sc: set[tuple[int, int]] = set()
+        visited_fn_sc: set[tuple[str, int]] = set()
         fns = getattr(self.doc, "functions", {}) or {}
         impure_funcs = frozenset({"Error", "Get_Prm_Error", "Find_Child", "Get_From_String", "To_Prm", "Pick"})
         need_all = [False]
 
         def _collect_expr_refs(e: Any, sc: AstNode | None) -> None:
-            if not isinstance(e, ExprNode):
+            if need_all[0] or not isinstance(e, ExprNode):
                 return
+            sc_id = id(sc) if sc is not None else 0
             stack: list[ExprNode] = [e]
-            while stack:
+            while stack and not need_all[0]:
                 nd = stack.pop()
+                ek = (id(nd), sc_id)
+                if ek in visited_expr_sc:
+                    continue
+                visited_expr_sc.add(ek)
                 if isinstance(nd, CallNode):
                     if nd.func in impure_funcs:
                         need_all[0] = True
                         return
                     if nd.func in fns:
-                        _collect_expr_refs(fns[nd.func].body, sc)
+                        fk = (nd.func, sc_id)
+                        if fk not in visited_fn_sc:
+                            visited_fn_sc.add(fk)
+                            fbody = fns[nd.func].body
+                            if isinstance(fbody, ExprNode):
+                                stack.append(fbody)
                     if nd.func == "Get" and len(nd.args) == 1:
                         a0 = nd.args[0]
                         if isinstance(a0, VarNode):
@@ -4276,16 +4288,22 @@ class RestraintSystem:
                     for list_attr in ("stmts", "else_stmts"):
                         sub_l = getattr(nd, list_attr, None)
                         if sub_l:
-                            stack.extend(sub_l)
+                            for sub_i in sub_l:
+                                if isinstance(sub_i, ExprNode):
+                                    stack.append(sub_i)
                     branches = getattr(nd, "branches", None)
                     if branches:
                         for c_b, b_sts in branches:
-                            stack.append(c_b)
-                            stack.extend(b_sts)
+                            if isinstance(c_b, ExprNode):
+                                stack.append(c_b)
+                            if b_sts:
+                                for sub_i in b_sts:
+                                    if isinstance(sub_i, ExprNode):
+                                        stack.append(sub_i)
                     decls = getattr(nd, "declarations", None)
                     if decls:
                         for _dn, ie in decls:
-                            if ie is not None:
+                            if isinstance(ie, ExprNode):
                                 stack.append(ie)
 
         def _mark_pdef(pdef: ParamDef, sc: AstNode | None) -> None:
@@ -4365,10 +4383,13 @@ class RestraintSystem:
                 if rn.eqn is not None:
                     _collect_expr_refs(rn.eqn, rn.parent or self.doc.root)
 
-        for t in self.objective_terms:
-            _collect_expr_refs(t.eqn, t.scope_node or self.doc.root)
+        if not need_all[0]:
+            for t in self.objective_terms:
+                _collect_expr_refs(t.eqn, t.scope_node or self.doc.root)
+                if need_all[0]:
+                    break
 
-        if has_qpa:
+        if has_qpa and not need_all[0]:
             from crystra.inp.ast_nodes import HklIsNode, StrNode
 
             _qpa_kws = frozenset({
@@ -4677,9 +4698,12 @@ class RestraintSystem:
         unref_t = self._bound_unrefined_specs
 
         if has_rest:
-            _dep_rest_cols = self._hybrid_dep_param_indices(act_t)
-            if _dep_rest_cols is not None:
-                setattr(problem, "restraint_dep_cols", _dep_rest_cols)
+            def _get_restraint_dep_cols() -> tuple[int, ...] | None:
+                return self._hybrid_dep_param_indices(act_t)
+
+            setattr(problem, "_restraint_dep_cols_fn", _get_restraint_dep_cols)
+            if hasattr(problem, "restraint_dep_cols"):
+                delattr(problem, "restraint_dep_cols")
 
             def _eval_rest_and_jac_native(th: np.ndarray) -> tuple[np.ndarray, np.ndarray] | None:
                 native_out = self.evaluate_native(

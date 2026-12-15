@@ -1366,6 +1366,7 @@ class OptimizationProblem:
         eval_penalty_scalars: Callable[[np.ndarray], np.ndarray] | None = None,
         eval_restraints: Callable[[np.ndarray], np.ndarray] | None = None,
         eval_jacobian: Callable[[np.ndarray], np.ndarray] | None = None,
+        eval_normal_eqs: Callable[..., tuple[np.ndarray | None, np.ndarray, np.ndarray]] | None = None,
         eval_chi2_override: Callable[[np.ndarray], float] | None = None,
         doc: InpDocument | None = None,
         config: SolverConfig | None = None,
@@ -1399,6 +1400,7 @@ class OptimizationProblem:
         self.eval_penalty_terms_and_derivs = eval_penalty_terms_and_derivs
         self.eval_penalty_hessian_act = eval_penalty_hessian_act
         self.eval_jacobian = eval_jacobian
+        self.eval_normal_eqs = eval_normal_eqs
         self.eval_chi2_override = eval_chi2_override
         self.doc = doc
         self.config = config if config is not None else (SolverConfig.from_inp(doc) if doc is not None else SolverConfig())
@@ -1627,7 +1629,7 @@ class OptimizationProblem:
                 if rk in reserved:
                     self._live_solver_reserved[rk] = float(reserved[rk])
         _dyn_meta = getattr(self, "_dyn_bound_meta", None)
-        if _dyn_meta is None or _dyn_meta[0] is not self.params:
+        if _dyn_meta is None or _dyn_meta[0] is not self.params or getattr(self, "_dyn_needs_rebuild", False):
             _dyn_pairs = tuple(
                 (j, spec)
                 for j, spec in enumerate(self.params)
@@ -1637,11 +1639,27 @@ class OptimizationProblem:
             _dyn_meta = (self.params, _dyn_pairs)
             try:
                 setattr(self, "_dyn_bound_meta", _dyn_meta)
+                setattr(self, "_dyn_needs_rebuild", False)
+                setattr(self, "_dyn_val_state", None)
             except Exception:
                 pass
         _dyn_pairs = _dyn_meta[1]
         if not _dyn_pairs:
             return
+        _val_state = getattr(self, "_dyn_val_state", None)
+        if _val_state is not None and _val_state[0] is _dyn_pairs:
+            _, _v_idx_arr, _v_last_arr, _v_pairs, _o_pairs = _val_state
+            _cur_v_arr = theta[_v_idx_arr]
+            _changed_pos = np.flatnonzero(_cur_v_arr != _v_last_arr)
+            if _changed_pos.size == 0 and not _o_pairs:
+                return
+            _iter_pairs: Any = [_v_pairs[_ci] for _ci in _changed_pos]
+            if _o_pairs:
+                _iter_pairs.extend(_o_pairs)
+            _fast_val_update = True
+        else:
+            _iter_pairs = _dyn_pairs
+            _fast_val_update = False
         doc_fns = self.doc.functions if self.doc is not None else {}
         ctx_by_scope: dict[int, EvalContext] = {}
         _can_cache_bctx = (
@@ -1652,8 +1670,9 @@ class OptimizationProblem:
         )
         _bctx_synced = False
         _fb_maps_pair: tuple[Any, Any] | None = None
-        for j, spec in _dyn_pairs:
+        for j, spec in _iter_pairs:
             if getattr(spec, "_static_bounds_done", False):
+                setattr(self, "_dyn_needs_rebuild", True)
                 continue
             val = float(theta[j])
 
@@ -1806,6 +1825,7 @@ class OptimizationProblem:
                         spec.del_step = dval
                 if all_pure_const:
                     setattr(spec, "_static_bounds_done", True)
+                    setattr(self, "_dyn_needs_rebuild", True)
                 else:
                     setattr(spec, "_last_fast_b_val", val)
                     setattr(spec, "_last_fast_b_min", spec.min_val)
@@ -2062,6 +2082,37 @@ class OptimizationProblem:
                     pass
             if all_pure_const:
                 setattr(spec, "_static_bounds_done", True)
+                setattr(self, "_dyn_needs_rebuild", True)
+
+        if _fast_val_update:
+            if _changed_pos.size > 0:
+                _v_last_arr[_changed_pos] = _cur_v_arr[_changed_pos]
+        elif not getattr(self, "_dyn_needs_rebuild", False):
+            _vp_list: list[tuple[int, Any]] = []
+            _op_list: list[tuple[int, Any]] = []
+            for _jp, _sp_p in _dyn_pairs:
+                _fbc = getattr(_sp_p, "_fast_bound_cache", None)
+                if (
+                    _fbc is not None
+                    and not _fbc[3]
+                    and _fbc[0][0]
+                    and _fbc[1][0]
+                    and _fbc[2][0]
+                    and getattr(_sp_p, "_last_fast_b_val", None) is not None
+                ):
+                    _vp_list.append((_jp, _sp_p))
+                else:
+                    _op_list.append((_jp, _sp_p))
+            _v_idx_new = np.array([_jp for _jp, _ in _vp_list], dtype=np.intp)
+            _v_last_new = np.array([float(theta[_jp]) for _jp, _ in _vp_list], dtype=np.float64)
+            try:
+                setattr(
+                    self,
+                    "_dyn_val_state",
+                    (_dyn_pairs, _v_idx_new, _v_last_new, tuple(_vp_list), tuple(_op_list)),
+                )
+            except Exception:
+                pass
 
     _CLAMP_STEP_GUARD_KWS: frozenset[str] = frozenset({
         "x", "y", "z",
@@ -2537,6 +2588,13 @@ class OptimizationProblem:
             return r_vec, np.zeros((n_r, p), dtype=np.float64)
         jac = np.zeros((n_r, p), dtype=np.float64)
         dep_cols_r = getattr(self, "restraint_dep_cols", None)
+        if dep_cols_r is None:
+            dep_cols_fn = getattr(self, "_restraint_dep_cols_fn", None)
+            if callable(dep_cols_fn):
+                dep_cols_r = dep_cols_fn()
+                if dep_cols_r is not None:
+                    self.restraint_dep_cols = dep_cols_r
+                self._restraint_dep_cols_fn = None
         col_iter_r = (
             ((j, self.params[j]) for j in dep_cols_r)
             if dep_cols_r is not None
@@ -2708,6 +2766,7 @@ class OptimizationProblem:
         eval_penalty_scalars: Callable[[np.ndarray], np.ndarray] | None = None,
         eval_restraints: Callable[[np.ndarray], np.ndarray] | None = None,
         eval_jacobian: Callable[[np.ndarray], np.ndarray] | None = None,
+        eval_normal_eqs: Callable[..., tuple[np.ndarray | None, np.ndarray, np.ndarray]] | None = None,
         eval_chi2_override: Callable[[np.ndarray], float] | None = None,
         extra_params: Sequence[ActiveParamSpec] | None = None,
         x_grid: np.ndarray | None = None,

@@ -1,0 +1,20 @@
+/*
+   Crystra 0.2.0 - Double-Voigt Crystallite Size & Microstrain Analysis
+   Phase: Nanocrystalline Fluorite CeO2 (true CS_L = 18.0 nm, Strain_G = 0.25)
+*/
+r_wp 0.0
+do_errors
+
+xdd ceo2_size_strain.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.0001)
+   LP_Factor(27)
+   bkg @ 110.0 0.0 0.0
+
+   STR(F_m_-3_m, Nano_CeO2)
+      Cubic(@ 5.406)
+      scale @ 0.0025
+      LVol_FWHM_CS_G_L(1, 0, 0.89, 0, , , cs_l, 90.0)
+      Strain_G(strain_g, 0.08)
+      site Ce x 0.00 y 0.00 z 0.00 occ Ce+4 1.0 beq @ 0.45
+      site O  x 0.25 y 0.25 z 0.25 occ O-2  1.0 beq @ 0.70

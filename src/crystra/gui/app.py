@@ -20,7 +20,7 @@ def create_app() -> tuple[QApplication, MainWindow]:
         app = QApplication(sys.argv[:1])
 
     app.setApplicationName("Crystra")
-    app.setApplicationVersion("0.1.0")
+    app.setApplicationVersion("0.2.0")
     app.setOrganizationName("Crystra")
 
     window = MainWindow()

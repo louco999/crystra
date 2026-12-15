@@ -654,7 +654,8 @@ inline bool exec_range(
 
     T* locals = ws.small_locals.data();
     int locals_cap = kSmallLocalsCap;
-    if (initial_locals > locals_cap) {
+    bool using_big_locals = (initial_locals > locals_cap);
+    if (using_big_locals) {
         if (static_cast<int>(ws.big_locals.size()) < initial_locals) {
             ws.big_locals.resize(static_cast<std::size_t>(initial_locals));
         }
@@ -677,8 +678,9 @@ inline bool exec_range(
     auto ensure_locals = [&](int needed) {
         if (needed > locals_cap) {
             int new_cap = std::max(needed, locals_cap * 2);
-            if (ws.big_locals.empty()) {
+            if (!using_big_locals) {
                 ws.big_locals.assign(locals, locals + locals_cap);
+                using_big_locals = true;
             }
             ws.big_locals.resize(static_cast<std::size_t>(new_cap));
             locals = ws.big_locals.data();
@@ -1584,7 +1586,8 @@ inline bool exec_range_reverse(
 
     RevVal* locals = ws.small_locals.data();
     int locals_cap = kSmallLocalsCap;
-    if (initial_locals > locals_cap) {
+    bool using_big_locals = (initial_locals > locals_cap);
+    if (using_big_locals) {
         if (static_cast<int>(ws.big_locals.size()) < initial_locals) {
             ws.big_locals.resize(static_cast<std::size_t>(initial_locals));
         }
@@ -1607,8 +1610,9 @@ inline bool exec_range_reverse(
     auto ensure_locals = [&](int needed) {
         if (needed > locals_cap) {
             int new_cap = std::max(needed, locals_cap * 2);
-            if (ws.big_locals.empty()) {
+            if (!using_big_locals) {
                 ws.big_locals.assign(locals, locals + locals_cap);
+                using_big_locals = true;
             }
             ws.big_locals.resize(static_cast<std::size_t>(new_cap));
             locals = ws.big_locals.data();

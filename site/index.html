@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Crystra — Open-Source Crystallographic Refinement Engine &amp; Workbench</title>
-  <meta name="description" content="Crystra: Open-source crystallographic refinement engine (C++20/OpenMP + Python) and PyQt6/OpenGL desktop workbench for Rietveld, FPA, Pawley, Le Bail, QPA, Indexing, and Single-Crystal refinement." />
+  <meta name="description" content="Crystra v0.2.0: Open-source crystallographic refinement engine (C++20/OpenMP + Python) and PyQt6/OpenGL desktop workbench for Rietveld, FPA, Pawley, Le Bail, QPA, WPPM, PDF G(r), Charge Flipping, Magnetic, Neutron TOF, Stacking Faults, Indexing, and Single-Crystal refinement." />
   <link rel="stylesheet" href="assets/style.css" />
 </head>
 <body>
@@ -17,7 +17,7 @@
           <line x1="12" y1="12" x2="12" y2="22" stroke="#7dd3fc" stroke-width="1.6"/>
         </svg>
         <span>Crystra</span>
-        <span class="brand-badge">v0.1.0</span>
+        <span class="brand-badge">v0.2.0</span>
       </a>
       <nav class="nav-links">
         <a href="#features" data-en="Features" data-zh="核心功能">Features</a>
@@ -57,7 +57,7 @@
             Crystra unites a declarative .inp scripting engine, symbolic automatic differentiation, optional C++20/OpenMP kernels, and an interactive PyQt6 + OpenGL desktop workbench across Windows, macOS, and Linux.
           </p>
           <div class="cta-row">
-            <a class="btn btn-primary" href="https://github.com/louco999/crystra/releases/download/v0.1.0/Crystra-0.1.0-Windows-x64-Setup.exe" data-en="Download Windows Installer (.exe)" data-zh="下载 Windows 一键安装包 (.exe)">Download Windows Installer (.exe)</a>
+            <a class="btn btn-primary" href="https://github.com/louco999/crystra/releases/download/v0.2.0/Crystra-0.2.0-Windows-x64-Setup.exe" data-en="Download Windows Installer (.exe)" data-zh="下载 Windows 一键安装包 (.exe)">Download Windows Installer (.exe)</a>
             <a class="btn btn-secondary" href="#install" data-en="Mac / Linux / Pip Install" data-zh="Mac / Linux / 命令行安装">Mac / Linux / Pip Install</a>
             <a class="btn btn-secondary" href="manual/" data-en="User Manual (EN)" data-zh="英文说明书">User Manual (EN)</a>
           </div>
@@ -81,7 +81,7 @@
             <span class="dot dot-r"></span>
             <span class="dot dot-y"></span>
             <span class="dot dot-g"></span>
-            <span style="margin-left:8px;">Crystra 0.1.0 — multiphase_quant.inp (Rwp = 3.83%, GoF = 1.003)</span>
+            <span style="margin-left:8px;">Crystra 0.2.0 — multiphase_quant.inp (Rwp = 3.84%, GoF = 1.017)</span>
           </div>
           <img src="assets/images/workbench.png" alt="Crystra PyQt6 + OpenGL Desktop Workbench" />
         </div>
@@ -92,10 +92,10 @@
     <section id="features" class="section">
       <div class="container">
         <div class="section-head">
-          <h2 data-en="Core Capabilities in v0.1.0" data-zh="v0.1.0 核心成熟功能">Core Capabilities in v0.1.0</h2>
-          <p data-en="v0.1.0 focuses strictly on thoroughly verified core diffraction analysis. Identical .inp scripts execute seamlessly in the CLI, Python API, and PyQt6 desktop workbench."
-             data-zh="v0.1.0 首版聚焦已充分验证的核心精修与分析能力。同一份 .inp 脚本可在命令行、Python API 与桌面端无缝通用。">
-            v0.1.0 focuses strictly on thoroughly verified core diffraction analysis. Identical .inp scripts execute seamlessly in the CLI, Python API, and PyQt6 desktop workbench.
+          <h2 data-en="Full Multi-Modal Capabilities in v0.2.0" data-zh="v0.2.0 全模态晶体学分析引擎">Full Multi-Modal Capabilities in v0.2.0</h2>
+          <p data-en="v0.2.0 unlocks every advanced diffraction modality alongside 17 categorized Apache-2.0 examples across 9 themes. Identical .inp scripts execute seamlessly in the CLI, Python API, and PyQt6 desktop workbench."
+             data-zh="v0.2.0 正式解锁全部高级衍射与散射模块，并配套 9 大类 17 个 Apache-2.0 原创示例。同一份 .inp 脚本可在命令行、Python API 与桌面端无缝通用。">
+            v0.2.0 unlocks every advanced diffraction modality alongside 17 categorized Apache-2.0 examples across 9 themes. Identical .inp scripts execute seamlessly in the CLI, Python API, and PyQt6 desktop workbench.
           </p>
         </div>
         <div class="card-grid">
@@ -109,10 +109,10 @@
           </div>
           <div class="card">
             <div class="card-icon">QPA</div>
-            <h3 data-en="Quantitative Phase &amp; Microstructure" data-zh="定量相分析与微观结构">Quantitative Phase &amp; Microstructure</h3>
-            <p data-en="Hill–Howard MVW quantification, Brindley spherical microabsorption, internal-standard amorphous fractions, inline algebraic mass-balance restraints, LVol size-strain, and Stephens anisotropic broadening."
-               data-zh="支持 Hill–Howard MVW、Brindley 球形微吸收校正、内标非晶定量、内联符号质量平衡约束，以及晶粒尺寸、微应变和 Stephens 各向异性宽化。">
-              Hill–Howard MVW quantification, Brindley spherical microabsorption, internal-standard amorphous fractions, inline algebraic mass-balance restraints, LVol size-strain, and Stephens anisotropic broadening.
+            <h3 data-en="Quantitative Phase, Microstructure &amp; WPPM" data-zh="定量相分析、微观结构与 WPPM">Quantitative Phase, Microstructure &amp; WPPM</h3>
+            <p data-en="Hill–Howard MVW, Brindley microabsorption, spiked internal-standard amorphous quantification, K-factor, Double-Voigt size-strain, Stephens anisotropic broadening, and lognormal WPPM."
+               data-zh="支持 Hill–Howard MVW、Brindley 微吸收、内标非晶定量、K-Factor 法、Double-Voigt 晶粒尺寸/微应变、Stephens 各向异性宽化与 WPPM 对数正态球体建模。">
+              Hill–Howard MVW, Brindley microabsorption, spiked internal-standard amorphous quantification, K-factor, Double-Voigt size-strain, Stephens anisotropic broadening, and lognormal WPPM.
             </p>
           </div>
           <div class="card">
@@ -125,10 +125,10 @@
           </div>
           <div class="card">
             <div class="card-icon">CAS</div>
-            <h3 data-en="Declarative .inp Engine &amp; Rigid Bodies" data-zh="声明式 .inp 脚本与刚体约束">Declarative .inp Engine &amp; Rigid Bodies</h3>
-            <p data-en="Two-phase macro preprocessor, symbolic CAS expressions with forward automatic differentiation, Z-matrix / Cartesian rigid bodies, distance/angle/flatten restraints, and 3D Fourier electron-density maps."
-               data-zh="内置双阶段宏预处理器、支持前向自动微分的符号代数虚拟机、Z-矩阵与笛卡尔刚体、键长/键角/共面约束，以及三维傅里叶电子密度图。">
-              Two-phase macro preprocessor, symbolic CAS expressions with forward automatic differentiation, Z-matrix / Cartesian rigid bodies, distance/angle/flatten restraints, and 3D Fourier electron-density maps.
+            <h3 data-en="PDF G(r), Magnetic, TOF &amp; Stacking Faults" data-zh="PDF 全散射、磁结构、中子 TOF 与堆垛层错">PDF G(r), Magnetic, TOF &amp; Stacking Faults</h3>
+            <p data-en="Real-space Pair Distribution Function G(r), all 1,651 Shubnikov magnetic space groups, multi-bank Neutron TOF / Laue / EDXRD, Charge Flipping / Simulated Annealing, and Markov stacking faults."
+               data-zh="完整支持实空间 PDF 对分布函数 G(r)、1,651 个 Shubnikov 磁空间群、多银行中子 TOF / Laue / EDXRD、电荷翻转与模拟退火解结构及 Markov 堆垛层错建模。">
+              Real-space Pair Distribution Function G(r), all 1,651 Shubnikov magnetic space groups, multi-bank Neutron TOF / Laue / EDXRD, Charge Flipping / Simulated Annealing, and Markov stacking faults.
             </p>
           </div>
           <div class="card">
@@ -181,8 +181,8 @@
             Download the standalone installer, double-click Next &rarr; Install (no Admin rights required), and launch Crystra from your Desktop or Start Menu. Includes the full PyQt6 + OpenGL GUI, precompiled C++20/OpenMP engine, .inp file association, and built-in tutorials under File &rarr; Open Example.
           </p>
           <div style="display:flex; flex-wrap:wrap; gap:12px; margin:14px 0 22px;">
-            <a class="btn btn-primary" href="https://github.com/louco999/crystra/releases/download/v0.1.0/Crystra-0.1.0-Windows-x64-Setup.exe" data-en="Download Crystra-0.1.0-Windows-x64-Setup.exe" data-zh="下载一键安装包 Setup.exe（推荐）">Download Crystra-0.1.0-Windows-x64-Setup.exe</a>
-            <a class="btn" style="background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1;" href="https://github.com/louco999/crystra/releases/download/v0.1.0/Crystra-0.1.0-Windows-x64-Portable.zip" data-en="Download Portable ZIP (No Install)" data-zh="下载免安装绿色版 (.zip)">Download Portable ZIP (No Install)</a>
+            <a class="btn btn-primary" href="https://github.com/louco999/crystra/releases/download/v0.2.0/Crystra-0.2.0-Windows-x64-Setup.exe" data-en="Download Crystra-0.2.0-Windows-x64-Setup.exe" data-zh="下载一键安装包 Setup.exe（推荐）">Download Crystra-0.2.0-Windows-x64-Setup.exe</a>
+            <a class="btn" style="background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1;" href="https://github.com/louco999/crystra/releases/download/v0.2.0/Crystra-0.2.0-Windows-x64-Portable.zip" data-en="Download Portable ZIP (No Install)" data-zh="下载免安装绿色版 (.zip)">Download Portable ZIP (No Install)</a>
           </div>
 
           <h3 data-en="Option 2: Prebuilt Native C++20 Python Wheel (For CLI / Python Scripting — Python 3.12 x64)"
@@ -192,14 +192,14 @@
           <div class="code-wrap"><pre>python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install --upgrade pip
-pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-cp312-cp312-win_amd64.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-cp312-cp312-win_amd64.whl
 crystra info</pre></div>
 
           <h3 data-en="Option 3: Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13)"
               data-zh="方式三：通用纯 Python Wheel（兼容 Python 3.11 / 3.12 / 3.13）">
             Option 3: Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13)
           </h3>
-          <div class="code-wrap"><pre>pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+          <div class="code-wrap"><pre>pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
 crystra-gui</pre></div>
         </div>
 
@@ -210,7 +210,7 @@ crystra-gui</pre></div>
           </h3>
           <div class="code-wrap"><pre>python3 -m venv .venv &amp;&amp; source .venv/bin/activate
 pip install --upgrade pip
-pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
 crystra info</pre></div>
 
           <h3 data-en="Step 2 (Optional): Compile C++20 / OpenMP Native Acceleration via Homebrew"
@@ -240,7 +240,7 @@ sudo dnf install -y mesa-libGL mesa-libEGL libxkbcommon xcb-util-cursor</pre></d
             Step 2: Install Crystra (and optional C++20 Native Build)
           </h3>
           <div class="code-wrap"><pre>python3 -m venv .venv &amp;&amp; source .venv/bin/activate
-pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
 crystra info
 
 # Optional native C++20 build (Ubuntu/Debian):
@@ -397,12 +397,12 @@ pytest -v</pre></div>
     <section id="roadmap" class="section">
       <div class="container">
         <div class="section-head">
-          <h2 data-en="Release Scope &amp; Upcoming Major Updates" data-zh="首版范围与后续大版本更新计划">
-            Release Scope &amp; Upcoming Major Updates
+          <h2 data-en="v0.2.0 Full Modality Matrix &amp; Categorized Examples" data-zh="v0.2.0 全功能支持矩阵与 9 大类示例库">
+            v0.2.0 Full Modality Matrix &amp; Categorized Examples
           </h2>
-          <p data-en="Complex experimental modalities are intentionally excluded from v0.1.0 so every shipped workflow is fast and dependable. They will roll out in major updates starting with v0.2.0."
-             data-zh="为确保首版体验稳定可靠，尚在终审验证中的复杂高级模块暂未合入 v0.1.0，将在 v0.2.0 及后续大更新中分批发布。">
-            Complex experimental modalities are intentionally excluded from v0.1.0 so every shipped workflow is fast and dependable. They will roll out in major updates starting with v0.2.0.
+          <p data-en="All advanced crystallographic modalities are now unlocked in v0.2.0 and backed by 17 categorized Apache-2.0 examples available directly under File → Open Example or on GitHub."
+             data-zh="v0.2.0 已全面开放全部高级晶体学精修模态，并在仓库与桌面端 File → Open Example 中内置 9 大类共 17 个已验证原创示例。">
+            All advanced crystallographic modalities are now unlocked in v0.2.0 and backed by 17 categorized Apache-2.0 examples available directly under File → Open Example or on GitHub.
           </p>
         </div>
 
@@ -412,22 +412,26 @@ pytest -v</pre></div>
               <tr>
                 <th data-en="Modality / Subsystem" data-zh="功能模块">Modality / Subsystem</th>
                 <th data-en="Status" data-zh="当前状态">Status</th>
-                <th data-en="Notes" data-zh="说明">Notes</th>
+                <th data-en="Notes &amp; Examples" data-zh="说明与分类示例">Notes &amp; Examples</th>
               </tr>
             </thead>
             <tbody>
-              <tr><td data-en="Rietveld Refinement (CW X-Ray &amp; Neutron, FPA / TCHZ / PV)" data-zh="Rietveld 精修（CW X 射线与中子、FPA / TCHZ / PV）">Rietveld Refinement (CW X-Ray &amp; Neutron, FPA / TCHZ / PV)</td><td><span class="pill pill-green">v0.1.0</span></td><td data-en="Multi-phase, multi-bank, texture, absorption &amp; live animation" data-zh="多相/多谱图、择优取向、吸收校正与动态实时拟合">Multi-phase, multi-bank, texture, absorption &amp; live animation</td></tr>
-              <tr><td data-en="Pawley &amp; Le Bail Whole-Pattern Decomposition" data-zh="Pawley 与 Le Bail 全谱分解">Pawley &amp; Le Bail Whole-Pattern Decomposition</td><td><span class="pill pill-green">v0.1.0</span></td><td data-en="hkl_Is, d_Is, xo_Is, fit_obj, yobs_eqn" data-zh="支持 hkl_Is、d_Is、xo_Is、fit_obj、yobs_eqn">hkl_Is, d_Is, xo_Is, fit_obj, yobs_eqn</td></tr>
-              <tr><td data-en="Quantitative Phase Analysis &amp; Microstructure" data-zh="定量相分析（QPA）与微结构">Quantitative Phase Analysis &amp; Microstructure</td><td><span class="pill pill-green">v0.1.0</span></td><td data-en="Hill–Howard, Brindley, amorphous/internal std, size-strain, Stephens" data-zh="Hill–Howard、Brindley 微吸收、内标非晶、晶粒尺寸/微应变">Hill–Howard, Brindley, amorphous/internal std, size-strain, Stephens</td></tr>
-              <tr><td data-en="Powder Indexing, Single Crystal, Rigid Bodies &amp; Fourier Maps" data-zh="粉末指标化、单晶精修、刚体约束与傅里叶图">Powder Indexing, Single Crystal, Rigid Bodies &amp; Fourier Maps</td><td><span class="pill pill-green">v0.1.0</span></td><td data-en="LSI / Lp-Search, HKL4 ADPs, Z-matrix rigid bodies &amp; restraints" data-zh="LSI / Lp-Search、HKL4 各向异性热参数、Z-矩阵刚体与约束">LSI / Lp-Search, HKL4 ADPs, Z-matrix rigid bodies &amp; restraints</td></tr>
-              <tr><td data-en="Stacking Faults, PDF G(r), Charge Flipping &amp; Simulated Annealing" data-zh="堆垛层错、PDF 对分布函数、电荷翻转与模拟退火">Stacking Faults, PDF G(r), Charge Flipping &amp; Simulated Annealing</td><td><span class="pill pill-amber">v0.2.0</span></td><td data-en="Completing full-corpus validation &amp; C++20 acceleration" data-zh="正在完成全语料库验证与 C++20 原生加速">Completing full-corpus validation &amp; C++20 acceleration</td></tr>
-              <tr><td data-en="WPPM, Magnetic Structures, TOF / Laue / EDXRD &amp; >50-Phase 3D" data-zh="WPPM、磁结构、TOF / Laue / EDXRD 与超大规模 3D 曲面">WPPM, Magnetic Structures, TOF / Laue / EDXRD &amp; &gt;50-Phase 3D</td><td><span class="pill pill-amber">v0.2.0</span></td><td data-en="Scheduled for next major feature release" data-zh="计划于下一个大版本更新合入">Scheduled for next major feature release</td></tr>
+              <tr><td data-en="Rietveld Refinement (CW X-Ray &amp; Neutron, FPA / TCHZ / PV)" data-zh="Rietveld 精修（CW X 射线与中子、FPA / TCHZ / PV）">Rietveld Refinement (CW X-Ray &amp; Neutron, FPA / TCHZ / PV)</td><td><span class="pill pill-green">v0.1.0</span></td><td data-en="01_rietveld/: Corundum FPA, α-Quartz TCHZ" data-zh="01_rietveld/：刚玉 FPA、α-石英 TCHZ">01_rietveld/: Corundum FPA, α-Quartz TCHZ</td></tr>
+              <tr><td data-en="Quantitative Phase Analysis (Hill–Howard, Brindley, Amorphous)" data-zh="定量相分析（Hill–Howard / Brindley / 内标非晶）">Quantitative Phase Analysis (Hill–Howard, Brindley, Amorphous)</td><td><span class="pill pill-green">v0.1.0</span></td><td data-en="02_quantitative_qpa/: 3-Phase QPA &amp; Internal-Standard Amorphous QPA" data-zh="02_quantitative_qpa/：三相定量与内标法非晶定量">02_quantitative_qpa/: 3-Phase QPA &amp; Internal-Standard Amorphous QPA</td></tr>
+              <tr><td data-en="Pawley &amp; Le Bail Whole-Pattern Decomposition" data-zh="Pawley 与 Le Bail 全谱分解">Pawley &amp; Le Bail Whole-Pattern Decomposition</td><td><span class="pill pill-green">v0.1.0</span></td><td data-en="03_pawley_lebail/: Corundum Pawley &amp; Rutile Le Bail" data-zh="03_pawley_lebail/：刚玉 Pawley 与金红石 Le Bail">03_pawley_lebail/: Corundum Pawley &amp; Rutile Le Bail</td></tr>
+              <tr><td data-en="Microstructure (Double-Voigt / Stephens) &amp; WPPM" data-zh="微观结构分析（Double-Voigt / Stephens）与 WPPM">Microstructure (Double-Voigt / Stephens) &amp; WPPM</td><td><span class="pill pill-green">v0.2.0</span></td><td data-en="04_microstructure_wppm/: Nanocrystalline CeO₂ &amp; Lognormal WPPM Spheres" data-zh="04_microstructure_wppm/：纳米 CeO₂ 尺寸应变与 WPPM 对数正态球体">04_microstructure_wppm/: Nanocrystalline CeO₂ &amp; Lognormal WPPM Spheres</td></tr>
+              <tr><td data-en="Powder Indexing (LSI / Lp-Search) &amp; Single-Crystal HKLF4" data-zh="粉末指标化（LSI / Lp-Search）与单晶 HKLF4">Powder Indexing (LSI / Lp-Search) &amp; Single-Crystal HKLF4</td><td><span class="pill pill-green">v0.1.0</span></td><td data-en="05_indexing_single_crystal/: Silicon LSI Indexing &amp; Corundum Single Crystal" data-zh="05_indexing_single_crystal/：硅 LSI 指标化与刚玉单晶精修">05_indexing_single_crystal/: Silicon LSI Indexing &amp; Corundum Single Crystal</td></tr>
+              <tr><td data-en="Charge Flipping, Simulated Annealing, Rigid Bodies &amp; Restraints" data-zh="电荷翻转、模拟退火、刚体与几何约束">Charge Flipping, Simulated Annealing, Rigid Bodies &amp; Restraints</td><td><span class="pill pill-green">v0.2.0</span></td><td data-en="06_structure_solution_rigid/: Rutile Charge Flipping, Quartz Restraints &amp; Z-Matrix Rigid Body" data-zh="06_structure_solution_rigid/：金红石电荷翻转、石英约束与分子 Z-矩阵刚体">06_structure_solution_rigid/: Rutile Charge Flipping, Quartz Restraints &amp; Z-Matrix Rigid Body</td></tr>
+              <tr><td data-en="Real-Space Pair Distribution Function (PDF / G(r))" data-zh="实空间对分布函数（PDF / G(r)）全散射">Real-Space Pair Distribution Function (PDF / G(r))</td><td><span class="pill pill-green">v0.2.0</span></td><td data-en="07_pdf_total_scattering/: Fluorite CeO₂ G(r) with Q_damp envelope" data-zh="07_pdf_total_scattering/：萤石 CeO₂ 实空间 G(r) 与阻尼包络">07_pdf_total_scattering/: Fluorite CeO₂ G(r) with Q_damp envelope</td></tr>
+              <tr><td data-en="Magnetic Structures (1,651 Shubnikov Groups) &amp; Neutron TOF / Laue / EDXRD" data-zh="磁结构（1,651 磁空间群）与中子 TOF / Laue / EDXRD">Magnetic Structures (1,651 Shubnikov Groups) &amp; Neutron TOF / Laue / EDXRD</td><td><span class="pill pill-green">v0.2.0</span></td><td data-en="08_magnetic_and_tof/: 2-Bank CeO₂ Neutron TOF &amp; Pnma Antiferromagnet (BNS 62.441)" data-zh="08_magnetic_and_tof/：双银行 CeO₂ 中子 TOF 与 Pnma 反铁磁体">08_magnetic_and_tof/: 2-Bank CeO₂ Neutron TOF &amp; Pnma Antiferromagnet (BNS 62.441)</td></tr>
+              <tr><td data-en="Stacking Faults &amp; Large-Scale Parametric 3D Refinements" data-zh="堆垛层错无序建模与超大规模 3D 参数化精修">Stacking Faults &amp; Large-Scale Parametric 3D Refinements</td><td><span class="pill pill-green">v0.2.0</span></td><td data-en="09_stacking_faults/: Markov-Chain Close-Packed Stacking Disorder" data-zh="09_stacking_faults/：Markov 链密排层堆垛层错建模">09_stacking_faults/: Markov-Chain Close-Packed Stacking Disorder</td></tr>
             </tbody>
           </table>
         </div>
 
         <div style="margin-top:28px; display:flex; flex-wrap:wrap; gap:12px;">
           <a class="btn btn-primary" href="manual/" data-en="Open Full User Manual (English Only)" data-zh="打开完整用户说明书（纯英文版）">Open Full User Manual (English Only)</a>
+          <a class="btn" style="background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1;" href="https://github.com/louco999/crystra/tree/main/examples" target="_blank" rel="noopener" data-en="Browse Categorized Examples (17)" data-zh="浏览 9 大类 17 个示例库">Browse Categorized Examples (17)</a>
           <a class="btn" style="background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1;" href="https://github.com/louco999/crystra/issues" target="_blank" rel="noopener" data-en="Report an Issue / Request Feature" data-zh="提交问题或建议">Report an Issue / Request Feature</a>
         </div>
       </div>
@@ -437,7 +441,7 @@ pytest -v</pre></div>
   <footer>
     <div class="container footer-inner">
       <div>
-        <strong>Crystra v0.1.0</strong> ·
+        <strong>Crystra v0.2.0</strong> ·
         <span data-en="Released under the Apache-2.0 License." data-zh="基于 Apache-2.0 协议开源发布。">Released under the Apache-2.0 License.</span>
       </div>
       <div style="display:flex; gap:18px; flex-wrap:wrap;">

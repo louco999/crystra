@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 import re
 import subprocess
+import sys
 import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional, Protocol, Sequence
@@ -462,7 +463,15 @@ _LAZY_MODE_MODULES: dict[str, str] = {
     "fourier_map": "crystra.solver.fourier",
     "quant": "crystra.modules.quant",
     "indexing": "crystra.modules.indexing",
+    "charge_flipping": "crystra.modules.charge_flipping",
+    "pdf": "crystra.modules.pdf",
+    "stacking_faults": "crystra.modules.stacking_faults",
+    "magnetic": "crystra.modules.magnetic",
     "single_crystal": "crystra.modules.single_crystal",
+    "laue": "crystra.modules.tof_laue_edxrd",
+    "tof": "crystra.modules.tof_laue_edxrd",
+    "edxrd": "crystra.modules.tof_laue_edxrd",
+    "grs_md": "crystra.modules.grs_md",
 }
 
 
@@ -1512,9 +1521,6 @@ class RefinementSession:
                         extra=session_extra,
                     )
 
-                    from crystra._feature_gate import assert_v01_supported
-                    assert_v01_supported(self._doc, mode=mode)
-
                     handler = get_mode_handler(mode)
                     if handler is not None:
                         result = handler(session_ctx)
@@ -1535,22 +1541,32 @@ class RefinementSession:
                         self._doc, view, md_alias_map
                     )
                     post_cache: dict[int, float] = {}
+                    post_ctx_by_scope: dict[int, Any] = {}
+                    def _get_post_ctx(pdef: Any) -> Any:
+                        sc_p = pdef.owner_node or pdef.scope_node
+                        k_p = id(sc_p) if sc_p is not None else 0
+                        c_hit = post_ctx_by_scope.get(k_p)
+                        if c_hit is None:
+                            c_hit = _out_writer._make_scoped_eval_context(
+                                self._doc,
+                                sc_p,
+                                view,
+                                post_state,
+                                post_id_vals,
+                                post_id_esds,
+                                phases,
+                                eval_cache=post_cache,
+                            )
+                            post_ctx_by_scope[k_p] = c_hit
+                        return c_hit
+
                     has_cov = bool(
                         result.corr_matrix is not None
                         or any(getattr(pr, "esd", None) is not None for pr in result.params.values())
                     )
                     validate_param_equations(
                         self._doc,
-                        lambda pdef: _out_writer._make_scoped_eval_context(
-                            self._doc,
-                            pdef.owner_node or pdef.scope_node,
-                            view,
-                            post_state,
-                            post_id_vals,
-                            post_id_esds,
-                            phases,
-                            eval_cache=post_cache,
-                        ),
+                        _get_post_ctx,
                         allow_deferred_callbacks=False,
                         has_covariance=has_cov,
                         should_stop=lambda: self._control_token.is_stopped,
@@ -1787,7 +1803,26 @@ class RefinementSession:
 
 
 def clear_transient_session_caches() -> None:
-    """Clear session-bound module caches after a run to prevent cumulative leak/slowdown."""
+    """Clear session-bound module and native caches after a run to prevent cumulative leak/slowdown."""
+
+    def _clear_mod_attrs(mod_name: str, *attr_names: str, lock_name: str | None = None) -> None:
+        mod = sys.modules.get(mod_name)
+        if mod is None:
+            return
+        ns = vars(mod)
+        lock = ns.get(lock_name) if lock_name is not None else None
+        if lock is not None:
+            with lock:
+                for aname in attr_names:
+                    obj = ns.get(aname)
+                    if isinstance(obj, (dict, set)):
+                        obj.clear()
+        else:
+            for aname in attr_names:
+                obj = ns.get(aname)
+                if isinstance(obj, (dict, set)):
+                    obj.clear()
+
     try:
         from crystra.inp._vm_bridge import clear_transient_vm_caches
 
@@ -1798,6 +1833,16 @@ def clear_transient_session_caches() -> None:
         from crystra.inp.expr import clear_fast_expr_caches
 
         clear_fast_expr_caches()
+    except Exception:
+        pass
+    try:
+        _clear_mod_attrs("crystra.inp.lexer", "_LEX_STR_CACHE", "_LEX_LARGE_CACHE")
+        _clear_mod_attrs(
+            "crystra.inp.out_writer",
+            "_TOKENIZE_OUT_CACHE",
+            "_TOK_MASKED_LINE_CACHE",
+            "_FORMAT_SPEC_CACHE",
+        )
     except Exception:
         pass
     try:
@@ -1813,28 +1858,77 @@ def clear_transient_session_caches() -> None:
     except Exception:
         pass
     try:
-        from crystra.solver import pawley_lebail as _pl_mod
-
-        _pl_uc = vars(_pl_mod).get("_PACKED_UNBUF_GLOBAL_CACHE")
-        if isinstance(_pl_uc, dict):
-            _pl_uc.clear()
+        _clear_mod_attrs("crystra.physics.background", "_CHEB_BASIS_CACHE", "_USER_Y_INTERP_CACHE")
+        _clear_mod_attrs(
+            "crystra.physics.texture",
+            "_MD_BASE_CACHE",
+            "_MD_COS2_CACHE",
+            "_LAUE_ORBIT_CACHE",
+            "_SH_BASIS_CACHE",
+            "_SH_PARSED_TERMS_CACHE",
+            "_SH_BYTES_CACHE",
+            lock_name="_MD_CACHE_LOCK",
+        )
     except Exception:
         pass
     try:
-        from crystra.crystal import structure_factor as _sf_mod
-
-        for _cname in ("_SF_SCATT_CACHE", "_SFG_SITE_F_CACHE", "_SFG_SP_CACHE", "_SFG_GEN_STATIC_CACHE"):
-            _cd = vars(_sf_mod).get(_cname)
-            if isinstance(_cd, dict):
-                _cd.clear()
+        _clear_mod_attrs("crystra.solver.rietveld", "_PP_NODES_CACHE")
+        _clear_mod_attrs("crystra.solver.rigid_body", "_NORM_EXPR_CACHE")
+        _clear_mod_attrs("crystra.solver.pawley_lebail", "_PACKED_UNBUF_GLOBAL_CACHE", "_BASIS_GRID_CACHE")
+        _clear_mod_attrs("crystra.solver.restraints", "_TRIPLE_IDX_CACHE", "_SHIFTS_CACHE")
     except Exception:
         pass
     try:
-        from crystra.crystal import wyckoff as _wk_mod
+        from crystra.crystal.structure_factor import clear_structure_factor_caches
 
-        _ac = vars(_wk_mod).get("_ADP_CONSTRAINT_CACHE")
-        if isinstance(_ac, dict):
-            _ac.clear()
+        clear_structure_factor_caches()
+    except Exception:
+        pass
+    try:
+        from crystra.crystal.wyckoff import clear_wyckoff_caches
+
+        clear_wyckoff_caches()
+    except Exception:
+        pass
+    try:
+        _clear_mod_attrs(
+            "crystra.crystal.hkl",
+            "_HKL_GEN_CACHE",
+            "_HKL_ORBIT_SUPERSET_CACHE",
+            lock_name="_HKL_GEN_CACHE_LOCK",
+        )
+        _clear_mod_attrs("crystra.crystal.scattering", "_GLOBAL_RESOLVE_ATOM_CACHE")
+    except Exception:
+        pass
+    try:
+        _clear_mod_attrs(
+            "crystra.modules.magnetic",
+            "_MAG_HKL_CACHE",
+            "_MAG_HKL_ORBIT_SUPERSET_CACHE",
+            lock_name="_MAG_HKL_CACHE_LOCK",
+        )
+        _clear_mod_attrs(
+            "crystra.modules.quant",
+            "_ATOMIC_WT_CACHE",
+            "_MAC_SPEC_CACHE",
+            "_PHASE_CHEM_CACHE",
+            "_SG_CACHE",
+            "_WYCKOFF_MULT_CACHE",
+        )
+        _clear_mod_attrs("crystra.modules.pdf", "_PDF_CONSTRAIN_SITE_CACHE")
+        _clear_mod_attrs("crystra.modules.tof_laue_edxrd", "_EXPR_REF_NAME_CACHE")
+        _clear_mod_attrs("crystra.modules._native_bridge", "_RPN_CACHE", lock_name="_RPN_CACHE_LOCK")
+    except Exception:
+        pass
+    try:
+        from crystra._native import get_core
+
+        _core_clr = get_core()
+        if _core_clr is not None:
+            if hasattr(_core_clr, "physics") and hasattr(_core_clr.physics, "clear_physics_caches"):
+                _core_clr.physics.clear_physics_caches()
+            if hasattr(_core_clr, "vm") and hasattr(_core_clr.vm, "clear_vm_caches"):
+                _core_clr.vm.clear_vm_caches()
     except Exception:
         pass
 

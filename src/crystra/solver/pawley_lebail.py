@@ -333,6 +333,7 @@ def safe_build_xdd_context(
     base_dir: Path | None = None,
     data_reg: DataRegistry | None = None,
     use_peak_buffer: bool | None = None,
+    include_phases: bool = True,
 ) -> XddContext:
     """Build `XddContext` cleanly, handling X-dependent `rebin_with_dx_of` and `omit_hkls`."""
     target_xdd = xdd_node if xdd_node is not None else doc.root
@@ -433,6 +434,7 @@ def safe_build_xdd_context(
             sigma=sigma_override,
             data_reg=data_reg,
             use_peak_buffer=use_peak_buffer,
+            include_phases=include_phases,
         )
     finally:
         for node, pdef in saved_rebin:
@@ -908,6 +910,8 @@ class ReflectionBasis:
     used_peak_buffer: bool = False
     _packed_basis_raw: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None = None
     _packed_i32_cache: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None = None
+    _packed_conv_ops_snap: Any = None
+    _ufd_base_snap: Any = None
 
     def __init__(
         self,
@@ -1446,25 +1450,59 @@ def evaluate_reflection_basis(
     if n_refl > 0 and h_arr is not None and phase_ctx.cell is not None and (
         phase_ctx.march_dollase is not None or phase_ctx.spherical_harmonics is not None
     ):
-        hkl_mat = np.column_stack([h_arr, k_arr, l_arr]).astype(np.float64)
-        if phase_ctx.march_dollase is not None:
-            md_dict = evaluate_march_dollase_values(
-                phase_ctx.march_dollase, hkl_mat, phase_ctx.cell, sg=phase_ctx.sg
-            )
-            for name, arr in md_dict.items():
-                arr_f = np.asarray(arr, dtype=np.float64)
-                tex_batch_map[name] = arr_f
-                for idx, val in enumerate(arr_f):
-                    tex_per_refl[idx][name] = float(val)
-        if phase_ctx.spherical_harmonics is not None:
-            sh_dict = evaluate_spherical_harmonics_values(
-                phase_ctx.spherical_harmonics, hkl_mat, phase_ctx.cell, sg=phase_ctx.sg
-            )
-            for name, arr in sh_dict.items():
-                arr_f = np.asarray(arr, dtype=np.float64)
-                tex_batch_map[name] = arr_f
-                for idx, val in enumerate(arr_f):
-                    tex_per_refl[idx][name] = float(val)
+        _tex_doc_cache: OrderedDict[tuple[Any, ...], tuple[list[dict[str, float]], dict[str, np.ndarray]]] | None = None
+        _tex_ckey: tuple[Any, ...] | None = None
+        _tex_hit: tuple[list[dict[str, float]], dict[str, np.ndarray]] | None = None
+        if doc is not None and phase_ctx.spherical_harmonics is None and phase_ctx.march_dollase is not None:
+            _tex_doc_cache = getattr(doc, "_pb_tex_eval_cache", None)
+            if _tex_doc_cache is None:
+                _tex_doc_cache = OrderedDict()
+                try:
+                    setattr(doc, "_pb_tex_eval_cache", _tex_doc_cache)
+                except Exception:
+                    _tex_doc_cache = None
+            if _tex_doc_cache is not None:
+                _c_t = phase_ctx.cell
+                _md_sig = tuple(
+                    (tuple(d_s.pref_dir), float(d_s.r), float(d_s.weight), d_s.name, bool(d_s.allow_zero))
+                    for d_s in phase_ctx.march_dollase.directions
+                )
+                _tex_ckey = (
+                    id(hkls),
+                    n_refl,
+                    id(phase_ctx.sg),
+                    (float(_c_t.a), float(_c_t.b), float(_c_t.c), float(_c_t.al), float(_c_t.be), float(_c_t.ga)),
+                    _md_sig,
+                )
+                _tex_hit = _tex_doc_cache.get(_tex_ckey)
+        if _tex_hit is not None:
+            assert _tex_doc_cache is not None and _tex_ckey is not None
+            _tex_doc_cache.move_to_end(_tex_ckey)
+            tex_per_refl, tex_batch_map = _tex_hit
+        else:
+            hkl_mat = np.column_stack([h_arr, k_arr, l_arr]).astype(np.float64)
+            if phase_ctx.march_dollase is not None:
+                md_dict = evaluate_march_dollase_values(
+                    phase_ctx.march_dollase, hkl_mat, phase_ctx.cell, sg=phase_ctx.sg
+                )
+                for name, arr in md_dict.items():
+                    arr_f = np.asarray(arr, dtype=np.float64)
+                    tex_batch_map[name] = arr_f
+                    for idx, val in enumerate(arr_f):
+                        tex_per_refl[idx][name] = float(val)
+            if phase_ctx.spherical_harmonics is not None:
+                sh_dict = evaluate_spherical_harmonics_values(
+                    phase_ctx.spherical_harmonics, hkl_mat, phase_ctx.cell, sg=phase_ctx.sg
+                )
+                for name, arr in sh_dict.items():
+                    arr_f = np.asarray(arr, dtype=np.float64)
+                    tex_batch_map[name] = arr_f
+                    for idx, val in enumerate(arr_f):
+                        tex_per_refl[idx][name] = float(val)
+            if _tex_doc_cache is not None and _tex_ckey is not None:
+                _tex_doc_cache[_tex_ckey] = (tex_per_refl, tex_batch_map)
+                if len(_tex_doc_cache) > 128:
+                    _tex_doc_cache.popitem(last=False)
 
     base_pt = phase_ctx.peak_type
     fpa_spec = phase_ctx.fpa_spec
@@ -2142,6 +2180,7 @@ def evaluate_reflection_basis(
     _native_pb_meta: dict[int, tuple[PeakBuffer, int, dict[str, Any] | None]] = {}
     _deferred_slices: dict[int, tuple[float, list[tuple[PeakBuffer, int, int, float, float]], list[tuple[int, int, np.ndarray]]]] = {}
     _immediate_slices: dict[int, ReflectionProfileSlice] = {}
+    _had_pre_deferred_immediate = False
 
     _unbuf_ops_ok_cache: dict[int, bool] = {}
 
@@ -2178,6 +2217,8 @@ def evaluate_reflection_basis(
     _fast_basis_done = False
     _unbuf_fast_basis_done = False
     _fast_basis_res_fb = None
+    _packed_conv_ops_snap_pl: Any = None
+    _ufd_base_snap_pl: Any = None
 
     def _try_fast_native_unbuf_basis() -> tuple[bool, Any]:
         if not (
@@ -2187,9 +2228,10 @@ def evaluate_reflection_basis(
             and _ae_packed_pl is not None
             and _batch_pt_pack is not None
             and (_batch_ops_list is not None or _batch_ops_deferred)
-            and (
-                not (phase_ctx.wppm_ops or phase_ctx.has_hkl_dependent_wppm or getattr(phase_ctx, "_has_angle_dependent_wppm", False))
-                or all(all(getattr(wop, "_native_wppm_shape", None) is not None for wop in wr) for wr in wppm_list)
+            and not (
+                phase_ctx.wppm_ops
+                or phase_ctx.has_hkl_dependent_wppm
+                or getattr(phase_ctx, "_has_angle_dependent_wppm", False)
             )
             and th2_off_batch is not None
             and spks_batch is not None
@@ -2359,6 +2401,45 @@ def evaluate_reflection_basis(
         if _res_fb is not None:
             spks_arr[_ridx_fb] = spks_batch
             th2_shifted_arr[_ridx_fb] = _th2_0_fb + th2_off_batch
+            nonlocal _packed_conv_ops_snap_pl, _ufd_base_snap_pl
+            _packed_conv_ops_snap_pl = (
+                id(phase_ctx),
+                float(phase_ctx.rs_mm),
+                float(phase_ctx.rp_mm),
+                _th2_0_fb.tobytes(),
+                _pk_steps_fb.tobytes(),
+                d_in.tobytes() if (phase_ctx.has_hkl_dependent_profile and d_in is not None) else b"",
+                _packed_ops_fb,
+            )
+            if (
+                not phase_ctx.wppm_ops
+                and not phase_ctx.has_hkl_dependent_wppm
+                and not getattr(phase_ctx, "_has_angle_dependent_wppm", False)
+            ):
+                _pre_k_fb = (
+                    (_packed_ops_fb[5], _packed_ops_fb[6], _packed_ops_fb[7])
+                    if (_packed_ops_fb[5] is not None and _packed_ops_fb[6] is not None and _packed_ops_fb[7] is not None)
+                    else None
+                )
+                _ufd_base_snap_pl = (
+                    id(phase_ctx),
+                    _th2_0_fb,
+                    np.ascontiguousarray(th2_off_batch, dtype=np.float64),
+                    np.ascontiguousarray(spks_batch, dtype=np.float64),
+                    _pk_steps_fb,
+                    _loc_dxs_fb,
+                    _unb_fb_a,
+                    np.ascontiguousarray(em_batch_th2, dtype=np.float64),
+                    np.ascontiguousarray(em_batch_l, dtype=np.float64),
+                    np.ascontiguousarray(em_batch_g, dtype=np.float64),
+                    np.ascontiguousarray(_b_pt_params, dtype=np.float64),
+                    np.ascontiguousarray(_b_pt_lor, dtype=np.float64),
+                    np.ascontiguousarray(_b_pt_gauss, dtype=np.float64),
+                    int(_pk_ki_fb),
+                    (bool(_b_fpf), bool(_b_mav), bool(_b_nlgc), bool(_b_na)),
+                    _packed_ops_fb[2],
+                    _pre_k_fb,
+                )
             return True, _res_fb
         return False, None
 
@@ -4193,10 +4274,10 @@ def evaluate_reflection_basis(
         and line_buffers is not None
         and (_deferred_slices or _packed_basis_raw_pl is not None)
         and not _native_basis_items
-        and not locals().get("_had_pre_deferred_immediate", False)
+        and not _had_pre_deferred_immediate
         and not any(lc for _, _, lc in _deferred_slices.values())
     )
-    return ReflectionBasis(
+    _rb_out = ReflectionBasis(
         x_eval=x_eval,
         slices=None if _packed_basis_raw_pl is not None else tuple(slices),
         th2_unshifted=th2_arr,
@@ -4213,6 +4294,11 @@ def evaluate_reflection_basis(
         ),
         packed_basis_raw=_packed_basis_raw_pl,
     )
+    if _packed_conv_ops_snap_pl is not None:
+        _rb_out._packed_conv_ops_snap = _packed_conv_ops_snap_pl
+    if _ufd_base_snap_pl is not None:
+        _rb_out._ufd_base_snap = _ufd_base_snap_pl
+    return _rb_out
 
 
 def compute_r_bragg_and_observed_intensities(

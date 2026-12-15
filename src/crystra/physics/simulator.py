@@ -30,6 +30,7 @@ from crystra.inp.ast_nodes import (
     InpDocument,
     LamNode,
     LiteralNode,
+    ParamAttr,
     ParamDef,
     PeakTypeNode,
     SiteNode,
@@ -50,7 +51,12 @@ from crystra.inp.expr import (
     LocalFnStmt,
     ReturnStmt,
     ScopedExprNode,
+    _IMPURE_CALL_FUNCS,
     eval_expr_vectorized,
+)
+
+_IMPURE_VEC_CALLS_LOWER: frozenset[str] = frozenset(
+    {fn.lower() for fn in _IMPURE_CALL_FUNCS} | {"get", "val", "lor", "for", "sum"}
 )
 from crystra.inp._vm_bridge import (
     VmCacheDict,
@@ -454,7 +460,13 @@ class PhaseContext:
                 )
             else:
                 seed_lam = float(lam_a) if lam_a is not None else _DEFAULT_LAM_A
-                eff_emission = EmissionProfile.from_lines([(1.0, seed_lam, 0.001)])
+                _em_c = globals().setdefault("_UNIT_EMISSION_CACHE", {})
+                eff_emission = _em_c.get(seed_lam)
+                if eff_emission is None:
+                    eff_emission = EmissionProfile.from_lines([(1.0, seed_lam, 0.001)])
+                    if len(_em_c) > 64:
+                        _em_c.clear()
+                    _em_c[seed_lam] = eff_emission
 
         eff_lam = float(lam_a) if lam_a is not None else eff_emission.effective_wavelength()
 
@@ -934,6 +946,7 @@ class PhaseTemplate:
     ymin_p: ParamDef | None
     static_emission: EmissionProfile | None = None
     _site_eval_warnings_done: bool = False
+    sites_dep_cell: bool = True
 
     @classmethod
     def compile(
@@ -1009,6 +1022,7 @@ class PhaseTemplate:
 
         # Pre-collect cell entries once
         cell_entries: dict[str, ParamDef | float] = {}
+        _phase_owner_params = doc.params.params_by_owner_id(id(phase_node))
         for key in ("a", "b", "c", "al", "be", "ga"):
             p = phase_node.node_params.get(key)
             if isinstance(p, ParamDef):
@@ -1020,19 +1034,17 @@ class PhaseTemplate:
             ):
                 cell_entries[key] = float(phase_node.attrs[key])
             else:
-                for gp in doc.params.all_params:
-                    if gp.owner_node is phase_node and gp.keyword == key:
+                for gp in _phase_owner_params:
+                    if gp.keyword == key:
                         cell_entries[key] = gp
                         break
         any_cell_expr = any(isinstance(entry, ParamDef) and entry.expr is not None for entry in cell_entries.values())
 
         # Pre-index site nodes & their owner params once (avoids scanning doc.params.all_params per eval)
         site_nodes: list[SiteNode] = [ch for ch in phase_node.children if isinstance(ch, SiteNode)]
-        site_id_map: dict[int, list[ParamDef]] = {id(sn): [] for sn in site_nodes}
-        if site_id_map:
-            for p in doc.params.all_params:
-                if p.owner_node is not None and id(p.owner_node) in site_id_map:
-                    site_id_map[id(p.owner_node)].append(p)
+        site_id_map: dict[int, list[ParamDef]] = {
+            id(ch): list(doc.params.params_by_owner_id(id(ch))) for ch in site_nodes
+        }
 
         adp_keys = ("u11", "u22", "u33", "u12", "u13", "u23")
         site_tmpls: list[_SiteTemplate] = []
@@ -1178,6 +1190,7 @@ class PhaseTemplate:
                     return v
             return None
 
+        sites_dep_cell = _site_templates_depend_on_cell(site_tmpls, doc, phase_node)
         return cls(
             doc=doc,
             phase_node=phase_node,
@@ -1227,6 +1240,7 @@ class PhaseTemplate:
             based_on_p=_fpa_p("peak_buffer_based_on"),
             arca_p=_fpa_p("aberration_range_change_allowed"),
             ymin_p=_fpa_p("numerical_lor_ymin_on_ymax"),
+            sites_dep_cell=sites_dep_cell,
         )
 
     def eval_sites_only(
@@ -1243,7 +1257,6 @@ class PhaseTemplate:
         merged_state = state if state is not None else {}
         phase_cache = eval_cache if eval_cache is not None else {}
 
-        # Fast batched VM evaluation for all site expressions on call 3+
         _sites_have_expr = getattr(self, "_sites_have_any_expr", None)
         if _sites_have_expr is None:
             _sites_have_expr = False
@@ -1262,6 +1275,99 @@ class PhaseTemplate:
             object.__setattr__(self, "_sites_have_any_expr", _sites_have_expr)
 
         _act_ao_b = getattr(doc, "_active_attr_overrides", None)
+        _can_sites_cache = (
+            not _sites_have_expr
+            and not _act_ao_b
+            and not getattr(doc, "_active_phase_attr_overrides", None)
+            and not getattr(doc, "_active_name_overrides", None)
+        )
+        _sites_ck: tuple[Any, ...] | None = None
+        if _can_sites_cache:
+            _sc_meta = getattr(self, "_sites_cache_meta", None)
+            _doc_ver_sc = getattr(doc.params, "_version", 0)
+            if _sc_meta is None or _sc_meta[0] != id(doc) or _sc_meta[1] != _doc_ver_sc:
+                _s_pds: list[ParamDef] = []
+                _s_seen: set[int] = set()
+                _s_nms: set[str] = set()
+                _s_ok = True
+                _dyn_s_vars = frozenset({"Iter", "Cycle", "Cycle_Iter", "T", "R", "Rand"})
+                _dyn_s_fns = frozenset({"Get", "Get_From_String", "Rand"})
+                _q_s: list[ParamDef] = []
+
+                def _push_spd(pd_x: Any) -> None:
+                    nonlocal _s_ok
+                    if not _s_ok or pd_x is None:
+                        return
+                    if isinstance(pd_x, ParamDef):
+                        if "val_on_continue" in pd_x.attrs:
+                            _s_ok = False
+                            return
+                        if id(pd_x) not in _s_seen:
+                            _s_seen.add(id(pd_x))
+                            _s_pds.append(pd_x)
+                            _q_s.append(pd_x)
+
+                for _st_r in self.site_templates:
+                    _push_spd(_st_r.x_p)
+                    _push_spd(_st_r.y_p)
+                    _push_spd(_st_r.z_p)
+                    _push_spd(_st_r.fallback_beq_p)
+                    if _st_r.has_adps:
+                        for _ap_r in _st_r.adp_ps:
+                            _push_spd(_ap_r)
+                    for _sp_r in _st_r.site_params:
+                        if _sp_r.keyword in ("occ", "beq"):
+                            _push_spd(_sp_r)
+                    for _, _occ_r in _st_r.occupancies:
+                        if isinstance(_occ_r, ParamDef):
+                            _push_spd(_occ_r)
+                while _q_s and _s_ok:
+                    _pd_cur = _q_s.pop()
+                    if _pd_cur.expr is not None:
+                        _sc_cur = _pd_cur.owner_node or _pd_cur.scope_node
+                        _fns_fn = getattr(_pd_cur.expr, "referenced_funcs", None)
+                        if _fns_fn is not None and any(_fn in _dyn_s_fns for _fn in _fns_fn()):
+                            _s_ok = False
+                            break
+                        for _rn_s in _pd_cur.expr.referenced_vars(doc.functions):
+                            if _rn_s in _dyn_s_vars:
+                                _s_ok = False
+                                break
+                            _s_nms.add(_rn_s)
+                            _sub_s = doc._lookup_param_in_scope(_rn_s, _sc_cur)
+                            _push_spd(_sub_s)
+                _sc_meta = (
+                    id(doc),
+                    _doc_ver_sc,
+                    _s_ok,
+                    tuple(_s_pds),
+                    tuple(sorted(_s_nms)),
+                )
+                object.__setattr__(self, "_sites_cache_meta", _sc_meta)
+            if _sc_meta[2]:
+                _c_cell_k = (
+                    (cell.a, cell.b, cell.c, cell.al, cell.be, cell.ga)
+                    if (self.sites_dep_cell and cell is not None)
+                    else None
+                )
+                _sites_ck = (
+                    id(doc),
+                    _doc_ver_sc,
+                    tuple(float(_pd.initial_value) for _pd in _sc_meta[3]),
+                    tuple((_nm, merged_state[_nm]) for _nm in _sc_meta[4] if _nm in merged_state),
+                    _c_cell_k,
+                    float(rs_mm),
+                    float(rp_mm),
+                    float(lam_a),
+                )
+                _sites_hit = getattr(self, "_last_sites_cache", None)
+                if _sites_hit is not None and _sites_hit[0] == _sites_ck:
+                    return _sites_hit[1]
+            else:
+                _sites_ck = None
+
+        if _act_ao_b is None:
+            _act_ao_b = getattr(doc, "_active_attr_overrides", None)
         _ao_vm_ok = _sites_have_expr and not _act_ao_b
         if _sites_have_expr and _act_ao_b:
             _ao_vm_ok = all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in _act_ao_b.values())
@@ -1603,7 +1709,13 @@ class PhaseTemplate:
                     sites_list.append(
                         SiteModel(xyz=xyz, occupancies=((sp, ov),), beq=bv, u6=None, label=st.site_name)
                     )
-        return tuple(sites_list)
+        out_sites_t = tuple(sites_list)
+        if _sites_ck is not None:
+            try:
+                object.__setattr__(self, "_last_sites_cache", (_sites_ck, out_sites_t))
+            except Exception:
+                pass
+        return out_sites_t
 
     def eval_context(
         self,
@@ -1618,6 +1730,7 @@ class PhaseTemplate:
         prebuilt_conv: PhaseContext | None = None,
         prebuilt_base: PhaseContext | None = None,
         prebuilt_sites: tuple[SiteModel, ...] | None = None,
+        prebuilt_cell: UnitCell | None = None,
     ) -> PhaseContext:
         doc = self.doc
         phase_node = self.phase_node
@@ -1735,11 +1848,19 @@ class PhaseTemplate:
                         )
             else:
                 seed_lam = float(lam_a) if lam_a is not None else _DEFAULT_LAM_A
-                eff_emission = EmissionProfile.from_lines([(1.0, seed_lam, 0.001)])
+                _em_c = globals().setdefault("_UNIT_EMISSION_CACHE", {})
+                eff_emission = _em_c.get(seed_lam)
+                if eff_emission is None:
+                    eff_emission = EmissionProfile.from_lines([(1.0, seed_lam, 0.001)])
+                    if len(_em_c) > 64:
+                        _em_c.clear()
+                    _em_c[seed_lam] = eff_emission
             eff_lam = float(lam_a) if lam_a is not None else (_cached_eff_lam if _cached_eff_lam is not None else eff_emission.effective_wavelength())
 
             # 3. UnitCell (reusing pre-collected cell_entries)
-            if not self.cell_entries:
+            if prebuilt_cell is not None:
+                cell = prebuilt_cell
+            elif not self.cell_entries:
                 cell: UnitCell | None = None
             else:
                 cell = _build_unit_cell_from_phase(
@@ -1852,28 +1973,44 @@ class PhaseTemplate:
             # 6. Corrections, Texture, PeakType, ConvPipeline
             corr_cache = getattr(self, "_static_corr_cache", None)
             if corr_cache is None:
-                can_cache_corr = all(
-                    not _cp.is_refined and _cp.expr is None and _cp.attrs.get("val_on_continue") is None
-                    for _cp in (
-                        *self.corr_template.scale_pks_params,
-                        *self.corr_template.th2_offset_params,
-                    )
-                ) and not any(
-                    (
-                        _p.is_refined
-                        or _p.attrs.get("val_on_continue") is not None
-                        or (_p.expr is not None and not self.doc.is_pdef_deterministic(_p))
-                    )
-                    for _n in self.scope_chain
-                    for _p in _n.node_params.values()
-                    if _p.keyword in ("absorption", "absorption_thickness", "lac", "specimen_displacement", "zero_error")
+                _ct_handles = (
+                    self.corr_template.start_x_handle,
+                    self.corr_template.finish_x_handle,
+                    self.corr_template.extra_x_left_handle,
+                    self.corr_template.extra_x_right_handle,
+                    self.corr_template.rs_handle,
+                    self.corr_template.x_angle_scaler_handle,
+                    self.corr_template.x_scaler_handle,
                 )
+                _corr_bind_pds: list[ParamDef] = []
+                for _ch in _ct_handles:
+                    if _ch is not None and isinstance(_ch[1], ParamDef):
+                        _corr_bind_pds.append(_ch[1])
+                for _, _lo_ch, _hi_ch in self.corr_template.exclude_handles:
+                    if isinstance(_lo_ch, ParamDef):
+                        _corr_bind_pds.append(_lo_ch)
+                    if isinstance(_hi_ch, ParamDef):
+                        _corr_bind_pds.append(_hi_ch)
+                _corr_bind_refs: set[str] = set()
+                can_cache_corr = True
+                for _cbp in _corr_bind_pds:
+                    if (
+                        _cbp.is_refined
+                        or _cbp.attrs.get("val_on_continue") is not None
+                        or (_cbp.expr is not None and not self.doc.is_pdef_deterministic(_cbp))
+                    ):
+                        can_cache_corr = False
+                        break
+                    if _cbp.name:
+                        _corr_bind_refs.add(_cbp.name)
+                    if _cbp.expr is not None:
+                        _corr_bind_refs.update(_cbp.expr.referenced_vars(self.doc.functions))
                 corr_raw = self.corr_template.bind_theta(
                     doc, state=clean_state, lam_a_override=eff_lam, eval_cache=phase_cache
                 )
                 corr_spec = replace(corr_raw, rs_mm=rs_mm)
-                if can_cache_corr and not clean_state:
-                    object.__setattr__(self, "_static_corr_cache", ((eff_lam, rs_mm), corr_spec))
+                if can_cache_corr and not any(k in clean_state for k in _corr_bind_refs):
+                    object.__setattr__(self, "_static_corr_cache", ((eff_lam, rs_mm), frozenset(_corr_bind_refs), corr_spec))
                 else:
                     object.__setattr__(self, "_static_corr_cache", False)
             elif corr_cache is False:
@@ -1882,11 +2019,11 @@ class PhaseTemplate:
                 )
                 corr_spec = replace(corr_raw, rs_mm=rs_mm)
             else:
-                _ck_key, _ck_spec = corr_cache
+                _ck_key, _ck_refs, _ck_spec = corr_cache
                 if _ck_key == (eff_lam, rs_mm) and not any(
-                    k in clean_state for k in _ck_spec.state
+                    k in clean_state for k in _ck_refs
                 ):
-                    corr_spec = _ck_spec
+                    corr_spec = replace(_ck_spec, state=dict(clean_state))
                 else:
                     corr_raw = self.corr_template.bind_theta(
                         doc, state=clean_state, lam_a_override=eff_lam, eval_cache=phase_cache
@@ -2275,6 +2412,7 @@ class XddContext:
         state: Mapping[str, Any] | None = None,
         data_reg: DataRegistry | None = None,
         use_peak_buffer: bool | None = None,
+        include_phases: bool = True,
     ) -> XddContext:
         """Build an ``XddContext`` from an ``InpDocument`` (XDD or top-level ``TopNode``)."""
         if xdd_node is not None:
@@ -2457,28 +2595,29 @@ class XddContext:
                 bkg_ctx = replace(bkg_ctx, x_min=new_x_min, x_max=new_x_max)
 
         # Build PhaseContexts for all active phases under target_xdd
-        phase_nodes = _collect_phase_nodes(target_xdd)
         phases: list[PhaseContext] = []
-        for pnode in phase_nodes:
-            if isinstance(pnode, StrNode) and pnode.is_dummy:
-                continue
-            p_lam_node = _find_direct_lam_node(pnode)
-            p_em = shared_emission if p_lam_node is None else None
-            phases.append(
-                PhaseContext.from_ast(
-                    doc,
-                    pnode,
-                    xdd_node=target_xdd,
-                    state=merged_state,
-                    lam_a=None if p_lam_node is not None else lam_a,
-                    emission=p_em,
-                    data_reg=data_reg,
-                    use_peak_buffer=use_peak_buffer,
+        if include_phases:
+            phase_nodes = _collect_phase_nodes(target_xdd)
+            for pnode in phase_nodes:
+                if isinstance(pnode, StrNode) and pnode.is_dummy:
+                    continue
+                p_lam_node = _find_direct_lam_node(pnode)
+                p_em = shared_emission if p_lam_node is None else None
+                phases.append(
+                    PhaseContext.from_ast(
+                        doc,
+                        pnode,
+                        xdd_node=target_xdd,
+                        state=merged_state,
+                        lam_a=None if p_lam_node is not None else lam_a,
+                        emission=p_em,
+                        data_reg=data_reg,
+                        use_peak_buffer=use_peak_buffer,
+                    )
                 )
-            )
 
         weighting_p = _find_param_in_chain(xdd_chain, "weighting")
-        n_refined = _count_refined_params_for_xdd(doc, target_xdd, phases=phases)
+        n_refined = _count_refined_params_for_xdd(doc, target_xdd, phases=phases) if include_phases else 0
 
         return cls(
             x_grid=x_arr,
@@ -3162,15 +3301,24 @@ def _collect_vec_expr_deps(
     expr_node: Any,
     doc: InpDocument,
     scope: AstNode,
-) -> tuple[bool, bool, bool, bool, tuple[str, ...]] | None:
-    """Return (uses_xo, uses_th, uses_d, uses_pk_step, sorted_param_names) or None if uncacheable."""
+) -> tuple[bool, bool, bool, bool, tuple[tuple[ParamDef, bool], ...], tuple[str, ...]] | None:
+    """Return (uses_xo, uses_th, uses_d, uses_pk_step, tracked_pdefs, sorted_state_names) or None if uncacheable."""
     builtins_no_track = {"Pi", "Deg", "Rad", "Lam", "Rs", "Rp"}
+    volatile_no_cache = {
+        "H", "K", "L", "M", "Xi", "X",
+        "Iter", "Cycle", "Cycle_Iter", "T", "r_wp", "r_p", "r_exp", "gof",
+        "Get", "Rand", "Val", "Change",
+    }
     uses_xo = False
     uses_th = False
     uses_d = False
     uses_pk_step = False
-    param_names: set[str] = set()
+    tracked_pdefs: list[tuple[ParamDef, bool]] = []
+    seen_pdef_ids: set[int] = set()
+    state_names: set[str] = set()
     visited_exprs: set[tuple[int, int]] = set()
+    doc_funcs = getattr(doc, "functions", None) or {}
+    globals_by_name = doc.params.globals_by_name
     stack: list[tuple[Any, AstNode]] = [(expr_node, scope)]
     while stack:
         node, cur_sc = stack.pop()
@@ -3202,8 +3350,8 @@ def _collect_vec_expr_deps(
             stack.append((getattr(node, "false_expr", None), cur_sc))
             continue
         if tname == "CallNode":
-            fn = str(getattr(node, "func", "")).lower()
-            if fn in ("rand", "get", "lor", "val"):
+            raw_fn = str(getattr(node, "func", ""))
+            if raw_fn in doc_funcs or raw_fn.lower() in _IMPURE_VEC_CALLS_LOWER:
                 return None
             for a_node in getattr(node, "args", ()):
                 stack.append((a_node, cur_sc))
@@ -3218,16 +3366,25 @@ def _collect_vec_expr_deps(
                 uses_d = True
             elif vname == "Peak_Calculation_Step":
                 uses_pk_step = True
-            elif vname in ("H", "K", "L", "M", "Xi", "X"):
+            elif vname in volatile_no_cache:
                 return None
             elif vname not in builtins_no_track:
-                param_names.add(vname)
                 pdef = doc._lookup_param_in_scope(vname, cur_sc)
-                if pdef is not None and pdef.expr is not None:
-                    stack.append((pdef.expr, pdef.owner_node or cur_sc))
+                if pdef is None:
+                    state_names.add(vname)
+                else:
+                    if "val_on_continue" in pdef.attrs:
+                        return None
+                    allow_nm = (not pdef.is_local or pdef.name not in globals_by_name)
+                    pid_k = id(pdef)
+                    if pid_k not in seen_pdef_ids:
+                        seen_pdef_ids.add(pid_k)
+                        tracked_pdefs.append((pdef, allow_nm))
+                    if pdef.expr is not None:
+                        stack.append((pdef.expr, pdef.owner_node or pdef.scope_node or cur_sc))
             continue
         return None
-    return (uses_xo, uses_th, uses_d, uses_pk_step, tuple(sorted(param_names)))
+    return (uses_xo, uses_th, uses_d, uses_pk_step, tuple(tracked_pdefs), tuple(sorted(state_names)))
 
 
 def _eval_vec_pdef_cached_ops(
@@ -3243,19 +3400,37 @@ def _eval_vec_pdef_cached_ops(
     sc_res: dict[str, float],
 ) -> np.ndarray | None:
     doc = inner.doc
-    deps_cache = getattr(doc, "_ops_vec_deps_cache", None)
-    if deps_cache is None:
-        deps_cache = {}
-        setattr(doc, "_ops_vec_deps_cache", deps_cache)
-    dkey = (id(p.expr), id(sc))
-    deps = deps_cache.get(dkey, _MISSING_OPS_DEPS)
-    if deps is _MISSING_OPS_DEPS:
-        deps = _collect_vec_expr_deps(p.expr, doc, sc or doc.root)
-        deps_cache[dkey] = deps
+    doc_ver = getattr(doc.params, "_version", 0)
+    if "val_on_continue" in p.attrs:
+        deps = None
+    else:
+        deps_cache = getattr(doc, "_ops_vec_deps_cache", None)
+        if deps_cache is None:
+            deps_cache = {}
+            setattr(doc, "_ops_vec_deps_cache", deps_cache)
+        dkey = (id(p.expr), id(sc), doc_ver)
+        deps = deps_cache.get(dkey, _MISSING_OPS_DEPS)
+        if deps is _MISSING_OPS_DEPS:
+            deps = _collect_vec_expr_deps(p.expr, doc, sc or doc.root)
+            deps_cache[dkey] = deps
 
     if deps is not None:
-        uses_xo, uses_th, uses_d, uses_pk_step, pnames = deps
-        dep_vals = tuple(inner.base_state.get(pn) for pn in pnames)
+        uses_xo, uses_th, uses_d, uses_pk_step, tracked_pdefs, state_names = deps
+        st = inner.base_state
+        pdef_vals = tuple(
+            float(st[pd.id]) if pd.id in st
+            else (
+                float(st[pd.name]) if (allow_nm and pd.name in st)
+                else (float(pd.initial_value) if pd.expr is None else None)
+            )
+            for pd, allow_nm in tracked_pdefs
+        )
+        st_vals = tuple(st.get(sn) for sn in state_names)
+        pk_st_val = (
+            st.get("Peak_Calculation_Step")
+            if (uses_pk_step and pk_step_arr is None and eff_pk_step is None)
+            else None
+        )
         val_cache = getattr(doc, "_ops_vec_val_cache", None)
         if val_cache is None:
             val_cache = {}
@@ -3263,12 +3438,15 @@ def _eval_vec_pdef_cached_ops(
         vkey = (
             p.id,
             id(sc),
+            doc_ver,
             n,
             float(inner.rs),
             float(inner.rp),
             float(inner.lam_a),
             float(eff_pk_step) if (uses_pk_step and pk_step_arr is None and eff_pk_step is not None) else None,
-            dep_vals,
+            pk_st_val,
+            pdef_vals,
+            st_vals,
         )
         hit = val_cache.get(vkey)
         if hit is not None:
@@ -3363,6 +3541,21 @@ def _eval_pk_xo_for_hkls(
         uses_th, uses_hkl, pnames = deps_info
         dep_vals = tuple(base_state.get(pn) for pn in pnames)
         if all(v is not None for v in dep_vals):
+            _doc_pk_xo_cache = getattr(doc, "_pk_xo_doc_cache", None)
+            if _doc_pk_xo_cache is not None:
+                _d_hit = _doc_pk_xo_cache.get((pk_p.id, id(scope), n))
+                if _d_hit is not None:
+                    c_d_arr, c_hkls, c_lam, c_rs, c_rp, c_cell, c_dep_vals, c_out = _d_hit
+                    if (
+                        c_lam == lam_ref
+                        and c_rs == phase_ctx.rs_mm
+                        and c_rp == phase_ctx.rp_mm
+                        and c_cell == cell_key
+                        and c_dep_vals == dep_vals
+                        and (c_d_arr is d_arr or np.array_equal(c_d_arr, d_arr))
+                        and (not uses_hkl or c_hkls is hkls)
+                    ):
+                        return c_out
             eval_cache = getattr(phase_ctx, "_pk_xo_eval_cache", None)
             if eval_cache is not None:
                 c_pk_id, c_d_arr, c_hkls, c_lam, c_rs, c_rp, c_cell, c_dep_vals, c_out = eval_cache
@@ -3440,6 +3633,22 @@ def _eval_pk_xo_for_hkls(
                 phase_ctx,
                 "_pk_xo_eval_cache",
                 (pk_p.id, d_arr, hkls, lam_ref, phase_ctx.rs_mm, phase_ctx.rp_mm, cell_key, dep_vals, out_vec),
+            )
+            _doc_pk_xo_cache2 = getattr(doc, "_pk_xo_doc_cache", None)
+            if _doc_pk_xo_cache2 is None:
+                _doc_pk_xo_cache2 = {}
+                setattr(doc, "_pk_xo_doc_cache", _doc_pk_xo_cache2)
+            elif len(_doc_pk_xo_cache2) >= 256:
+                _doc_pk_xo_cache2.clear()
+            _doc_pk_xo_cache2[(pk_p.id, id(scope), n)] = (
+                np.array(d_arr, copy=True),
+                hkls,
+                lam_ref,
+                phase_ctx.rs_mm,
+                phase_ctx.rp_mm,
+                cell_key,
+                dep_vals,
+                out_vec,
             )
         return out_vec
     out = np.full(n, np.nan, dtype=np.float64)
@@ -3740,9 +3949,13 @@ _UNIT_CELL_NONE_CACHE: dict[tuple[tuple[str, float], ...], UnitCell] = {}
 
 
 def clear_simulator_caches() -> None:
-    """Clear bounded unit-cell caches at session boundaries."""
+    """Clear bounded simulator caches at session boundaries."""
     _UNIT_CELL_SG_CACHE.clear()
     _UNIT_CELL_NONE_CACHE.clear()
+    _SITE_EXTRACT_PLAN_CACHE.clear()
+    _OP_OFFSETS_CACHE.clear()
+    _EVAL_GRID_CACHE.clear()
+    _UNIF_GRID_CACHE.clear()
 
 
 def _build_unit_cell_from_phase(
@@ -3762,6 +3975,7 @@ def _build_unit_cell_from_phase(
         cell_entries: dict[str, ParamDef | float] = dict(cell_entries_override)
     else:
         cell_entries = {}
+        _phase_owner_params_uc = doc.params.params_by_owner_id(id(phase_node))
         for key in ("a", "b", "c", "al", "be", "ga"):
             p = phase_node.node_params.get(key)
             if isinstance(p, ParamDef):
@@ -3773,8 +3987,8 @@ def _build_unit_cell_from_phase(
             ):
                 cell_entries[key] = float(phase_node.attrs[key])
             else:
-                for gp in doc.params.all_params:
-                    if gp.owner_node is phase_node and gp.keyword == key:
+                for gp in _phase_owner_params_uc:
+                    if gp.keyword == key:
                         cell_entries[key] = gp
                         break
 
@@ -3968,31 +4182,20 @@ def _extract_site_models(
     constants_cache: dict[int, float] | None = None,
     rng: Any = None,
 ) -> tuple[SiteModel, ...]:
-    if eval_cache is None and constants_cache is None and rng is None:
-        eval_cache = {}
-    eval_site_fn = _make_site_param_evaluator(
-        doc,
-        state=state,
-        cell=cell,
-        rs_mm=rs_mm,
-        rp_mm=rp_mm,
-        lam_a=lam_a,
-        eval_cache=eval_cache,
-        callbacks=callbacks,
-        constants_cache=constants_cache,
-        rng=rng,
-    )
     plan_key = (id(phase_node), id(doc))
-    site_plan = _SITE_EXTRACT_PLAN_CACHE.get(plan_key)
-    if site_plan is None:
+    site_plan_entry = _SITE_EXTRACT_PLAN_CACHE.get(plan_key)
+    if site_plan_entry is None:
         adp_keys = ("u11", "u22", "u33", "u12", "u13", "u23")
         entries: list[Any] = []
+        all_static_exprs = True
         for ch in phase_node.children:
             if not isinstance(ch, SiteNode):
                 continue
             px = ch.node_params.get("x")
             py = ch.node_params.get("y")
             pz = ch.node_params.get("z")
+            if (px is not None and px.expr is not None) or (py is not None and py.expr is not None) or (pz is not None and pz.expr is not None):
+                all_static_exprs = False
             has_adps = bool(ch.adps) or any(k in ch.node_params for k in adp_keys)
             adp_pdefs: tuple[ParamDef | None, ...] | None = None
             if has_adps:
@@ -4001,6 +4204,8 @@ def _extract_site_models(
                     or (ch.node_params[ak] if ak in ch.node_params and isinstance(ch.node_params[ak], ParamDef) else None)
                     for ak in adp_keys
                 )
+                if any(ap is not None and ap.expr is not None for ap in adp_pdefs):
+                    all_static_exprs = False
             raw_pairs: list[list[Any]] = []
             has_site_beq = False
             fallback_beq_p: ParamDef | None = None
@@ -4014,16 +4219,24 @@ def _extract_site_models(
                         species = str(p.attrs.get("species", ""))
                     occ_idx += 1
                     raw_pairs.append([str(species), p, None])
+                    if p.expr is not None:
+                        all_static_exprs = False
                 elif p.keyword == "beq":
                     has_site_beq = True
+                    if p.expr is not None:
+                        all_static_exprs = False
                     if raw_pairs:
                         raw_pairs[-1][2] = p
                     else:
                         fallback_beq_p = p
             use_occ_fallback = len(raw_pairs) < len(ch.occupancies) and bool(ch.occupancies)
+            if use_occ_fallback and any(isinstance(op, ParamDef) and op.expr is not None for _, op in ch.occupancies):
+                all_static_exprs = False
             if not has_site_beq:
                 beq_p = ch.node_params.get("beq")
                 fallback_beq_p = beq_p if isinstance(beq_p, ParamDef) else None
+                if fallback_beq_p is not None and fallback_beq_p.expr is not None:
+                    all_static_exprs = False
             entries.append((
                 ch,
                 ch.site_name,
@@ -4037,10 +4250,39 @@ def _extract_site_models(
                 use_occ_fallback,
                 tuple((str(sp), occ_p) for sp, occ_p in ch.occupancies) if use_occ_fallback else (),
             ))
-        site_plan = tuple(entries)
+        site_plan_entry = (tuple(entries), all_static_exprs)
         if len(_SITE_EXTRACT_PLAN_CACHE) > 2048:
             _SITE_EXTRACT_PLAN_CACHE.clear()
-        _SITE_EXTRACT_PLAN_CACHE[plan_key] = site_plan
+        _SITE_EXTRACT_PLAN_CACHE[plan_key] = site_plan_entry
+
+    site_plan, all_static_exprs = site_plan_entry
+    if all_static_exprs:
+        globals_by_name = doc.params.globals_by_name
+        if state is None:
+            def eval_site_fn(pdef: ParamDef | None, _scope_node: AstNode, default: float = 0.0) -> float:
+                return default if pdef is None else float(pdef.initial_value)
+        else:
+            def eval_site_fn(pdef: ParamDef | None, _scope_node: AstNode, default: float = 0.0) -> float:
+                if pdef is None:
+                    return default
+                if pdef.name in state and (not pdef.is_local or pdef.name not in globals_by_name):
+                    return float(state[pdef.name])
+                return float(pdef.initial_value)
+    else:
+        if eval_cache is None and constants_cache is None and rng is None:
+            eval_cache = {}
+        eval_site_fn = _make_site_param_evaluator(
+            doc,
+            state=state,
+            cell=cell,
+            rs_mm=rs_mm,
+            rp_mm=rp_mm,
+            lam_a=lam_a,
+            eval_cache=eval_cache,
+            callbacks=callbacks,
+            constants_cache=constants_cache,
+            rng=rng,
+        )
 
     models: list[SiteModel] = []
     for (
@@ -4801,6 +5043,167 @@ class _PrepackedOpsList:
             yield self._materialize_row(i)
 
 
+_VOLATILE_OB_NAMES: frozenset[str] = frozenset({
+    "Iter", "Cycle", "Cycle_Iter", "T", "r_wp", "r_p", "r_exp", "gof",
+    "Get", "Rand", "Val", "Change",
+})
+
+
+def _get_ob_dep_closure(inner: Any) -> tuple[int, int, bool, tuple[tuple[ParamDef, bool], ...], tuple[str, ...], frozenset[str]]:
+    """Compute/fetch cached dependency closure across all template slots for BoundConvPipeline."""
+    _tpl_obj = inner.template
+    _doc = inner.doc
+    _doc_ver = getattr(_doc.params, "_version", 0)
+    _cl_info = getattr(_tpl_obj, "_ob_dep_closure", None)
+    if _cl_info is not None and _cl_info[0] == id(_doc) and _cl_info[1] == _doc_ver:
+        return _cl_info
+
+    _dep_pds_list: list[ParamDef] = []
+    _dep_pds_seen: set[int] = set()
+    _dep_nms_set: set[str] = set()
+    _cl_ok = True
+    _globals_by_name = _doc.params.globals_by_name
+
+    def _expr_is_pure(ex: Any, sc: AstNode | None) -> bool:
+        vol, impure = _doc.collect_expr_volatile_deps(ex, sc)
+        if impure or (vol & _VOLATILE_OB_NAMES):
+            return False
+        st_c = [ex]
+        while st_c:
+            nd = st_c.pop()
+            if nd is None:
+                continue
+            tn = type(nd).__name__
+            if tn == "CallNode":
+                fn_low = str(getattr(nd, "func", "")).lower()
+                if fn_low in _IMPURE_VEC_CALLS_LOWER:
+                    return False
+                st_c.extend(getattr(nd, "args", ()))
+            elif tn == "UnaryOpNode":
+                st_c.append(getattr(nd, "operand", None))
+            elif tn == "BinaryOpNode":
+                st_c.append(getattr(nd, "left", None))
+                st_c.append(getattr(nd, "right", None))
+            elif tn == "TernaryOpNode":
+                st_c.append(getattr(nd, "cond", None))
+                st_c.append(getattr(nd, "true_expr", None))
+                st_c.append(getattr(nd, "false_expr", None))
+            elif tn in ("ConstantNode", "ScopedExprNode"):
+                st_c.append(getattr(nd, "inner", None))
+        return True
+
+    def _walk_ob_obj(obj: Any, cur_sc: AstNode | None = None) -> None:
+        nonlocal _cl_ok
+        if not _cl_ok or obj is None or isinstance(obj, (bool, int, float, str, StackOp)):
+            return
+        if isinstance(obj, ParamDef):
+            if "val_on_continue" in obj.attrs:
+                _cl_ok = False
+                return
+            if id(obj) not in _dep_pds_seen:
+                _dep_pds_seen.add(id(obj))
+                _dep_pds_list.append(obj)
+            for _ak in ("min", "max"):
+                _at = obj.attrs.get(_ak)
+                if _at is not None:
+                    _walk_ob_obj(_at, obj.owner_node or obj.scope_node or cur_sc)
+        elif isinstance(obj, ParamAttr):
+            _walk_ob_obj(obj.expr, cur_sc)
+        elif hasattr(obj, "referenced_vars"):
+            if not _expr_is_pure(obj, cur_sc):
+                _cl_ok = False
+                return
+            _dep_nms_set.update(obj.referenced_vars(_doc.functions))
+        elif isinstance(obj, AstNode):
+            for _pv in obj.node_params.values():
+                _walk_ob_obj(_pv, obj)
+        elif isinstance(obj, (tuple, list)):
+            for _it in obj:
+                _walk_ob_obj(_it, cur_sc)
+        else:
+            _cl_ok = False
+
+    for _sl in _tpl_obj.slots:
+        if _sl.kind == "ft_conv":
+            _cn, _ft_p, _rng_p, _min_p, _arca_p, *_rest_ft = _sl.payload
+            _walk_ob_obj((_cn, _ft_p, _rng_p, _min_p, _arca_p), _cn if isinstance(_cn, AstNode) else None)
+            if isinstance(_cn, AstNode):
+                _walk_ob_obj(_cn.node_params.get("ft_im"), _cn)
+        elif _sl.kind == "conv_node_dynamic":
+            _cn_d = _sl.payload[0] if isinstance(_sl.payload, (tuple, list)) and _sl.payload else _sl.payload
+            _walk_ob_obj(_sl.payload, _cn_d if isinstance(_cn_d, AstNode) else None)
+        elif _sl.kind == "direct_modify":
+            _own_n, _mp_def, _before = _sl.payload
+            _walk_ob_obj(_mp_def, _own_n if isinstance(_own_n, AstNode) else None)
+        else:
+            _walk_ob_obj(_sl.payload, None)
+
+    if _cl_ok:
+        _q_pds = list(_dep_pds_list)
+        for _rn0 in list(_dep_nms_set):
+            _sub0 = _doc._lookup_param_in_scope(_rn0, None)
+            if _sub0 is not None and id(_sub0) not in _dep_pds_seen:
+                if "val_on_continue" in _sub0.attrs:
+                    _cl_ok = False
+                    break
+                _dep_pds_seen.add(id(_sub0))
+                _dep_pds_list.append(_sub0)
+                _q_pds.append(_sub0)
+        while _cl_ok and _q_pds:
+            _dq = _q_pds.pop()
+            if "val_on_continue" in _dq.attrs:
+                _cl_ok = False
+                break
+            if _dq.name:
+                _dep_nms_set.add(_dq.name)
+            if _dq.expr is not None:
+                _scq = _dq.owner_node or _dq.scope_node
+                if not _expr_is_pure(_dq.expr, _scq):
+                    _cl_ok = False
+                    break
+                for _rnq in _dq.expr.referenced_vars(_doc.functions):
+                    _dep_nms_set.add(_rnq)
+                    _subq = _doc._lookup_param_in_scope(_rnq, _scq)
+                    if _subq is not None and id(_subq) not in _dep_pds_seen:
+                        if "val_on_continue" in _subq.attrs:
+                            _cl_ok = False
+                            break
+                        _dep_pds_seen.add(id(_subq))
+                        _dep_pds_list.append(_subq)
+                        _q_pds.append(_subq)
+
+    if _cl_ok and not (_dep_nms_set & _VOLATILE_OB_NAMES):
+        _dp_pairs = tuple(
+            (_pd, (not _pd.is_local or _pd.name not in _globals_by_name))
+            for _pd in _dep_pds_list
+        )
+        _cl_info = (id(_doc), _doc_ver, True, _dp_pairs, tuple(sorted(_dep_nms_set)), frozenset(_dep_nms_set))
+    else:
+        _cl_info = (id(_doc), _doc_ver, False, (), (), frozenset())
+    try:
+        object.__setattr__(_tpl_obj, "_ob_dep_closure", _cl_info)
+    except Exception:
+        pass
+    return _cl_info
+
+
+def _eval_ob_dep_vals(
+    inner: Any,
+    cl_info: tuple[int, int, bool, tuple[tuple[ParamDef, bool], ...], tuple[str, ...], frozenset[str]],
+) -> tuple[tuple[float | None, ...], tuple[tuple[str, Any], ...]]:
+    _st_b = inner.base_state
+    _pdef_vals = tuple(
+        float(_st_b[_pd.id]) if _pd.id in _st_b
+        else (
+            float(_st_b[_pd.name]) if (_allow_nm and _pd.name in _st_b)
+            else (float(_pd.initial_value) if _pd.expr is None else None)
+        )
+        for _pd, _allow_nm in cl_info[3]
+    )
+    _st_vals = tuple((_nm, _st_b[_nm]) for _nm in cl_info[4] if _nm in _st_b)
+    return _pdef_vals, _st_vals
+
+
 class _FastBoundConvWrapper:
     """Proxy around ``BoundConvPipeline`` replacing scalar conv callbacks with ``eval_expr_vectorized``."""
 
@@ -4972,113 +5375,70 @@ class _FastBoundConvWrapper:
             )
             _d_key = None if d_arr is None else d_arr.tobytes()
             _doc_ver = getattr(inner.doc.params, "_version", 0)
-            if not self.has_targets:
-                _tpl_obj = inner.template
-                _cl_info = getattr(_tpl_obj, "_ob_dep_closure", None)
-                if _cl_info is None or _cl_info[0] != id(inner.doc) or _cl_info[1] != _doc_ver:
-                    _dep_pds_list: list[ParamDef] = []
-                    _dep_pds_seen: set[int] = set()
-                    _dep_nms_set: set[str] = set()
-                    _cl_ok = True
-
-                    def _walk_ob_obj(obj: Any) -> None:
-                        nonlocal _cl_ok
-                        if obj is None or isinstance(obj, (bool, int, float, str, StackOp)):
-                            return
-                        if isinstance(obj, ParamDef):
-                            if id(obj) not in _dep_pds_seen:
-                                _dep_pds_seen.add(id(obj))
-                                _dep_pds_list.append(obj)
-                        elif hasattr(obj, "referenced_vars"):
-                            _dep_nms_set.update(obj.referenced_vars(inner.doc.functions))
-                        elif isinstance(obj, AstNode):
-                            for _pv in obj.node_params.values():
-                                _walk_ob_obj(_pv)
-                        elif isinstance(obj, (tuple, list)):
-                            for _it in obj:
-                                _walk_ob_obj(_it)
-                        else:
-                            _cl_ok = False
-
-                    for _sl in _tpl_obj.slots:
-                        if _sl.kind in ("conv_node_dynamic", "direct_modify", "ft_conv"):
-                            _cl_ok = False
-                            break
-                        _walk_ob_obj(_sl.payload)
-                    if _cl_ok:
-                        _q_pds = list(_dep_pds_list)
-                        for _rn0 in list(_dep_nms_set):
-                            _sub0 = inner.doc._lookup_param_in_scope(_rn0, None)
-                            if _sub0 is not None and id(_sub0) not in _dep_pds_seen:
-                                _dep_pds_seen.add(id(_sub0))
-                                _dep_pds_list.append(_sub0)
-                                _q_pds.append(_sub0)
-                        while _q_pds:
-                            _dq = _q_pds.pop()
-                            if _dq.name:
-                                _dep_nms_set.add(_dq.name)
-                            if _dq.expr is not None:
-                                _scq = _dq.owner_node or _dq.scope_node
-                                for _rnq in _dq.expr.referenced_vars(inner.doc.functions):
-                                    _dep_nms_set.add(_rnq)
-                                    _subq = inner.doc._lookup_param_in_scope(_rnq, _scq)
-                                    if _subq is not None and id(_subq) not in _dep_pds_seen:
-                                        _dep_pds_seen.add(id(_subq))
-                                        _dep_pds_list.append(_subq)
-                                        _q_pds.append(_subq)
-                    if _cl_ok and not any(_v in _dep_nms_set for _v in ("Iter", "Cycle", "Cycle_Iter", "T", "r_wp", "Get")):
-                        _cl_info = (id(inner.doc), _doc_ver, True, tuple(_dep_pds_list), tuple(sorted(_dep_nms_set)), frozenset(_dep_nms_set))
-                    else:
-                        _cl_info = (id(inner.doc), _doc_ver, False, (), (), frozenset())
-                    try:
-                        object.__setattr__(_tpl_obj, "_ob_dep_closure", _cl_info)
-                    except Exception:
-                        pass
-                if _cl_info[2]:
-                    _dp_pds_t, _dp_nms_t, _dp_nms_fs = _cl_info[3], _cl_info[4], _cl_info[5]
-                    _extra_doc_key = (
-                        tuple(
-                            (ek, np.asarray(ev, dtype=np.float64).tobytes())
-                            for ek, ev in sorted(extra_array_vars.items())
-                            if ek in _dp_nms_fs
-                        )
-                        if extra_array_vars
-                        else ()
+            _cl_info = _get_ob_dep_closure(inner)
+            _pdef_vals_ob: tuple[float | None, ...] = ()
+            _st_vals_ob: tuple[tuple[str, Any], ...] = ()
+            if _cl_info[2]:
+                _pdef_vals_ob, _st_vals_ob = _eval_ob_dep_vals(inner, _cl_info)
+            if not self.has_targets and _cl_info[2]:
+                _dp_nms_fs = _cl_info[5]
+                _extra_doc_key = (
+                    tuple(
+                        (ek, np.asarray(ev, dtype=np.float64).tobytes())
+                        for ek, ev in sorted(extra_array_vars.items())
+                        if ek in _dp_nms_fs
                     )
-                    _doc_ob_key = (
-                        id(_tpl_obj),
-                        float(inner.rs),
-                        float(inner.rp),
-                        float(inner.lam_a),
-                        inner.pre_rpn_lg_ops,
-                        tuple(float(_pd.initial_value) for _pd in _dp_pds_t),
-                        tuple((_nm, inner.base_state[_nm]) for _nm in _dp_nms_t if _nm in inner.base_state),
-                        n,
-                        th_arr.tobytes(),
-                        _d_key,
-                        _pk_key,
-                        _extra_doc_key,
-                        _doc_ver,
-                    )
-                    _doc_ob_cache = getattr(inner.doc, "_ops_batch_doc_cache", None)
-                    if _doc_ob_cache is not None:
-                        _doc_hit = _doc_ob_cache.get(_doc_ob_key)
-                        if _doc_hit is not None:
-                            return _doc_hit
+                    if extra_array_vars
+                    else ()
+                )
+                _doc_ob_key = (
+                    id(inner.template),
+                    float(inner.rs),
+                    float(inner.rp),
+                    float(inner.lam_a),
+                    inner.pre_rpn_lg_ops,
+                    _pdef_vals_ob,
+                    _st_vals_ob,
+                    n,
+                    th_arr.tobytes(),
+                    _d_key,
+                    _pk_key,
+                    _extra_doc_key,
+                    _doc_ver,
+                )
+                _doc_ob_cache = getattr(inner.doc, "_ops_batch_doc_cache", None)
+                if _doc_ob_cache is not None:
+                    _doc_hit = _doc_ob_cache.get(_doc_ob_key)
+                    if _doc_hit is not None:
+                        return _doc_hit
             _extra_key = (
                 tuple(
                     (ek, np.asarray(ev, dtype=np.float64).tobytes())
                     for ek, ev in sorted(extra_array_vars.items())
+                    if (self.has_targets or not _cl_info[2] or ek in _cl_info[5])
                 )
                 if extra_array_vars
                 else ()
             )
-            _ob_key = (n, th_arr.tobytes(), _d_key, _pk_key, _extra_key, _doc_ver)
-            _ob_cache = getattr(self, "_full_ops_batch_cache", None)
-            if _ob_cache is not None:
-                _ob_hit = _ob_cache.get(_ob_key)
-                if _ob_hit is not None:
-                    return _ob_hit
+            if _cl_info[2]:
+                _ob_key = (
+                    n,
+                    th_arr.tobytes(),
+                    _d_key,
+                    _pk_key,
+                    _extra_key,
+                    _doc_ver,
+                    float(inner.rs),
+                    float(inner.rp),
+                    float(inner.lam_a),
+                    _pdef_vals_ob,
+                    _st_vals_ob,
+                )
+                _ob_cache = getattr(self, "_full_ops_batch_cache", None)
+                if _ob_cache is not None:
+                    _ob_hit = _ob_cache.get(_ob_key)
+                    if _ob_hit is not None:
+                        return _ob_hit
 
         xo_arr = 2.0 * np.degrees(th_arr)
         if d_arr is None:
@@ -5119,7 +5479,7 @@ class _FastBoundConvWrapper:
                         setattr(inner.doc, "_ops_batch_doc_cache", _doc_ob_cache2)
                     except Exception:
                         return _res
-                elif len(_doc_ob_cache2) >= 1024:
+                elif len(_doc_ob_cache2) >= (64 if n * len(slots) > 4096 else 1024):
                     _doc_ob_cache2.clear()
                 _doc_ob_cache2[_doc_ob_key] = _res
             return _res
@@ -5131,6 +5491,8 @@ class _FastBoundConvWrapper:
         def _eval_vec_pdef(p: ParamDef, fallback_sc: AstNode | None) -> np.ndarray | None:
             if p.name in arr_vars:
                 return arr_vars[p.name]
+            if p.id in inner.base_state:
+                return np.full(n, float(inner.base_state[p.id]), dtype=np.float64)
             if (
                 p.name in inner.base_state
                 and (not p.is_local or p.name not in inner.doc.params.globals_by_name)
@@ -5664,19 +6026,22 @@ class _FastBoundConvWrapper:
             if _tpl_cache is None:
                 _tpl_cache = {}
                 object.__setattr__(self, "_ops_tpl_cache", _tpl_cache)
-            _tpl_sig = (
-                n,
-                k_ops,
-                tuple(
-                    (ce[0], ce[1], ce[2], ce[3])
-                    if ce[0] == "static"
-                    else (
-                        (ce[0], bool(ce[2])) if ce[0] in ("lor", "gauss")
-                        else ((ce[0], int(ce[1])) if ce[0] == "vec1" else ((ce[0], ce[2] is not None) if ce[0] in ("hat", "exp_conv") else (ce[0],)))
-                    )
-                    for ce in col_encs
-                ),
-            )
+            if not self.has_targets:
+                _tpl_sig: Any = (n, k_ops)
+            else:
+                _tpl_sig = (
+                    n,
+                    k_ops,
+                    tuple(
+                        (ce[0], ce[1], ce[2], ce[3])
+                        if ce[0] == "static"
+                        else (
+                            (ce[0], bool(ce[2])) if ce[0] in ("lor", "gauss")
+                            else ((ce[0], int(ce[1])) if ce[0] == "vec1" else ((ce[0], ce[2] is not None) if ce[0] in ("hat", "exp_conv") else (ce[0],)))
+                        )
+                        for ce in col_encs
+                    ),
+                )
             _tpl = _tpl_cache.get(_tpl_sig)
             if _tpl is not None:
                 op_kinds_2d, _base_f64_3d, _base_i32_3d, _dyn_hat_i32, _no_mp = _tpl
@@ -5818,22 +6183,36 @@ class _FastBoundConvWrapper:
             and not self._mod_specs
         )
         if can_cache_at:
-            cache = getattr(self, "_ops_at_cache", None)
-            if cache is None:
-                cache = {}
-                object.__setattr__(self, "_ops_at_cache", cache)
-            ckey = (float(th_rad), peak_calc_step, d_spacing)
-            hit = cache.get(ckey)
-            if hit is not None:
-                return hit
-            raw_ops = self._inner.ops_at(
-                th_rad, peak_calc_step=peak_calc_step, d_spacing=d_spacing, state=None
-            )
-            out = self._patch_ops(raw_ops, float(th_rad), peak_calc_step or self._inner.default_pk_step, d_spacing, None)
-            if len(cache) > 1024:
-                cache.clear()
-            cache[ckey] = out
-            return out
+            _cl_at = _get_ob_dep_closure(self._inner)
+            if _cl_at[2]:
+                _pdef_vals_at, _st_vals_at = _eval_ob_dep_vals(self._inner, _cl_at)
+                _doc_ver_at = _cl_at[1]
+                cache = getattr(self, "_ops_at_cache", None)
+                if cache is None:
+                    cache = {}
+                    object.__setattr__(self, "_ops_at_cache", cache)
+                ckey = (
+                    float(th_rad),
+                    peak_calc_step,
+                    d_spacing,
+                    _doc_ver_at,
+                    float(self._inner.rs),
+                    float(self._inner.rp),
+                    float(self._inner.lam_a),
+                    _pdef_vals_at,
+                    _st_vals_at,
+                )
+                hit = cache.get(ckey)
+                if hit is not None:
+                    return hit
+                raw_ops = self._inner.ops_at(
+                    th_rad, peak_calc_step=peak_calc_step, d_spacing=d_spacing, state=None
+                )
+                out = self._patch_ops(raw_ops, float(th_rad), peak_calc_step or self._inner.default_pk_step, d_spacing, None)
+                if len(cache) > 1024:
+                    cache.clear()
+                cache[ckey] = out
+                return out
         raw_ops = self._inner.ops_at(
             th_rad, peak_calc_step=peak_calc_step, d_spacing=d_spacing, state=state
         )
@@ -6590,7 +6969,25 @@ def _build_simulator_fpa_spec(
         lam_mod_specs = _extract_lam_modify_peak_specs(lpsd_scope_chain)
         if lpsd_mod_cache_owner is not None:
             object.__setattr__(lpsd_mod_cache_owner, "_cached_lpsd_mod_meta", (has_lpsd_eq_len_spec, lam_mod_specs))
-    if not has_lpsd_eq_len_spec or lam_mod_specs:
+    _inner_raw = getattr(bound_conv_wrap, "_inner", bound_conv_wrap)
+    _tmpl_slots_w = getattr(getattr(_inner_raw, "template", None), "slots", None)
+    _slot_vals_w = getattr(_inner_raw, "slot_values", ())
+    _may_have_lpsd_w = (not has_lpsd_eq_len_spec) and (
+        True
+        if _tmpl_slots_w is None
+        else (
+            any(
+                (getattr(it, "kind", None) == "lpsd")
+                or (
+                    getattr(it, "kind", None) == "conv_node_dynamic"
+                    and getattr(getattr(it, "payload", (None,))[0], "conv_kind", None) == "lpsd"
+                )
+                for it in _tmpl_slots_w
+            )
+            or any(isinstance(sv, LpsdConvOp) for sv in _slot_vals_w)
+        )
+    )
+    if _may_have_lpsd_w or lam_mod_specs:
         bound_conv: Any = _LpsdPatchedBoundConv(
             bound_conv_wrap,
             has_lpsd_eq_len_spec=has_lpsd_eq_len_spec,
@@ -6984,6 +7381,28 @@ def _peak_buffer_based_on_uses_idl(
     return _param_or_attrs_reference_symbols(based_on_p, targets, doc, def_scope)
 
 
+_CELL_VAR_NAMES = frozenset(
+    {"a", "b", "c", "al", "be", "ga", "Lpa", "Lpb", "Lpc", "cell_volume", "A_star", "B_star", "C_star"}
+)
+
+
+def _site_templates_depend_on_cell(
+    site_tmpls: Sequence[_SiteTemplate],
+    doc: InpDocument,
+    phase_node: AstNode | None,
+) -> bool:
+    targets = set(_CELL_VAR_NAMES)
+    for st in site_tmpls:
+        sc = st.site_node or phase_node
+        for p in (st.x_p, st.y_p, st.z_p, st.fallback_beq_p, *st.adp_ps, *st.site_params):
+            if p is not None and _param_or_attrs_reference_symbols(p, targets, doc, sc):
+                return True
+        for _sp, occ_raw in st.occupancies:
+            if isinstance(occ_raw, ParamDef) and _param_or_attrs_reference_symbols(occ_raw, targets, doc, sc):
+                return True
+    return False
+
+
 def _scope_has_hkl_dependence(
     scope_chain: Sequence[AstNode],
     doc: InpDocument,
@@ -7017,53 +7436,65 @@ def _scope_has_hkl_dependence(
     targets = set(_HKL_RESERVED_NAMES) | set(texture_names) | idl_names
     if include_idl and idl_names:
         targets.add("hkl_I_d2Th_dL")
-    scope_ids = {id(n) for n in scope_chain}
-    res = False
-    for n in scope_chain:
+    targets_fs = frozenset(targets)
+    n_all_params = len(doc.params.all_params)
+    node_cache: dict[tuple[Any, ...], bool] | None = getattr(doc, "_scope_node_hkl_cache", None)
+    if node_cache is None:
+        node_cache = {}
+        try:
+            setattr(doc, "_scope_node_hkl_cache", node_cache)
+        except Exception:
+            node_cache = None
+    _kw_set = (
+        "lor_fwhm",
+        "gauss_fwhm",
+        "hat",
+        "circles_conv",
+        "one_on_x_conv",
+        "exp_conv_const",
+        "exp_limit",
+        "user_defined_convolution",
+        "modify_peak_eqn",
+    )
+
+    def _node_has_hkl(n: AstNode) -> bool:
+        nkey = (id(n), targets_fs, bool(include_wppm), n_all_params)
+        if node_cache is not None and nkey in node_cache:
+            return node_cache[nkey]
+        hit = False
         for ch in n.children:
             if isinstance(ch, PeakTypeNode):
                 for p in ch.node_params.values():
                     if _param_or_attrs_reference_symbols(p, targets, doc, ch):
-                        res = True
+                        hit = True
                         break
-                if res:
+                if hit:
                     break
             elif isinstance(ch, ConvNode):
                 if ch.conv_kind == "WPPM_ft_conv" and not include_wppm:
                     continue
                 for p in ch.node_params.values():
                     if _param_or_attrs_reference_symbols(p, targets, doc, ch):
-                        res = True
+                        hit = True
                         break
-                if res:
+                if hit:
                     break
                 for p in doc.params.params_by_owner(ch):
                     if _param_or_attrs_reference_symbols(p, targets, doc, ch):
-                        res = True
+                        hit = True
                         break
-                if res:
+                if hit:
                     break
-        if res:
-            break
-    if not res:
-        for nid in scope_ids:
-            for p in doc.params.params_by_owner_id(nid):
-                if p.keyword in (
-                    "lor_fwhm",
-                    "gauss_fwhm",
-                    "hat",
-                    "circles_conv",
-                    "one_on_x_conv",
-                    "exp_conv_const",
-                    "exp_limit",
-                    "user_defined_convolution",
-                    "modify_peak_eqn",
-                ):
-                    if _param_or_attrs_reference_symbols(p, targets, doc, p.owner_node):
-                        res = True
-                        break
-            if res:
-                break
+        if not hit:
+            for p in doc.params.params_by_owner_id(id(n)):
+                if p.keyword in _kw_set and _param_or_attrs_reference_symbols(p, targets, doc, p.owner_node):
+                    hit = True
+                    break
+        if node_cache is not None:
+            node_cache[nkey] = hit
+        return hit
+
+    res = any(_node_has_hkl(n) for n in scope_chain)
     if _hkl_cache is not None:
         _hkl_cache[_ckey] = res
     return res
@@ -8966,6 +9397,7 @@ class PatternSimulator:
                     else:
                         from crystra.physics._native_bridge import pack_conv_ops_batch as _pack_conv_ops_sim
 
+                        _all_nz = (_n_nz == _n_in_bounds)
                         _packed_ops_u = None
                         if _ops_empty_fast:
                             _packed_ops_u = (
@@ -8980,7 +9412,7 @@ class PatternSimulator:
                             )
                         else:
                             assert _ops_b_list is not None
-                            _ops_nz = [_ops_b_list[bi] for bi in np.flatnonzero(_nz_u)]
+                            _ops_nz = _ops_b_list if _all_nz else [_ops_b_list[bi] for bi in np.flatnonzero(_nz_u)]
                             if not any(isinstance(op, (StackOp, ModifyPeakOp)) for op in _ops_nz[0]):
                                 _pk_steps_u_full = (
                                     pre_pk_steps
@@ -8989,41 +9421,68 @@ class PatternSimulator:
                                 )
                                 _packed_ops_u = _pack_conv_ops_sim(
                                     _ops_nz,
-                                    dx_per_item=_pk_steps_u_full[_nz_u],
+                                    dx_per_item=_pk_steps_u_full if _all_nz else _pk_steps_u_full[_nz_u],
                                     rs_mm=phase_ctx.rs_mm,
                                     rp_mm=phase_ctx.rp_mm,
                                     phys_mod=_phys_sim,
                                     allow_precomputed_ft_ud=True,
                                 )
                         if _packed_ops_u is not None:
-                            _th2_nz = np.ascontiguousarray(th2_in[_nz_u], dtype=np.float64)
-                            _off_nz = np.ascontiguousarray(th2_off_batch[_nz_u], dtype=np.float64)
-                            _wt_nz = np.ascontiguousarray(_wt_u_all[_nz_u], dtype=np.float64)
-                            _pk_steps_nz = (
-                                np.ascontiguousarray(pre_pk_steps[_nz_u], dtype=np.float64)
-                                if pre_pk_steps is not None
-                                else np.full(_n_nz, float(eff_pk_step), dtype=np.float64)
-                            )
-                            if pre_loc_dxs is not None:
-                                _loc_dxs_nz = np.ascontiguousarray(pre_loc_dxs[_nz_u], dtype=np.float64)
-                            elif is_unif:
-                                _loc_dxs_nz = np.full(_n_nz, float(grid_dx), dtype=np.float64)
-                            else:
-                                _loc_dxs_nz = np.array(
-                                    [_local_grid_dx(x_eval, float(v), grid_dx) for v in _th2_nz],
-                                    dtype=np.float64,
+                            if _all_nz:
+                                _th2_nz = np.ascontiguousarray(th2_in, dtype=np.float64)
+                                _off_nz = np.ascontiguousarray(th2_off_batch, dtype=np.float64)
+                                _wt_nz = np.ascontiguousarray(_wt_u_all, dtype=np.float64)
+                                _pk_steps_nz = (
+                                    np.ascontiguousarray(pre_pk_steps, dtype=np.float64)
+                                    if pre_pk_steps is not None
+                                    else np.full(_n_nz, float(eff_pk_step), dtype=np.float64)
                                 )
+                                if pre_loc_dxs is not None:
+                                    _loc_dxs_nz = np.ascontiguousarray(pre_loc_dxs, dtype=np.float64)
+                                elif is_unif:
+                                    _loc_dxs_nz = np.full(_n_nz, float(grid_dx), dtype=np.float64)
+                                else:
+                                    _loc_dxs_nz = np.array(
+                                        [_local_grid_dx(x_eval, float(v), grid_dx) for v in _th2_nz],
+                                        dtype=np.float64,
+                                    )
+                            else:
+                                _th2_nz = np.ascontiguousarray(th2_in[_nz_u], dtype=np.float64)
+                                _off_nz = np.ascontiguousarray(th2_off_batch[_nz_u], dtype=np.float64)
+                                _wt_nz = np.ascontiguousarray(_wt_u_all[_nz_u], dtype=np.float64)
+                                _pk_steps_nz = (
+                                    np.ascontiguousarray(pre_pk_steps[_nz_u], dtype=np.float64)
+                                    if pre_pk_steps is not None
+                                    else np.full(_n_nz, float(eff_pk_step), dtype=np.float64)
+                                )
+                                if pre_loc_dxs is not None:
+                                    _loc_dxs_nz = np.ascontiguousarray(pre_loc_dxs[_nz_u], dtype=np.float64)
+                                elif is_unif:
+                                    _loc_dxs_nz = np.full(_n_nz, float(grid_dx), dtype=np.float64)
+                                else:
+                                    _loc_dxs_nz = np.array(
+                                        [_local_grid_dx(x_eval, float(v), grid_dx) for v in _th2_nz],
+                                        dtype=np.float64,
+                                    )
                             _unb_nz = np.full(
                                 _n_nz,
                                 1 if (phase_ctx.pk_xo_param is not None and phase_ctx.phase_kind != "xo_Is") else 0,
                                 dtype=np.int8,
                             )
-                            _em_th2_nz = np.ascontiguousarray(em_batch_th2[_nz_u], dtype=np.float64)
-                            _em_l_nz = np.ascontiguousarray(em_batch_l[_nz_u], dtype=np.float64)
-                            _em_g_nz = np.ascontiguousarray(em_batch_g[_nz_u], dtype=np.float64)
-                            _pt_p_nz = np.ascontiguousarray(_pt_p_b[_nz_u], dtype=np.float64)
-                            _pt_l_nz = np.ascontiguousarray(_pt_l_b[_nz_u], dtype=np.float64)
-                            _pt_g_nz = np.ascontiguousarray(_pt_g_b[_nz_u], dtype=np.float64)
+                            if _all_nz:
+                                _em_th2_nz = np.ascontiguousarray(em_batch_th2, dtype=np.float64)
+                                _em_l_nz = np.ascontiguousarray(em_batch_l, dtype=np.float64)
+                                _em_g_nz = np.ascontiguousarray(em_batch_g, dtype=np.float64)
+                                _pt_p_nz = np.ascontiguousarray(_pt_p_b, dtype=np.float64)
+                                _pt_l_nz = np.ascontiguousarray(_pt_l_b, dtype=np.float64)
+                                _pt_g_nz = np.ascontiguousarray(_pt_g_b, dtype=np.float64)
+                            else:
+                                _em_th2_nz = np.ascontiguousarray(em_batch_th2[_nz_u], dtype=np.float64)
+                                _em_l_nz = np.ascontiguousarray(em_batch_l[_nz_u], dtype=np.float64)
+                                _em_g_nz = np.ascontiguousarray(em_batch_g[_nz_u], dtype=np.float64)
+                                _pt_p_nz = np.ascontiguousarray(_pt_p_b[_nz_u], dtype=np.float64)
+                                _pt_l_nz = np.ascontiguousarray(_pt_l_b[_nz_u], dtype=np.float64)
+                                _pt_g_nz = np.ascontiguousarray(_pt_g_b[_nz_u], dtype=np.float64)
                             _ymin_u = (
                                 float(em.ymin_on_ymax)
                                 if (em.ymin_on_ymax is not None and phase_ctx.pk_xo_param is None)

@@ -1,0 +1,37 @@
+/*
+   Crystra 0.2.0 - Multi-Bank Neutron Time-of-Flight (TOF) Joint Refinement Demo
+   Phase: Fluorite CeO2 (Fm-3m) jointly refined across 90 deg & Backscattering Banks
+*/
+iters 60
+do_errors
+prm a_ceo2 5.395
+
+TOF_XYE(ceo2_tof_bank1.xye, 8.0)
+   TOF_LAM(0.001)
+   TOF_x_axis_calibration(t0_1, 3.0, !t1_1, 3000.0, !t2_1, 0.0)
+   TOF_Exponential(!a0_1, 1e6, , 0, 1, t1_1, -)
+   bkg @ 160.0 0.0
+   scale_pks = D_spacing^4;
+   str
+      phase_name CeO2_Bank1
+      space_group Fm-3m
+      Cubic(= a_ceo2;)
+      site Ce1 x 0.00 y 0.00 z 0.00 occ Ce 1.0 beq 0.40
+      site O1  x 0.25 y 0.25 z 0.25 occ O  1.0 beq 0.60
+      scale @ 48.0
+      TOF_PV(fw1, 560.0, lor1, 0.25, t1_1)
+
+TOF_XYE(ceo2_tof_bank2.xye, 15.0)
+   TOF_LAM(0.001)
+   TOF_x_axis_calibration(t0_2, 8.0, t1_2, 5995.0, !t2_2, 0.0)
+   TOF_Exponential(!a0_2, 1e6, , 0, 1, t1_2, -)
+   bkg @ 160.0 0.0
+   scale_pks = D_spacing^4;
+   str
+      phase_name CeO2_Bank2
+      space_group Fm-3m
+      Cubic(= a_ceo2;)
+      site Ce1 x 0.00 y 0.00 z 0.00 occ Ce 1.0 beq 0.40
+      site O1  x 0.25 y 0.25 z 0.25 occ O  1.0 beq 0.60
+      scale @ 48.0
+      TOF_PV(fw2, 620.0, lor2, 0.25, t1_2)

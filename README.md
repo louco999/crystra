@@ -6,13 +6,13 @@
 
 *Declarative `.inp` Modeling · Symbolic Automatic Differentiation · C++20 / OpenMP Acceleration · PyQt6 + OpenGL Workbench*
 
-[![Release](https://img.shields.io/badge/release-v0.1.0-4f46e5?style=flat-square)](https://github.com/louco999/crystra/releases/tag/v0.1.0)
+[![Release](https://img.shields.io/badge/release-v0.2.0-4f46e5?style=flat-square)](https://github.com/louco999/crystra/releases/tag/v0.2.0)
 [![License](https://img.shields.io/badge/license-Apache--2.0-10b981?style=flat-square)](./LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3b82f6?style=flat-square)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square)](#installation)
 [![Docs](https://img.shields.io/badge/manual-English%20Docs-0ea5e9?style=flat-square)](https://louco999.github.io/crystra/manual/)
 
-**English** · [简体中文](./README_ZH.md) · [🌐 Bilingual Website (EN / 中文)](https://louco999.github.io/crystra/) · [📘 User Manual (EN)](https://louco999.github.io/crystra/manual/) · [🗺️ Roadmap](./ROADMAP.md)
+**English** · [简体中文](./README_ZH.md) · [🌐 Bilingual Website (EN / 中文)](https://louco999.github.io/crystra/) · [📘 User Manual (EN)](https://louco999.github.io/crystra/manual/) · [📂 Categorized Examples (17)](./examples/README.md) · [🗺️ Roadmap](./ROADMAP.md)
 
 <br/>
 
@@ -26,25 +26,49 @@
 
 **Crystra** (*Crystallographic Refinement & Analysis*) is an open-source, cross-platform diffraction refinement suite uniting a declarative `.inp` modeling language, a symbolic expression engine with automatic differentiation, optional **C++20 / OpenMP** computational kernels, and an interactive **PyQt6 + PyOpenGL** desktop workbench.
 
-Identical `.inp` scripts run interchangeably from the command line (`crystra`), Python API, or desktop GUI (`crystra-gui`). When the optional C++20 native extension is present, Crystra accelerates core laboratory Rietveld and QPA refinements by **2.3×–50.4×** relative to pure-Python and GSAS-II baselines; on machines without a C++ compiler, Crystra automatically falls back to its pure-Python / NumPy / SciPy backend with full numerical parity.
+Identical `.inp` scripts run interchangeably from the command line (`crystra` or `python -m crystra`), Python API, or desktop GUI (`crystra-gui`). When the optional C++20 native extension is present, Crystra accelerates core laboratory Rietveld and QPA refinements by **2.3×–50.4×** relative to pure-Python and GSAS-II baselines; on machines without a C++ compiler, Crystra automatically falls back to its pure-Python / NumPy / SciPy backend with full numerical parity.
 
-> **Scope of `v0.1.0`**: This inaugural release ships Crystra's rock-solid core refinement & analysis modalities. Complex experimental modules (stacking faults, PDF *G*(*r*), charge flipping / simulated annealing, WPPM, magnetic structures, TOF/Laue/EDXRD, and >50-phase parametric 3D surfaces) are intentionally deferred to **`v0.2.0`** while final full-corpus validation completes. See the [Feature Matrix & Roadmap](#v010-feature-scope--roadmap).
+> **New in `v0.2.0` — Full Multi-Modal Engine Unlocked + Categorized Examples Library**: All advanced crystallographic modalities previously deferred from `v0.1.0` are now unlocked and live — including **Real-Space PDF *G*(*r*)**, **Ab-Initio Charge Flipping & Simulated Annealing (`Auto_T`) / GRS-MD**, **WPPM**, **Shubnikov Magnetic Structures**, **Neutron TOF / Laue / EDXRD**, **Markov Stacking Faults**, and **Large-Scale Parametric 3D Refinements** — accompanied by a **9-category, 17-example Apache-2.0 library** integrated directly into `File → Open Example`.
 
 ---
 
-## Key Capabilities (`v0.1.0`)
+## Key Capabilities (`v0.2.0`)
 
 - **Rietveld Structure Refinement**: Constant-wavelength X-ray & neutron powder diffraction, multi-phase & multi-histogram (`xdd`), Fundamental Parameters Approach (**FPA**) optical convolutions, empirical TCHZ / PV / Split-PV / Pearson VII peak profiles, March–Dollase and spherical-harmonics texture, and specimen absorption / displacement / zero-error corrections.
-- **Pawley & Le Bail Decomposition**: Structure-free whole-pattern extraction (`hkl_Is`, `d_Is`, `xo_Is`, `fit_obj`, `yobs_eqn`).
-- **Quantitative Phase Analysis (QPA)**: Hill–Howard MVW, Brindley spherical microabsorption, internal-standard / amorphous quantification, and inline algebraic chemical mass-balance restraints.
-- **Microstructure Analysis**: Crystallite size (`LVol-IB`, `LVol-FWHM`), microstrain, and Stephens anisotropic broadening.
-- **Powder Indexing & Single-Crystal Refinement**: LSI / *Lp*-Search indexing with space-group extinction screening; HKL4 / HKLF4 single-crystal refinement with full-matrix ADPs and twinning.
-- **Rigid Bodies, Restraints & Fourier Maps**: Z-matrix / Cartesian rigid bodies, distance / angle / flatten restraints & penalties, and 3D Fourier electron-density synthesis.
+- **Pawley & Le Bail Decomposition**: Structure-free whole-pattern extraction (`hkl_Is`, `lebail 1`, `d_Is`, `xo_Is`, `fit_obj`, `yobs_eqn`).
+- **Quantitative Phase Analysis (QPA)**: Hill–Howard MVW, Brindley spherical microabsorption, internal-standard / amorphous quantification (`weight_percent_amorphous`, `spiked_phase_measured_weight_percent`), K-factor, and inline algebraic chemical mass-balance restraints.
+- **Microstructure & WPPM**: Double-Voigt crystallite size (`LVol-IB`, `LVol-FWHM`), microstrain, Stephens anisotropic broadening, and **Whole Powder Pattern Modelling (`WPPM_Sphere_Ln_Normal`)**.
+- **Powder Indexing & Single-Crystal Refinement**: LSI / *Lp*-Search indexing with zero-shift refinement and space-group screening; HKL4 / HKLF4 single-crystal refinement with full-matrix ADPs, Flack parameter, and twinning.
+- **Ab-Initio Structure Solution, Rigid Bodies & Restraints**: Dual-space **Charge Flipping** (3D FFT + tangent formula + peak picking), **Simulated Annealing (`Auto_T`) & GRS-MD**, Z-matrix / Cartesian rigid bodies, distance / angle / flatten restraints & penalties, and 3D Fourier electron-density synthesis.
+- **Pair Distribution Function (PDF / *G*(*r*))**: Real-space total-scattering refinement (`pdf_data`, `pdf_zero`, `pdf_convolute`, instrumental $Q_{\text{damp}}$ envelopes, correlated atomic motion).
+- **Magnetic Diffraction & Non-CW Geometries**: All 1,651 **Shubnikov magnetic space groups** (`mag_space_group`, `mag_only`, `MM_CrystalAxis_Refine`), multi-bank **Neutron Time-of-Flight (`TOF_XYE`)**, polychromatic **Laue**, and **EDXRD**.
+- **Stacking Faults & Planar Disorder**: Explicit supercells and Markov-chain layer transition matrices (`generate_stack_sequences`, `Transition`, `match_transition_matrix_stats`).
 - **Interactive Desktop Workbench (`crystra-gui`)**:
   - Live dynamic Rietveld fit animation with zero extra solver evaluations
   - Syntax-highlighted `.inp` editor with one-click **Send & Run** and lossless span-mapped `.out` writeback
+  - Categorized **File → Open Example** menu spanning all 9 crystallographic categories
   - Synchronized Parameter Tree & Grid, Peak Search, CIF Import & New-Run Wizards, Rigid-Body Editor
-  - Real-time PyOpenGL 3D crystal structure & coordination-polyhedra viewer, 2D Waterfall, Correlation Matrix, Weight-% Pie Chart, and publication SVG / PDF / 300-DPI PNG / DOCX / CIF export
+  - Real-time PyOpenGL 3D crystal structure & coordination-polyhedra viewer, 2D Waterfall, Correlation Matrix, Weight-% Pie Chart, and publication SVG / PDF / 300-DPI PNG / DOCX / CIF / FCF export
+
+---
+
+## Categorized Examples Library (9 Categories · 17 Verified Examples)
+
+All examples under [`examples/`](./examples/README.md) are **100% original Apache-2.0 datasets** verified in both Native C++20 and Pure-Python CI. Open any category directly inside the desktop GUI (**File → Open Example**) or run from the CLI:
+
+| Category | Directory | Bundled Examples |
+| :--- | :--- | :--- |
+| **01. Rietveld** | [`examples/01_rietveld/`](./examples/01_rietveld/) | Corundum FPA ($\alpha\text{-Al}_2\text{O}_3$), $\alpha$-Quartz TCHZ ($\alpha\text{-SiO}_2$) |
+| **02. Quantitative QPA** | [`examples/02_quantitative_qpa/`](./examples/02_quantitative_qpa/) | 3-Phase FPA QPA (48/32/20 wt%), Internal-Standard Amorphous QPA (30 wt% amorphous) |
+| **03. Pawley & Le Bail** | [`examples/03_pawley_lebail/`](./examples/03_pawley_lebail/) | Corundum Pawley (`hkl_Is`), Rutile Le Bail (`lebail 1`) |
+| **04. Microstructure & WPPM** | [`examples/04_microstructure_wppm/`](./examples/04_microstructure_wppm/) | Nanocrystalline $\text{CeO}_2$ Size–Strain, WPPM Lognormal Spheres ($\text{CeO}_2$) |
+| **05. Indexing & Single Crystal** | [`examples/05_indexing_single_crystal/`](./examples/05_indexing_single_crystal/) | Silicon LSI Indexing (+zero shift), Corundum Single-Crystal HKLF4 |
+| **06. Structure Solution & Restraints** | [`examples/06_structure_solution_rigid/`](./examples/06_structure_solution_rigid/) | Charge Flipping Ab-Initio (Rutile), $\alpha$-Quartz Distance Restraints, Molecular Rigid Body (Z-Matrix) |
+| **07. PDF Total Scattering** | [`examples/07_pdf_total_scattering/`](./examples/07_pdf_total_scattering/) | Fluorite $\text{CeO}_2$ Real-Space $G(r)$ ($1.5\text{–}20\text{ \AA}$) |
+| **08. Magnetic & Neutron TOF** | [`examples/08_magnetic_and_tof/`](./examples/08_magnetic_and_tof/) | 2-Bank Neutron TOF ($\text{CeO}_2$), $Pnma$ Antiferromagnet (BNS `62.441`) |
+| **09. Stacking Faults** | [`examples/09_stacking_faults/`](./examples/09_stacking_faults/) | Markov-Chain Close-Packed Stacking-Fault Disorder |
+
+See [`examples/README.md`](./examples/README.md) for the complete parameter & expected-$R_{\text{wp}}$ catalog.
 
 ---
 
@@ -57,20 +81,20 @@ Crystra supports **Windows**, **macOS (Apple Silicon & Intel)**, and **Linux** o
 ### Windows (10 / 11 x64)
 
 **Option A — One-Click Desktop Installer (Recommended — No Python / No Command Line Needed):**
-1. Download **[`Crystra-0.1.0-Windows-x64-Setup.exe`](https://github.com/louco999/crystra/releases/download/v0.1.0/Crystra-0.1.0-Windows-x64-Setup.exe)** from [GitHub Releases](https://github.com/louco999/crystra/releases/tag/v0.1.0).
-2. Double-click to install — no Administrator rights required; creates Desktop & Start Menu shortcuts, associates `.inp` files, and bundles the PyQt6 + OpenGL GUI, C++20/OpenMP native engine, and ready-to-run examples (`File -> Open Example`).
-3. Prefer a no-install portable folder? Download **[`Crystra-0.1.0-Windows-x64-Portable.zip`](https://github.com/louco999/crystra/releases/download/v0.1.0/Crystra-0.1.0-Windows-x64-Portable.zip)**, unzip anywhere, and double-click `Crystra.exe` (also includes `crystra-cli.exe`).
+1. Download **[`Crystra-0.2.0-Windows-x64-Setup.exe`](https://github.com/louco999/crystra/releases/download/v0.2.0/Crystra-0.2.0-Windows-x64-Setup.exe)** from [GitHub Releases](https://github.com/louco999/crystra/releases/tag/v0.2.0).
+2. Double-click to install — no Administrator rights required; creates Desktop & Start Menu shortcuts, associates `.inp` files, and bundles the PyQt6 + OpenGL GUI, C++20/OpenMP native engine, and all 17 categorized examples (`File -> Open Example`).
+3. Prefer a no-install portable folder? Download **[`Crystra-0.2.0-Windows-x64-Portable.zip`](https://github.com/louco999/crystra/releases/download/v0.2.0/Crystra-0.2.0-Windows-x64-Portable.zip)**, unzip anywhere, and double-click `Crystra.exe` (also includes `crystra-cli.exe`).
 
 **Option B — Prebuilt Native C++20 Python Wheel (Python 3.12 x64, zero compiler needed):**
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-cp312-cp312-win_amd64.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-cp312-cp312-win_amd64.whl
 ```
 
 **Option C — Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13):**
 ```powershell
-pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
 ```
 
 **Option D — From Source (with optional C++20 Native Build via MSYS2 Clang64 or MSVC):**
@@ -86,7 +110,7 @@ python tools/build_native.py --verify   # optional C++20/OpenMP acceleration
 **Out-of-the-Box Install (Pure-Python Backend):**
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
 ```
 
 **Optional C++20 / OpenMP Native Acceleration (via Homebrew):**
@@ -112,7 +136,7 @@ sudo dnf install -y mesa-libGL mesa-libEGL libxkbcommon xcb-util-cursor
 **2. Install Crystra:**
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install https://github.com/louco999/crystra/releases/download/v0.1.0/crystra-0.1.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
 ```
 
 **3. Optional C++20 / OpenMP Native Build:**
@@ -136,19 +160,22 @@ Verify your installation and active backend:
 crystra info
 ```
 
-Run the bundled synthetic Corundum FPA Rietveld and 3-phase QPA examples:
+Run any of the categorized examples from CLI or open them inside the desktop workbench:
 ```bash
 # Validate syntax without solving
-crystra check examples/corundum_fpa/corundum_fpa.inp
+crystra check examples/01_rietveld/corundum_fpa/corundum_fpa.inp
 
-# Run Rietveld refinement (writes corundum_fpa.out)
-crystra run examples/corundum_fpa/corundum_fpa.inp
+# Run Rietveld FPA refinement (writes corundum_fpa.out)
+crystra run examples/01_rietveld/corundum_fpa/corundum_fpa.inp
 
-# Run 3-phase Quantitative Phase Analysis (Corundum + Rutile + Zircon, Rwp ~ 3.83%, GoF ~ 1.00)
-crystra run examples/multiphase_qpa/multiphase_quant.inp
+# Run 3-phase Quantitative Phase Analysis (Corundum + Rutile + Zircon, Rwp ~ 3.84%, GoF ~ 1.02)
+crystra run examples/02_quantitative_qpa/multiphase_qpa/multiphase_quant.inp
+
+# Run Real-Space PDF G(r) refinement on CeO2
+crystra run examples/07_pdf_total_scattering/ceo2_pdf_gr/ceo2_pdf.inp
 
 # Launch the interactive desktop workbench
-crystra-gui examples/multiphase_qpa/multiphase_quant.inp
+crystra-gui examples/02_quantitative_qpa/multiphase_qpa/multiphase_quant.inp
 ```
 
 ---
@@ -170,26 +197,26 @@ Independent structural cross-validation against GSAS-II confirms unit-cell agree
 
 ---
 
-## `v0.1.0` Feature Scope & Roadmap
+## `v0.2.0` Feature Matrix
 
-| Modality / Feature | `v0.1.0` Status | Target Release |
+| Modality / Feature | Status | Shipped In |
 | :--- | :---: | :---: |
 | Rietveld Refinement (CW X-ray & Neutron, FPA / TCHZ / PV) | ✅ Included | `v0.1.0` |
 | Pawley & Le Bail Whole-Pattern Decomposition | ✅ Included | `v0.1.0` |
-| Quantitative Phase Analysis (Hill–Howard, Brindley, Amorphous, CAS) | ✅ Included | `v0.1.0` |
+| Quantitative Phase Analysis (Hill–Howard, Brindley, Amorphous, K-Factor, CAS) | ✅ Included | `v0.1.0` |
 | Microstructure (Size / Strain / Stephens Anisotropic Broadening) | ✅ Included | `v0.1.0` |
 | Powder Indexing (LSI / *Lp*-Search) & Single-Crystal Refinement | ✅ Included | `v0.1.0` |
 | Rigid Bodies, Z-Matrices, Restraints & Fourier Density Maps | ✅ Included | `v0.1.0` |
 | PyQt6 + PyOpenGL Desktop Workbench & Publication Exporters | ✅ Included | `v0.1.0` |
-| Stacking Faults / Planar Disorder Modeling | 🚧 Deferred | `v0.2.0` |
-| Pair Distribution Function (PDF / *G*(*r*)) Total Scattering | 🚧 Deferred | `v0.2.0` |
-| Charge Flipping & Simulated Annealing (`Auto_T`) / GRS-MD | 🚧 Deferred | `v0.2.0` |
-| Whole Powder Pattern Modelling (WPPM) | 🚧 Deferred | `v0.2.0` |
-| Magnetic Structure Refinement (Shubnikov / *k*-vector) | 🚧 Deferred | `v0.2.0` |
-| Neutron TOF, Polychromatic Laue & EDXRD | 🚧 Deferred | `v0.2.0` |
-| Large Parametric 3D Multi-Surface Refinement (>50 Phases) | 🚧 Deferred | `v0.2.0` |
+| Stacking Faults / Planar Disorder Modeling (Markov & Supercells) | ✅ Included | **`v0.2.0`** |
+| Pair Distribution Function (PDF / *G*(*r*)) Total Scattering | ✅ Included | **`v0.2.0`** |
+| Charge Flipping & Simulated Annealing (`Auto_T`) / GRS-MD | ✅ Included | **`v0.2.0`** |
+| Whole Powder Pattern Modelling (WPPM) | ✅ Included | **`v0.2.0`** |
+| Magnetic Structure Refinement (1,651 Shubnikov Groups / *k*-Vector) | ✅ Included | **`v0.2.0`** |
+| Neutron TOF, Polychromatic Laue & EDXRD | ✅ Included | **`v0.2.0`** |
+| Large-Scale Parametric 3D Multi-Surface Refinement (>50 Phases) | ✅ Included | **`v0.2.0`** |
 
-See [`ROADMAP.md`](./ROADMAP.md) for upcoming milestones.
+See [`ROADMAP.md`](./ROADMAP.md) for upcoming `v1.0.0` milestones.
 
 ---
 
@@ -197,6 +224,7 @@ See [`ROADMAP.md`](./ROADMAP.md) for upcoming milestones.
 
 - 🌐 **Project Website (English / 中文)**: https://louco999.github.io/crystra/
 - 📘 **Complete User Manual (English Only)**: https://louco999.github.io/crystra/manual/
+- 📂 **Categorized Examples Catalog**: [`examples/README.md`](./examples/README.md)
 - 📄 **Offline Markdown Manual**: [`docs/USER_MANUAL.md`](./docs/USER_MANUAL.md)
 
 ---
@@ -211,7 +239,7 @@ If you use Crystra in published research, please cite:
   title   = {Crystra: An Open-Source C++20/Python Crystallographic Refinement Engine and Desktop Workbench},
   author  = {Louco and Crystra Contributors},
   year    = {2026},
-  version = {0.1.0},
+  version = {0.2.0},
   url     = {https://github.com/louco999/crystra}
 }
 ```

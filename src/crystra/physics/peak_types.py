@@ -1254,6 +1254,7 @@ class BoundPeakType:
         "_compiled_dyn",
         "_uses_extra_cache",
         "_pb_batch_cache",
+        "_pb_dep_cache",
     )
 
     def __init__(
@@ -1301,9 +1302,67 @@ class BoundPeakType:
         self._compiled_dyn: dict[int, tuple[Any, tuple[tuple[int, str, Any], ...], AstNode | None] | None] = {}
         self._uses_extra_cache: dict[frozenset[str], bool] = {}
         self._pb_batch_cache: dict[
-            tuple[float | None, int],
+            tuple[Any, ...],
             list[tuple[np.ndarray, tuple[np.ndarray, np.ndarray, np.ndarray, str, tuple[bool, bool, bool, bool]]]],
         ] = {}
+        self._pb_dep_cache: tuple[Any, ...] | None = None
+
+    def _get_pb_dep_closure(self) -> tuple[int, bool, tuple[tuple[ParamDef, bool], ...], tuple[str, ...]]:
+        doc_ver = getattr(self.doc.params, "_version", 0)
+        cached = self._pb_dep_cache
+        if cached is not None and cached[0] == doc_ver:
+            return cached
+        pds: list[ParamDef] = []
+        seen_pids: set[int] = set()
+        nms: set[str] = set()
+        ok = True
+        globals_by_name = self.doc.params.globals_by_name
+        funcs = self.doc.functions
+        volatile_pb = frozenset({
+            "Iter", "Cycle", "Cycle_Iter", "T", "r_wp", "r_p", "r_exp", "gof",
+            "Get", "Rand", "Val", "Change",
+        })
+        fallback_sc = self.template.phase_node or self.template.xdd_node
+        queue: list[tuple[ParamDef, AstNode | None]] = [(p, self.template.peak_node) for _, p in self.dyn_params]
+        queue.extend((p, p.owner_node or fallback_sc) for p in self.dyn_lor)
+        queue.extend((p, p.owner_node or fallback_sc) for p in self.dyn_gauss)
+        while queue:
+            pd, sc = queue.pop()
+            if "val_on_continue" in pd.attrs:
+                ok = False
+                break
+            vol, impure = self.doc.collect_pdef_volatile_deps(pd)
+            if impure or (vol & volatile_pb):
+                ok = False
+                break
+            if id(pd) not in seen_pids:
+                seen_pids.add(id(pd))
+                pds.append(pd)
+            if pd.name:
+                nms.add(pd.name)
+            if pd.expr is not None:
+                cur_sc = pd.owner_node or pd.scope_node or sc
+                for rn in pd.expr.referenced_vars(funcs):
+                    if rn in volatile_pb:
+                        ok = False
+                        break
+                    sub = self.doc._lookup_param_in_scope(rn, cur_sc)
+                    if sub is None:
+                        nms.add(rn)
+                    elif id(sub) not in seen_pids:
+                        queue.append((sub, cur_sc))
+                if not ok:
+                    break
+        if ok:
+            pd_pairs = tuple(
+                (pd, (not pd.is_local or pd.name not in globals_by_name))
+                for pd in pds
+            )
+            res = (doc_ver, True, pd_pairs, tuple(sorted(nms)))
+        else:
+            res = (doc_ver, False, (), ())
+        self._pb_dep_cache = res
+        return res
 
     def _pdef_uses_extra_keys(
         self,
@@ -1794,23 +1853,39 @@ class BoundPeakType:
             or reuse_pt_gauss is not None
             or state_override is not None
         )
-        _pb_cache_key: tuple[float | None, int] | None = None
+        _pb_cache_key: tuple[Any, ...] | None = None
         if _can_cache_pb and not _partial_reuse:
-            _pb_cache_key = (
-                None if peak_calc_step is None else float(peak_calc_step),
-                n,
-            )
-            _bucket = self._pb_batch_cache.get(_pb_cache_key)
-            if _bucket is not None:
-                for _c_th, _c_out in _bucket:
-                    if np.array_equal(_c_th, th_arr):
-                        return (
-                            _c_out[0].copy(),
-                            _c_out[1].copy(),
-                            _c_out[2].copy(),
-                            _c_out[3],
-                            _c_out[4],
-                        )
+            _pb_cl = self._get_pb_dep_closure()
+            if _pb_cl[1]:
+                _st_pb = self.base_state
+                _pb_pdef_vals = tuple(
+                    float(_st_pb[_pd.id]) if _pd.id in _st_pb
+                    else (
+                        float(_st_pb[_pd.name]) if (_allow_nm and _pd.name in _st_pb)
+                        else (float(_pd.initial_value) if _pd.expr is None else None)
+                    )
+                    for _pd, _allow_nm in _pb_cl[2]
+                )
+                _pb_st_vals = tuple((_nm, _st_pb[_nm]) for _nm in _pb_cl[3] if _nm in _st_pb)
+                _pb_cache_key = (
+                    None if peak_calc_step is None else float(peak_calc_step),
+                    n,
+                    _pb_cl[0],
+                    float(self.lam_a),
+                    _pb_pdef_vals,
+                    _pb_st_vals,
+                )
+                _bucket = self._pb_batch_cache.get(_pb_cache_key)
+                if _bucket is not None:
+                    for _c_th, _c_out in _bucket:
+                        if np.array_equal(_c_th, th_arr):
+                            return (
+                                _c_out[0].copy(),
+                                _c_out[1].copy(),
+                                _c_out[2].copy(),
+                                _c_out[3],
+                                _c_out[4],
+                            )
 
         xo_arr = 2.0 * np.degrees(th_arr)
         if d_spacing_arr is not None:
@@ -1840,6 +1915,8 @@ class BoundPeakType:
                 return pre_pdef_grid[1][p.id][pre_pdef_grid[0]]
             if p.name in arr_vars:
                 return arr_vars[p.name]
+            if p.id in _eval_st:
+                return np.full(n, float(_eval_st[p.id]), dtype=np.float64)
             if (
                 p.name in _eval_st
                 and (not p.is_local or p.name not in self.doc.params.globals_by_name)

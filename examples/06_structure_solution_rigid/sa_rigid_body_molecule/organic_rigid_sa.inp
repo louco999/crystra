@@ -4,6 +4,7 @@
    of a Z-matrix aromatic ring in orthorhombic P2_1 2_1 2_1 from a scrambled pose.
 */
 r_wp 0.0
+' Tip: comment out iters (prefix with ') in the GUI for continuous SA until you press Stop (F8)
 iters 140
 seed 2027
 Auto_T(2)

@@ -1194,6 +1194,14 @@ class LaueEngine:
                 )
         restraint_sys = RestraintSystem.from_ast(doc, phase_refs)
 
+        pattern_meta: list[tuple[int, int, int, np.ndarray]] = []
+        off_p = 0
+        for rt in runtimes:
+            n_r = int(rt["y_obs"].size)
+            if n_r > 0:
+                pattern_meta.append((int(rt["xdd_idx"]), off_p, off_p + n_r, np.arange(n_r, dtype=np.float64)))
+                off_p += n_r
+
         problem = OptimizationProblem(
             active_specs,
             _eval_residuals,
@@ -1204,12 +1212,23 @@ class LaueEngine:
             config=cfg,
             unrefined_params=unrefined_specs,
             default_reserved=default_reserved,
+            pattern_plot_meta=pattern_meta,
         )
         if restraint_sys.has_any_terms:
             restraint_sys.bind_to_problem(problem)
 
         if control_token is not None:
             problem.should_stop = lambda tok=control_token: bool(tok.is_stopped)
+            orig_apply = problem.apply_updates_and_check_stop
+
+            def _wrapped_apply(th: np.ndarray, prev_th: np.ndarray, reserved: Any = None, rng: Any = None):
+                new_th, stop_req, reason = orig_apply(th, prev_th, reserved=reserved, rng=rng)
+                if control_token.consume_break_cycle():
+                    problem.last_break_cycle_requested = True
+                    reason = reason or "break_cycle"
+                return new_th, stop_req, reason
+
+            problem.apply_updates_and_check_stop = _wrapped_apply  # type: ignore[method-assign]
 
         if (
             cfg.auto_t

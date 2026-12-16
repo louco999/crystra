@@ -1373,8 +1373,7 @@ def populate_peak_buffer_anchors_native(
             n_a = int(_need_ks.size)
             sorted_items = True
         else:
-            for _k_np in _need_ks:
-                _k_i = int(_k_np)
+            for _k_i in _need_ks.tolist():
                 if _k_i not in _ge:
                     missing_map[_k_i] = _k_i * step
             if not missing_map:
@@ -1596,20 +1595,26 @@ def populate_peak_buffer_anchors_native(
     cluster_idx = np.asarray(c_members, dtype=np.int32)
     ymin_val = float(em.ymin_on_ymax) if em.ymin_on_ymax is not None else -1.0
 
-    _rel_u_c = np.ascontiguousarray(pb._rel_u, dtype=np.float64)
-    _pt_p_c = np.ascontiguousarray(pt_params, dtype=np.float64)
-    _pt_l_c = np.ascontiguousarray(pt_lor, dtype=np.float64)
-    _pt_g_c = np.ascontiguousarray(pt_gauss, dtype=np.float64)
-    _em_lo_c = np.ascontiguousarray(em._lo_arr, dtype=np.float64)
-    _em_la_c = np.ascontiguousarray(em._la_arr, dtype=np.float64)
-    _em_lh_c = np.ascontiguousarray(em._lh_arr, dtype=np.float64)
-    _em_lg_c = np.ascontiguousarray(em._lg_arr, dtype=np.float64)
-    _op_offs_c = np.ascontiguousarray(op_offsets, dtype=np.int32)
-    _op_kinds_c = np.ascontiguousarray(op_kinds, dtype=np.int32)
-    _op_f64_c = np.ascontiguousarray(op_f64, dtype=np.float64)
-    _op_i32_c = np.ascontiguousarray(op_i32, dtype=np.int32)
-    _shat_c = np.ascontiguousarray(shat_intervals, dtype=np.float64)
-    _th2_anc_c = np.ascontiguousarray(th2_anchors, dtype=np.float64)
+    def _cf64(a: np.ndarray) -> np.ndarray:
+        return a if (a.dtype == np.float64 and a.flags.c_contiguous) else np.ascontiguousarray(a, dtype=np.float64)
+
+    def _ci32(a: np.ndarray) -> np.ndarray:
+        return a if (a.dtype == np.int32 and a.flags.c_contiguous) else np.ascontiguousarray(a, dtype=np.int32)
+
+    _rel_u_c = _cf64(pb._rel_u)
+    _pt_p_c = _cf64(pt_params)
+    _pt_l_c = _cf64(pt_lor)
+    _pt_g_c = _cf64(pt_gauss)
+    _em_lo_c = _cf64(em._lo_arr)
+    _em_la_c = _cf64(em._la_arr)
+    _em_lh_c = _cf64(em._lh_arr)
+    _em_lg_c = _cf64(em._lg_arr)
+    _op_offs_c = _ci32(op_offsets)
+    _op_kinds_c = _ci32(op_kinds)
+    _op_f64_c = _cf64(op_f64)
+    _op_i32_c = _ci32(op_i32)
+    _shat_c = _cf64(shat_intervals)
+    _th2_anc_c = _cf64(th2_anchors)
     _em_lo_anc_c = (
         np.ascontiguousarray(em._resolve_lo_for_th_batch(0.5 * np.radians(_th2_anc_c)), dtype=np.float64)
         if getattr(em, "lo_th_evals", None) is not None
@@ -1731,22 +1736,43 @@ def populate_peak_buffer_anchors_native(
         pb._entry_to_row = {id(e): i_r for i_r, e in enumerate(new_entries)}
         return True
 
-    for row_i, (k_idx, th2_deg) in enumerate(zip(k_indices, th2_anchors)):
-        th2_f = float(th2_deg)
-        b_val = float(pb.peak_buffer_based_on(th2_f)) if pb.peak_buffer_based_on is not None else None
-        span_val = float(pb._span_estimator(th2_f)) if pb._span_estimator is not None else None
-        entry = _PeakBufferEntry(
-            two_theta_deg=th2_f,
-            rel_u=pb._rel_u,
-            profile=prof_mat[row_i],
-            based_on_val=b_val,
-            aberration_span=span_val,
-        )
-        ins = bisect.bisect_left(pb._entry_angles, th2_f)
-        pb._entry_angles.insert(ins, th2_f)
-        pb._entries.insert(ins, entry)
-        pb._grid_entries[k_idx] = entry
-        pb.num_evaluations += 1
+    _bo_fn = pb.peak_buffer_based_on
+    _se_fn = pb._span_estimator
+    if len(k_indices) > 8:
+        for row_i, (k_idx, th2_deg) in enumerate(zip(k_indices, th2_anchors)):
+            th2_f = float(th2_deg)
+            b_val = float(_bo_fn(th2_f)) if _bo_fn is not None else None
+            span_val = float(_se_fn(th2_f)) if _se_fn is not None else None
+            entry = _PeakBufferEntry(
+                two_theta_deg=th2_f,
+                rel_u=pb._rel_u,
+                profile=prof_mat[row_i],
+                based_on_val=b_val,
+                aberration_span=span_val,
+            )
+            pb._entry_angles.append(th2_f)
+            pb._entries.append(entry)
+            pb._grid_entries[k_idx] = entry
+        pb._entries.sort(key=lambda e: e.two_theta_deg)
+        pb._entry_angles = [e.two_theta_deg for e in pb._entries]
+        pb.num_evaluations += len(k_indices)
+    else:
+        for row_i, (k_idx, th2_deg) in enumerate(zip(k_indices, th2_anchors)):
+            th2_f = float(th2_deg)
+            b_val = float(_bo_fn(th2_f)) if _bo_fn is not None else None
+            span_val = float(_se_fn(th2_f)) if _se_fn is not None else None
+            entry = _PeakBufferEntry(
+                two_theta_deg=th2_f,
+                rel_u=pb._rel_u,
+                profile=prof_mat[row_i],
+                based_on_val=b_val,
+                aberration_span=span_val,
+            )
+            ins = bisect.bisect_left(pb._entry_angles, th2_f)
+            pb._entry_angles.insert(ins, th2_f)
+            pb._entries.insert(ins, entry)
+            pb._grid_entries[k_idx] = entry
+            pb.num_evaluations += 1
     if sorted_items:
         pb._prof_mat = None
     return True

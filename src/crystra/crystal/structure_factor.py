@@ -243,6 +243,25 @@ class SiteModel:
         if type(self.occ) is not float:
             object.__setattr__(self, "occ", float(self.occ))
 
+    @classmethod
+    def _from_validated(
+        cls,
+        xyz: tuple[float, float, float],
+        occupancies: tuple[tuple[str, float], ...],
+        beq: float = 0.0,
+        u6: tuple[float, float, float, float, float, float] | None = None,
+        label: str = "",
+    ) -> "SiteModel":
+        obj = object.__new__(cls)
+        object.__setattr__(obj, "xyz", xyz)
+        object.__setattr__(obj, "occupancies", occupancies)
+        object.__setattr__(obj, "beq", beq)
+        object.__setattr__(obj, "u6", u6)
+        object.__setattr__(obj, "label", label)
+        object.__setattr__(obj, "species", None)
+        object.__setattr__(obj, "occ", 1.0)
+        return obj
+
 
 @dataclass(frozen=True)
 class StructureFactorResult:
@@ -306,6 +325,70 @@ def _orbit_operator_rotations(
 _SF_PROVIDER_BY_REG_CACHE: dict[int, tuple[DataRegistry, ScatteringFactorProvider]] = {}
 _RAD_MODE_CACHE: dict[tuple[int, str], str] = {}
 _SF_ORBITS_CACHE: dict[Any, Any] = {}
+_SF_STAB_ORBIT_CACHE: dict[Any, Any] = {}
+_SFG_STAB_ORBIT_CACHE: dict[Any, Any] = {}
+
+
+def _build_stab_orbit_plan(
+    sg: SpaceGroup,
+    r_all: np.ndarray,
+    t_all: np.ndarray,
+    xyz_mat: np.ndarray,
+    stab_mask: np.ndarray,
+    site_tol: float,
+    *,
+    with_grad: bool,
+) -> tuple[Any, ...] | None:
+    n_valid = int(xyz_mat.shape[0])
+    n_sg_ops = len(sg.ops)
+    r_parts: list[np.ndarray] = []
+    t_parts: list[np.ndarray] = []
+    sidx_parts: list[np.ndarray] = []
+    offs: list[int] = [0]
+    p_xyz_list: list[np.ndarray] | None = [] if with_grad else None
+    eye3_9 = np.eye(3, dtype=np.float64).reshape(9)
+    all_idx = np.arange(n_sg_ops, dtype=np.intp)
+    for i in range(n_valid):
+        if not bool(np.any(stab_mask[i])):
+            c_idx = all_idx
+            m_site = n_sg_ops
+            if p_xyz_list is not None:
+                p_xyz_list.append(eye3_9)
+        else:
+            xyz_i = (float(xyz_mat[i, 0]), float(xyz_mat[i, 1]), float(xyz_mat[i, 2]))
+            sr = constrain_site(sg, xyz_i, tol=site_tol)
+            orb_i = np.asarray(sr.orbit, dtype=np.float64)
+            m_site = int(orb_i.shape[0])
+            imgs_i = (r_all @ np.asarray(sr.xyz_projected, dtype=np.float64)) + t_all
+            df_i = imgs_i[None, :, :] - orb_i[:, None, :]
+            df_i -= np.round(df_i)
+            ma_i = np.max(np.abs(df_i), axis=2)
+            c_idx = np.argmin(ma_i, axis=1)
+            if float(np.max(ma_i[np.arange(m_site), c_idx])) > 1e-12:
+                return None
+            if p_xyz_list is not None:
+                p_m = np.zeros((3, 3), dtype=np.float64)
+                for ck, fj in enumerate(sr.free_indices):
+                    p_m[:, fj] = sr.basis_matrix[:, ck]
+                p_xyz_list.append(np.ascontiguousarray(p_m.reshape(9), dtype=np.float64))
+        r_parts.append(r_all[c_idx])
+        t_parts.append(t_all[c_idx])
+        sidx_parts.append(np.full(m_site, i, dtype=np.intp))
+        offs.append(offs[-1] + m_site)
+    plan_r = np.ascontiguousarray(np.concatenate(r_parts, axis=0), dtype=np.float64)
+    plan_t = np.ascontiguousarray(np.concatenate(t_parts, axis=0), dtype=np.float64)
+    plan_sidx = np.ascontiguousarray(np.concatenate(sidx_parts, axis=0), dtype=np.intp)
+    m_tot = int(plan_r.shape[0])
+    orbit_offs_arr = np.asarray(offs, dtype=np.int64)
+    is_aniso_arr = np.zeros(n_valid, dtype=np.int8)
+    all_u_stack = np.zeros((m_tot, 9), dtype=np.float64)
+    if with_grad:
+        assert p_xyz_list is not None
+        all_rot_stack = np.ascontiguousarray(plan_r.reshape(m_tot, 9), dtype=np.float64)
+        site_p_xyz = np.ascontiguousarray(np.vstack(p_xyz_list), dtype=np.float64)
+        site_p_adp = np.zeros((n_valid, 36), dtype=np.float64)
+        return (sg, plan_r, plan_t, plan_sidx, orbit_offs_arr, is_aniso_arr, all_u_stack, all_rot_stack, site_p_xyz, site_p_adp)
+    return (sg, plan_r, plan_t, plan_sidx, orbit_offs_arr, is_aniso_arr, all_u_stack)
 
 
 def _get_cached_sf_provider(data_reg: DataRegistry | None) -> ScatteringFactorProvider:
@@ -532,68 +615,81 @@ def compute_structure_factors(
             _sp_k = (id(scattering_cache), float(scale_occ_f), _sp_sig)
             _sp_hit = _sf_sp_cache.get(_sp_k) if scale_occ_f != 0.0 else None
             if _sp_hit is not None and _sp_hit[0] is scattering_cache:
-                _sp_site_meta, _all_sp_re, _all_sp_im = _sp_hit[1], _sp_hit[2], _sp_hit[3]
-                valid_sites_and_f = []
-                _single_rows: list[int] = []
-                _single_ws: list[float] = []
-                _multi_terms: list[tuple[int, list[tuple[int, float]]]] = []
-                all_no_u6 = True
-                for _si_m, _terms_m in _sp_site_meta:
-                    _site_m = sites[_si_m]
-                    _occs_m = _site_m.occupancies
-                    if len(_terms_m) == 1:
-                        _sp_i0, _r0 = _terms_m[0]
-                        _w0 = float(_occs_m[_sp_i0][1])
-                        if _w0 * scale_occ_f == 0.0:
-                            continue
-                        if _site_m.u6 is not None:
-                            all_no_u6 = False
-                        _single_rows.append(_r0)
-                        _single_ws.append(_w0)
-                        valid_sites_and_f.append((_site_m, None, None))
+                _sp_site_meta, _all_sp_re, _all_sp_im, _sp_single_pack = _sp_hit[1], _sp_hit[2], _sp_hit[3], _sp_hit[4]
+                if _sp_single_pack is not None:
+                    _sre_f, _sim_f, _sidx_f = _sp_single_pack
+                    _ws_f = [float(sites[_i_s].occupancies[_sp_i_s][1]) for _i_s, _sp_i_s in enumerate(_sidx_f)]
+                    if all(_w_f != 0.0 for _w_f in _ws_f):
+                        _w_col_arr = np.asarray(_ws_f, dtype=np.float64)[:, None]
+                        site_f_re = _sre_f * _w_col_arr
+                        site_f_im = _sim_f * _w_col_arr
+                        valid_sites_and_f = [(s, None, None) for s in sites]
+                        all_no_u6 = all(s.u6 is None for s in sites)
+                        n_valid = len(sites)
                     else:
-                        _nz_t = [
-                            (_r_k, float(_occs_m[_sp_ik][1]))
-                            for _sp_ik, _r_k in _terms_m
-                            if float(_occs_m[_sp_ik][1]) * scale_occ_f != 0.0
-                        ]
-                        if not _nz_t:
-                            continue
-                        if _site_m.u6 is not None:
-                            all_no_u6 = False
-                        _v_pos = len(valid_sites_and_f)
-                        _single_rows.append(0)
-                        _single_ws.append(0.0)
-                        _multi_terms.append((_v_pos, _nz_t))
-                        valid_sites_and_f.append((_site_m, None, None))
-                n_valid = len(valid_sites_and_f)
-                if n_valid > 0:
-                    if not _multi_terms:
-                        _r_idx_arr = np.asarray(_single_rows, dtype=np.intp)
-                        _w_col_arr = np.asarray(_single_ws, dtype=np.float64)[:, None]
-                        site_f_re = np.ascontiguousarray(_all_sp_re[_r_idx_arr] * _w_col_arr)
-                        site_f_im = np.ascontiguousarray(_all_sp_im[_r_idx_arr] * _w_col_arr)
+                        _sp_single_pack = None
+                if _sp_single_pack is None:
+                    valid_sites_and_f = []
+                    _single_rows: list[int] = []
+                    _single_ws: list[float] = []
+                    _multi_terms: list[tuple[int, list[tuple[int, float]]]] = []
+                    all_no_u6 = True
+                    for _si_m, _terms_m in _sp_site_meta:
+                        _site_m = sites[_si_m]
+                        _occs_m = _site_m.occupancies
+                        if len(_terms_m) == 1:
+                            _sp_i0, _r0 = _terms_m[0]
+                            _w0 = float(_occs_m[_sp_i0][1])
+                            if _w0 * scale_occ_f == 0.0:
+                                continue
+                            if _site_m.u6 is not None:
+                                all_no_u6 = False
+                            _single_rows.append(_r0)
+                            _single_ws.append(_w0)
+                            valid_sites_and_f.append((_site_m, None, None))
+                        else:
+                            _nz_t = [
+                                (_r_k, float(_occs_m[_sp_ik][1]))
+                                for _sp_ik, _r_k in _terms_m
+                                if float(_occs_m[_sp_ik][1]) * scale_occ_f != 0.0
+                            ]
+                            if not _nz_t:
+                                continue
+                            if _site_m.u6 is not None:
+                                all_no_u6 = False
+                            _v_pos = len(valid_sites_and_f)
+                            _single_rows.append(0)
+                            _single_ws.append(0.0)
+                            _multi_terms.append((_v_pos, _nz_t))
+                            valid_sites_and_f.append((_site_m, None, None))
+                    n_valid = len(valid_sites_and_f)
+                    if n_valid > 0:
+                        if not _multi_terms:
+                            _r_idx_arr = np.asarray(_single_rows, dtype=np.intp)
+                            _w_col_arr = np.asarray(_single_ws, dtype=np.float64)[:, None]
+                            site_f_re = _all_sp_re[_r_idx_arr] * _w_col_arr
+                            site_f_im = _all_sp_im[_r_idx_arr] * _w_col_arr
+                        else:
+                            site_f_re = np.empty((n_valid, n_refl), dtype=np.float64)
+                            site_f_im = np.empty((n_valid, n_refl), dtype=np.float64)
+                            for _v_i in range(n_valid):
+                                _w_i = _single_ws[_v_i]
+                                if _w_i != 0.0:
+                                    _r_i = _single_rows[_v_i]
+                                    site_f_re[_v_i] = _w_i * _all_sp_re[_r_i]
+                                    site_f_im[_v_i] = _w_i * _all_sp_im[_r_i]
+                            for _v_i, _nz_t in _multi_terms:
+                                _r0_m, _w0_m = _nz_t[0]
+                                _fre_v = _w0_m * _all_sp_re[_r0_m]
+                                _fim_v = _w0_m * _all_sp_im[_r0_m]
+                                for _rk_m, _wk_m in _nz_t[1:]:
+                                    _fre_v = _fre_v + _wk_m * _all_sp_re[_rk_m]
+                                    _fim_v = _fim_v + _wk_m * _all_sp_im[_rk_m]
+                                site_f_re[_v_i] = _fre_v
+                                site_f_im[_v_i] = _fim_v
                     else:
-                        site_f_re = np.empty((n_valid, n_refl), dtype=np.float64)
-                        site_f_im = np.empty((n_valid, n_refl), dtype=np.float64)
-                        for _v_i in range(n_valid):
-                            _w_i = _single_ws[_v_i]
-                            if _w_i != 0.0:
-                                _r_i = _single_rows[_v_i]
-                                site_f_re[_v_i] = _w_i * _all_sp_re[_r_i]
-                                site_f_im[_v_i] = _w_i * _all_sp_im[_r_i]
-                        for _v_i, _nz_t in _multi_terms:
-                            _r0_m, _w0_m = _nz_t[0]
-                            _fre_v = _w0_m * _all_sp_re[_r0_m]
-                            _fim_v = _w0_m * _all_sp_im[_r0_m]
-                            for _rk_m, _wk_m in _nz_t[1:]:
-                                _fre_v = _fre_v + _wk_m * _all_sp_re[_rk_m]
-                                _fim_v = _fim_v + _wk_m * _all_sp_im[_rk_m]
-                            site_f_re[_v_i] = _fre_v
-                            site_f_im[_v_i] = _fim_v
-                else:
-                    site_f_re = np.zeros((0, n_refl), dtype=np.float64)
-                    site_f_im = np.zeros((0, n_refl), dtype=np.float64)
+                        site_f_re = np.zeros((0, n_refl), dtype=np.float64)
+                        site_f_im = np.zeros((0, n_refl), dtype=np.float64)
             else:
                 valid_sites_and_f = []
                 _valid_indices_f: list[int] = []
@@ -648,11 +744,22 @@ def compute_structure_factors(
                 if scale_occ_f != 0.0 and _sp_re_rows_f:
                     if len(_sf_sp_cache) > 256:
                         _sf_sp_cache.clear()
+                    _all_sp_re_mat = np.ascontiguousarray(np.vstack(_sp_re_rows_f), dtype=np.float64)
+                    _all_sp_im_mat = np.ascontiguousarray(np.vstack(_sp_im_rows_f), dtype=np.float64)
+                    _sp_single_pack_b: Any = None
+                    if len(_sp_meta_build) == len(sites) and all(len(_tm) == 1 for _, _tm in _sp_meta_build):
+                        _srows_b = np.asarray([_tm[0][1] for _, _tm in _sp_meta_build], dtype=np.intp)
+                        _sp_single_pack_b = (
+                            np.ascontiguousarray(_all_sp_re_mat[_srows_b], dtype=np.float64),
+                            np.ascontiguousarray(_all_sp_im_mat[_srows_b], dtype=np.float64),
+                            tuple(_tm[0][0] for _, _tm in _sp_meta_build),
+                        )
                     _sf_sp_cache[_sp_k] = (
                         scattering_cache,
                         tuple(_sp_meta_build),
-                        np.ascontiguousarray(np.vstack(_sp_re_rows_f), dtype=np.float64),
-                        np.ascontiguousarray(np.vstack(_sp_im_rows_f), dtype=np.float64),
+                        _all_sp_re_mat,
+                        _all_sp_im_mat,
+                        _sp_single_pack_b,
                     )
                 n_valid = len(valid_sites_and_f)
                 if valid_sites_and_f:
@@ -728,7 +835,8 @@ def compute_structure_factors(
                         xyz_mat = np.array([s.xyz for s, _, _ in valid_sites_and_f], dtype=np.float64)
                         _diffs_all = (xyz_mat @ _rf_ni_sf).reshape(n_valid, r_non_id_sf.shape[0], 3) + t_non_id_sf[None, :, :] - xyz_mat[:, None, :]
                         _diffs_all -= np.round(_diffs_all)
-                        if float(np.min(np.max(np.abs(_diffs_all), axis=2))) > 2.5 * site_tol:
+                        _max_abs_sf = np.max(np.abs(_diffs_all), axis=2)
+                        if float(np.min(_max_abs_sf)) > 2.5 * site_tol:
                             all_orbits = np.mod(
                                 (xyz_mat @ _rf_all_sf).reshape(n_valid, n_sg_ops, 3) + t_all_sf[None, :, :],
                                 1.0,
@@ -751,6 +859,28 @@ def compute_structure_factors(
                                 _orb_cache.clear()
                             _orb_cache[_orb_ck] = (all_orbits, all_u_stack, orbit_offs_arr, is_aniso_arr, beq_arr)
                             _sf_gen_fast_done = True
+                        else:
+                            _stab_m_sf = _max_abs_sf <= site_tol
+                            if not bool(np.any((~_stab_m_sf) & (_max_abs_sf <= 2.5 * site_tol))) and (
+                                not bool(np.any(_stab_m_sf)) or float(np.max(_max_abs_sf[_stab_m_sf])) <= 1e-13
+                            ):
+                                _st_k_sf = (id(sg), n_valid, float(site_tol), _stab_m_sf.tobytes())
+                                _st_hit_sf = _SF_STAB_ORBIT_CACHE.get(_st_k_sf)
+                                if _st_hit_sf is None or _st_hit_sf[0] is not sg:
+                                    _st_hit_sf = _build_stab_orbit_plan(
+                                        sg, r_all_sf, t_all_sf, xyz_mat, _stab_m_sf, site_tol, with_grad=False
+                                    )
+                                    if _st_hit_sf is not None:
+                                        if len(_SF_STAB_ORBIT_CACHE) > 256:
+                                            _SF_STAB_ORBIT_CACHE.clear()
+                                        _SF_STAB_ORBIT_CACHE[_st_k_sf] = _st_hit_sf
+                                if _st_hit_sf is not None:
+                                    _, _pr_sf, _pt_sf, _ps_sf, orbit_offs_arr, is_aniso_arr, all_u_stack = _st_hit_sf
+                                    all_orbits = np.mod(
+                                        np.einsum("mij,mj->mi", _pr_sf, xyz_mat[_ps_sf]) + _pt_sf, 1.0
+                                    )
+                                    beq_arr = np.array([float(s.beq) for s, _, _ in valid_sites_and_f], dtype=np.float64)
+                                    _sf_gen_fast_done = True
                     if not _sf_gen_fast_done:
                         for idx_v, (site, f_re_s, f_im_s) in enumerate(valid_sites_and_f):
                             if is_pure_trans_sg and site.u6 is None:
@@ -974,6 +1104,7 @@ def compute_structure_factors_with_grad(
             _wl_kg = tuple(wavelength) if isinstance(wavelength, Sequence) and not isinstance(wavelength, (str, bytes)) else wavelength
             _en_kg = tuple(energies_ev) if isinstance(energies_ev, Sequence) and not isinstance(energies_ev, (str, bytes)) else energies_ev
             _sf_ck_g = (
+                "grad",
                 id(hkls),
                 n_refl,
                 float(cell.a), float(cell.b), float(cell.c),
@@ -1017,7 +1148,7 @@ def compute_structure_factors_with_grad(
             scattering_cache = {}
         if _sf_ck_g is not None:
             import weakref
-            if len(_SF_SCATT_CACHE) >= 32:
+            if len(_SF_SCATT_CACHE) >= 256:
                 _SF_SCATT_CACHE.clear()
             try:
                 _SF_SCATT_CACHE[_sf_ck_g] = (weakref.ref(hkls), hkl_mat, s_vals, s2_vals, q_cart, scattering_cache)
@@ -1066,6 +1197,8 @@ def compute_structure_factors_with_grad(
                 _site_sp_terms,
                 _single_rows_g,
                 _single_sp_idx_g,
+                _single_f_re_g,
+                _single_f_im_g,
             ) = _spg_hit[1:]
             valid_entries = [
                 (s_idx, sites[s_idx], None, None) for s_idx in _valid_idx_g  # type: ignore[misc]
@@ -1077,8 +1210,8 @@ def compute_structure_factors_with_grad(
                     [float(sites[s_idx].occupancies[sp_i0][1]) for s_idx, sp_i0 in zip(_valid_idx_g, _single_sp_idx_g)],
                     dtype=np.float64,
                 )[:, None]
-                site_f_re = np.ascontiguousarray(f_re_sp_mat[_single_rows_g] * _occ_vec_g)
-                site_f_im = np.ascontiguousarray(f_im_sp_mat[_single_rows_g] * _occ_vec_g)
+                site_f_re = _single_f_re_g * _occ_vec_g
+                site_f_im = _single_f_im_g * _occ_vec_g
             else:
                 site_f_re = np.empty((n_valid, n_refl), dtype=np.float64)
                 site_f_im = np.empty((n_valid, n_refl), dtype=np.float64)
@@ -1165,6 +1298,8 @@ def compute_structure_factors_with_grad(
             _all_single_g = all(len(_tg) == 1 for _tg in _site_sp_terms_build)
             _single_rows_arr = np.asarray([_tg[0][1] for _tg in _site_sp_terms_build], dtype=np.intp) if _all_single_g else None
             _single_sp_idx_tuple = tuple(_tg[0][0] for _tg in _site_sp_terms_build) if _all_single_g else ()
+            _single_f_re_g_b = np.ascontiguousarray(f_re_sp_mat[_single_rows_arr], dtype=np.float64) if _single_rows_arr is not None else None
+            _single_f_im_g_b = np.ascontiguousarray(f_im_sp_mat[_single_rows_arr], dtype=np.float64) if _single_rows_arr is not None else None
             if len(_sfg_sp_cache) > 128:
                 _sfg_sp_cache.clear()
             _sfg_sp_cache[_spg_k] = (
@@ -1178,6 +1313,8 @@ def compute_structure_factors_with_grad(
                 tuple(_site_sp_terms_build),
                 _single_rows_arr,
                 _single_sp_idx_tuple,
+                _single_f_re_g_b,
+                _single_f_im_g_b,
             )
             if len(_sfg_cache) > 128:
                 _sfg_cache.clear()
@@ -1215,7 +1352,8 @@ def compute_structure_factors_with_grad(
             xyz_mat = np.array([sm.xyz for _, sm, _, _ in valid_entries], dtype=np.float64)
             _diffs_g_all = (xyz_mat @ _rf_ni_g).reshape(n_valid, r_non_id_g.shape[0], 3) + t_non_id_g[None, :, :] - xyz_mat[:, None, :]
             _diffs_g_all -= np.round(_diffs_g_all)
-            if float(np.min(np.max(np.abs(_diffs_g_all), axis=2))) > 2.5 * site_tol:
+            _max_abs_g = np.max(np.abs(_diffs_g_all), axis=2)
+            if float(np.min(_max_abs_g)) > 2.5 * site_tol:
                 for sf_idx, (s_idx, _site, _fr, _fi) in enumerate(valid_entries):
                     site_to_sf_idx[s_idx] = sf_idx
                 all_orbits = np.mod(
@@ -1242,6 +1380,30 @@ def compute_structure_factors_with_grad(
                 _, orbit_offs_arr, is_aniso_arr, all_u_stack, all_rot_stack, site_p_xyz, site_p_adp = _sfg_st_hit
                 beq_arr = np.array([float(sm.beq) for _, sm, _, _ in valid_entries], dtype=np.float64)
                 _sfg_gen_fast_done = True
+            else:
+                _stab_m_g = _max_abs_g <= site_tol
+                if not bool(np.any((~_stab_m_g) & (_max_abs_g <= 2.5 * site_tol))) and (
+                    not bool(np.any(_stab_m_g)) or float(np.max(_max_abs_g[_stab_m_g])) <= 1e-13
+                ):
+                    _st_k_g = (id(sg), n_valid, float(site_tol), _stab_m_g.tobytes())
+                    _st_hit_g = _SFG_STAB_ORBIT_CACHE.get(_st_k_g)
+                    if _st_hit_g is None or _st_hit_g[0] is not sg:
+                        _st_hit_g = _build_stab_orbit_plan(
+                            sg, r_all_g, t_all_g, xyz_mat, _stab_m_g, site_tol, with_grad=True
+                        )
+                        if _st_hit_g is not None:
+                            if len(_SFG_STAB_ORBIT_CACHE) > 256:
+                                _SFG_STAB_ORBIT_CACHE.clear()
+                            _SFG_STAB_ORBIT_CACHE[_st_k_g] = _st_hit_g
+                    if _st_hit_g is not None:
+                        _, _pr_g, _pt_g, _ps_g, orbit_offs_arr, is_aniso_arr, all_u_stack, all_rot_stack, site_p_xyz, site_p_adp = _st_hit_g
+                        for sf_idx, (s_idx, _site, _fr, _fi) in enumerate(valid_entries):
+                            site_to_sf_idx[s_idx] = sf_idx
+                        all_orbits = np.mod(
+                            np.einsum("mij,mj->mi", _pr_g, xyz_mat[_ps_g]) + _pt_g, 1.0
+                        )
+                        beq_arr = np.array([float(sm.beq) for _, sm, _, _ in valid_entries], dtype=np.float64)
+                        _sfg_gen_fast_done = True
         if not _sfg_gen_fast_done:
             orbits_list: list[np.ndarray] = []
             orbit_offs: list[int] = [0]

@@ -14,9 +14,19 @@ from scipy.ndimage import gaussian_filter1d, percentile_filter
 from crystra.crystal.hkl import HklTable, UnitCell, generate_hkls
 from crystra.crystal.symmetry import SpaceGroup
 from crystra.data.registry import DataRegistry, get_default_registry
-from crystra.inp.ast_nodes import AstNode, DIsNode, HklIsNode, IndexingNode, InpDocument, ParamDef
+from crystra.inp.ast_nodes import (
+    AstNode,
+    DIsNode,
+    HklIsNode,
+    IndexingNode,
+    InpDocument,
+    ParamDef,
+    RestraintNode,
+    RigidNode,
+)
 from crystra.inp.expr import ExprEvalError, VarNode
 from crystra.solver.problem import (
+    IterationSnapshot,
     ParamResult,
     SolverConfig,
     SolverConfigError,
@@ -24,7 +34,7 @@ from crystra.solver.problem import (
     build_scoped_eval_context,
     compute_fit_stats,
 )
-from crystra.solver.runner import RefinementResult, SessionContext, register_mode
+from crystra.solver.runner import RefinementResult, SessionContext, emit_feature_warning, register_mode
 
 
 class IndexingError(SolverError):
@@ -1109,7 +1119,8 @@ class IndexingEngine:
             max_d = 10.0
 
         max_lp = max_lp_user if max_lp_user is not None else max(40.0, 4.0 * max_d)
-        seed_val = int(config.seed) if (config is not None and config.seed is not None) else 12345
+        run_idx = int(getattr(doc, "_run_idx", 0) or 0)
+        seed_val = int(config.seed) if (config is not None and config.seed is not None) else (12345 + run_idx)
 
         return IndexingConfig(
             wavelength=lam,
@@ -1439,6 +1450,7 @@ class IndexingEngine:
         rng: np.random.Generator,
         *,
         promote_subgroups: bool = True,
+        control_token: Any = None,
     ) -> list[tuple[np.ndarray, float, tuple[float, float, float, float, float, float, float], SpaceGroup, int, int, float, tuple[int, ...]]]:
         """Generate and refine candidate lattices for one SpaceGroup."""
         kind = _param_kind_for_sg(sg)
@@ -2001,6 +2013,8 @@ class IndexingEngine:
 
             # 3) Batched Monte-Carlo Coelho trials
             for b_start in range(0, n_trials, batch_sz):
+                if control_token is not None and getattr(control_token, "is_stopped", False):
+                    break
                 cur_b = min(batch_sz, n_trials - b_start)
                 if o_choices.size < n_p:
                     break
@@ -2088,6 +2102,8 @@ class IndexingEngine:
         refined_count = 0
 
         for _sc, p_seed, z0_seed in candidate_seeds:
+            if control_token is not None and getattr(control_token, "is_stopped", False):
+                break
             if refined_count >= max_refine:
                 break
             ct_seed = _cell_from_g_star(_p_to_g_star(p_seed, kind))
@@ -2393,6 +2409,8 @@ class IndexingEngine:
         config: SolverConfig | None = None,
         write_files: bool = False,
         out_dir: Path | None = None,
+        control_token: Any = None,
+        on_iteration: Any = None,
     ) -> IndexingResult:
         t0 = time.perf_counter()
         validate_indexing_inp(doc, data_reg=self.data_reg)
@@ -2481,64 +2499,98 @@ class IndexingEngine:
             fkey = (sg_obj.crystal_system.lower(), sg_obj.centering.upper(), str(sg_obj.rhombohedral_hexagonal or ""))
             families.setdefault(fkey, []).append(sg_obj)
 
-        for fam_sgs in families.values():
+        stopped = False
+        for fam_idx, fam_sgs in enumerate(families.values()):
+            if control_token is not None and getattr(control_token, "is_stopped", False):
+                stopped = True
+                break
             if len(fam_sgs) == 1:
-                raw_hits.extend(self._search_sg(fam_sgs[0], cfg, rng, promote_subgroups=True))
-                continue
-            # Choose symmorphic/least-extinct SG in family for cell discovery
-            base_sg = next((s for s in fam_sgs if s.number in _BRAVAIS_MINIMAL_NUMS), fam_sgs[-1])
-            fam_hits = self._search_sg(base_sg, cfg, rng, promote_subgroups=False)
-            fam_hits.sort(key=lambda item: (item[2][6] < 0.0, -round(item[6] / (1.0 + 0.0005 * max(item[2][6], 0.0)), 4), item[5], item[2][6]))
-            # Deduplicate top 12 distinct cells for cross-evaluation across all SGs in family
-            top_cells: list[tuple[np.ndarray, float, tuple[float, float, float, float, float, float, float], tuple[int, ...]]] = []
-            for item in fam_hits:
-                Gs_c, z0_c, ct_c, _s_c, _st, _u, _g, ac_c = item
-                if any(
-                    abs(ct_c[6] - p_ct[6]) / max(abs(ct_c[6]), 1.0) < 0.002
-                    and sum(abs(u - w) for u, w in zip(sorted(ct_c[:3]), sorted(p_ct[:3]))) < 0.04
-                    for _, _, p_ct, _ in top_cells
-                ):
-                    continue
-                top_cells.append((Gs_c, z0_c, ct_c, ac_c))
-                if len(top_cells) >= 12:
+                raw_hits.extend(
+                    self._search_sg(
+                        fam_sgs[0],
+                        cfg,
+                        rng,
+                        promote_subgroups=True,
+                        control_token=control_token,
+                    )
+                )
+            else:
+                # Choose symmorphic/least-extinct SG in family for cell discovery
+                base_sg = next((s for s in fam_sgs if s.number in _BRAVAIS_MINIMAL_NUMS), fam_sgs[-1])
+                fam_hits = self._search_sg(
+                    base_sg,
+                    cfg,
+                    rng,
+                    promote_subgroups=False,
+                    control_token=control_token,
+                )
+                fam_hits.sort(key=lambda item: (item[2][6] < 0.0, -round(item[6] / (1.0 + 0.0005 * max(item[2][6], 0.0)), 4), item[5], item[2][6]))
+                # Deduplicate top 12 distinct cells for cross-evaluation across all SGs in family
+                top_cells: list[tuple[np.ndarray, float, tuple[float, float, float, float, float, float, float], tuple[int, ...]]] = []
+                for item in fam_hits:
+                    Gs_c, z0_c, ct_c, _s_c, _st, _u, _g, ac_c = item
+                    if any(
+                        abs(ct_c[6] - p_ct[6]) / max(abs(ct_c[6]), 1.0) < 0.002
+                        and sum(abs(u - w) for u, w in zip(sorted(ct_c[:3]), sorted(p_ct[:3]))) < 0.04
+                        for _, _, p_ct, _ in top_cells
+                    ):
+                        continue
+                    top_cells.append((Gs_c, z0_c, ct_c, ac_c))
+                    if len(top_cells) >= 12:
+                        break
+                base_id = base_sg.setting_id or base_sg.hm_symbol
+                if base_id in {s.setting_id or s.hm_symbol for s in fam_sgs}:
+                    raw_hits.extend(fam_hits)
+                kind = _param_kind_for_sg(base_sg)
+                n_p_fam = {"cubic": 1, "tetragonal": 2, "hexagonal": 2, "rhombohedral": 2, "orthorhombic": 3}.get(
+                    kind, 4 if kind.startswith("monoclinic") else 6
+                )
+                for sg_sub in fam_sgs:
+                    if control_token is not None and getattr(control_token, "is_stopped", False):
+                        stopped = True
+                        break
+                    if (sg_sub.setting_id or sg_sub.hm_symbol) == base_id and base_id in {s.setting_id or s.hm_symbol for s in fam_sgs}:
+                        continue
+                    src_c = base_sg.centering.upper()
+                    dst_c = sg_sub.centering.upper()
+                    _orth_ax = {"A": 0, "B": 1, "C": 2}
+                    for Gs_c, z0_c, _ct_c, _ac_c in top_cells:
+                        if control_token is not None and getattr(control_token, "is_stopped", False):
+                            stopped = True
+                            break
+                        p_base = _g_star_to_p(Gs_c, kind)
+                        p_sub_list = [p_base]
+                        if kind == "orthorhombic" and src_c != dst_c and src_c in _orth_ax and dst_c in _orth_ax:
+                            s_ax = _orth_ax[src_c]
+                            d_ax = _orth_ax[dst_c]
+                            o_src = [i for i in (0, 1, 2) if i != s_ax]
+                            o_dst = [i for i in (0, 1, 2) if i != d_ax]
+                            p_sub_list = []
+                            for p0, p1 in ((o_src[0], o_src[1]), (o_src[1], o_src[0])):
+                                perm_i = [0, 0, 0]
+                                perm_i[d_ax] = s_ax
+                                perm_i[o_dst[0]] = p0
+                                perm_i[o_dst[1]] = p1
+                                p_sub_list.append(p_base[perm_i])
+                        for p_sub_cand in p_sub_list:
+                            res_sub = self._refine_candidate_svd(p_sub_cand, z0_c, sg_sub, kind, cfg)
+                            if res_sub is None:
+                                continue
+                            Gs_s, z0_s, ct_s, H_ms, obs_ms, _nc_s, gof_s = res_sub
+                            uni_s = cfg.obs_th2.size - obs_ms.size
+                            st_sub = 2 if cfg.zero_error_active else 1
+                            ac_s, ct_s_out = self._axis_counts_and_singular_cell(H_ms, ct_s, n_p_fam, kind)
+                            raw_hits.append((Gs_s, z0_s, ct_s_out, sg_sub, st_sub, uni_s, gof_s, ac_s))
+                    if stopped:
+                        break
+            if control_token is not None and getattr(control_token, "is_stopped", False):
+                stopped = True
+                break
+            if on_iteration is not None:
+                best_gof_now = max((float(item[6]) for item in raw_hits), default=0.0)
+                if on_iteration({"cycle": 1, "iter": fam_idx + 1, "gof": best_gof_now}) is False:
+                    stopped = True
                     break
-            base_id = base_sg.setting_id or base_sg.hm_symbol
-            if base_id in {s.setting_id or s.hm_symbol for s in fam_sgs}:
-                raw_hits.extend(fam_hits)
-            kind = _param_kind_for_sg(base_sg)
-            n_p_fam = {"cubic": 1, "tetragonal": 2, "hexagonal": 2, "rhombohedral": 2, "orthorhombic": 3}.get(
-                kind, 4 if kind.startswith("monoclinic") else 6
-            )
-            for sg_sub in fam_sgs:
-                if (sg_sub.setting_id or sg_sub.hm_symbol) == base_id and base_id in {s.setting_id or s.hm_symbol for s in fam_sgs}:
-                    continue
-                src_c = base_sg.centering.upper()
-                dst_c = sg_sub.centering.upper()
-                _orth_ax = {"A": 0, "B": 1, "C": 2}
-                for Gs_c, z0_c, _ct_c, _ac_c in top_cells:
-                    p_base = _g_star_to_p(Gs_c, kind)
-                    p_sub_list = [p_base]
-                    if kind == "orthorhombic" and src_c != dst_c and src_c in _orth_ax and dst_c in _orth_ax:
-                        s_ax = _orth_ax[src_c]
-                        d_ax = _orth_ax[dst_c]
-                        o_src = [i for i in (0, 1, 2) if i != s_ax]
-                        o_dst = [i for i in (0, 1, 2) if i != d_ax]
-                        p_sub_list = []
-                        for p0, p1 in ((o_src[0], o_src[1]), (o_src[1], o_src[0])):
-                            perm_i = [0, 0, 0]
-                            perm_i[d_ax] = s_ax
-                            perm_i[o_dst[0]] = p0
-                            perm_i[o_dst[1]] = p1
-                            p_sub_list.append(p_base[perm_i])
-                    for p_sub_cand in p_sub_list:
-                        res_sub = self._refine_candidate_svd(p_sub_cand, z0_c, sg_sub, kind, cfg)
-                        if res_sub is None:
-                            continue
-                        Gs_s, z0_s, ct_s, H_ms, obs_ms, _nc_s, gof_s = res_sub
-                        uni_s = cfg.obs_th2.size - obs_ms.size
-                        st_sub = 2 if cfg.zero_error_active else 1
-                        ac_s, ct_s_out = self._axis_counts_and_singular_cell(H_ms, ct_s, n_p_fam, kind)
-                        raw_hits.append((Gs_s, z0_s, ct_s_out, sg_sub, st_sub, uni_s, gof_s, ac_s))
 
         # Deduplicate solutions by (sg_symbol, volume, sorted_abc, status), preferring full-3D & highest GoF (consistent with Coelho 2003)
         raw_hits.sort(
@@ -2809,6 +2861,7 @@ class LpSearchEngine:
         base_dir: Path | None = None,
         config: SolverConfig | None = None,
         zoomed_range: tuple[float, float] | None = None,
+        control_token: Any = None,
     ) -> LpSearchResult:
         from crystra.solver.pawley_lebail import safe_build_xdd_context
         from crystra.solver.rietveld import RietveldModel
@@ -2876,7 +2929,9 @@ class LpSearchEngine:
         free_names = [b[0] for b in bounds]
         lo_arr = np.array([b[2] for b in bounds], dtype=np.float64)
         hi_arr = np.array([b[3] for b in bounds], dtype=np.float64)
-        seed_val = int(cfg.seed) if cfg.seed is not None else 12345
+        run_idx_attr = getattr(doc, "_run_idx", None)
+        run_idx_val = int(run_idx_attr or 0)
+        seed_val = int(cfg.seed) if cfg.seed is not None else (12345 + run_idx_val)
         rng = np.random.default_rng(seed_val)
 
         ze_pdef = self._resolve_zero_error_pdef(doc, xdd_node)
@@ -2957,7 +3012,11 @@ class LpSearchEngine:
             except (IndexingError, ValueError, np.linalg.LinAlgError):
                 pass
 
-        n_runs_factor = min(5, max(1, int(cfg.num_runs))) if cfg.num_runs is not None else 1
+        n_runs_factor = (
+            1
+            if run_idx_attr is not None
+            else (min(5, max(1, int(cfg.num_runs))) if cfg.num_runs is not None else 1)
+        )
         n_target = min(6000, max(1000, 1200 * dim * n_runs_factor))
         if cfg.iters <= 5:
             n_target = min(n_target, 500)
@@ -2991,6 +3050,8 @@ class LpSearchEngine:
 
         tmpl = self._cell_params_from_vector(sg, hkl_node, doc, free_names, lo_arr)
         for batch_iter in range(12):
+            if control_token is not None and getattr(control_token, "is_stopped", False):
+                break
             batch_n = max(1024, 2 * n_target)
             if sobol_eng is not None and batch_iter < 4:
                 m_pow = max(10, int(math.ceil(math.log2(max(batch_n, 2)))))
@@ -3040,6 +3101,8 @@ class LpSearchEngine:
         m_cands = vecs_arr.shape[0]
         cells_all = np.empty((m_cands, 6), dtype=np.float64)
         for ci in range(m_cands):
+            if control_token is not None and getattr(control_token, "is_stopped", False):
+                break
             cp = self._cell_params_from_vector(sg, hkl_node, doc, free_names, vecs_arr[ci])
             cells_all[ci] = [cp["a"], cp["b"], cp["c"], cp["al"], cp["be"], cp["ga"]]
         vols_all = self._batch_volumes(cells_all)
@@ -3084,6 +3147,8 @@ class LpSearchEngine:
         best_dz_arr = np.full(m_cands, dz_cands[0], dtype=np.float64)
         sig_pk = 0.40 if not ze_refined else 0.45
         for ci in range(m_cands):
+            if control_token is not None and getattr(control_token, "is_stopped", False):
+                break
             q_row = Q_all[ci]
             in_win = (q_row >= q_lo) & (q_row <= q_hi)
             if not np.any(in_win):
@@ -3173,6 +3238,8 @@ class LpSearchEngine:
             )
             lebail_ranked: list[tuple[float, np.ndarray, float, float | None]] = []
             for cand_vec, cand_vol, cand_z0 in top_cands:
+                if control_token is not None and getattr(control_token, "is_stopped", False):
+                    break
                 tested += 1
                 for p in doc.params.all_params:
                     if p.id in saved_vals:
@@ -3323,6 +3390,7 @@ class LpSearchEngine:
         base_dir: Path | None = None,
         config: SolverConfig | None = None,
         zoomed_range: tuple[float, float] | None = None,
+        control_token: Any = None,
     ) -> list[LpSearchResult]:
         validate_lp_search(doc, data_reg=self.data_reg)
         cfg = config or SolverConfig.from_inp(doc)
@@ -3348,6 +3416,7 @@ class LpSearchEngine:
                     base_dir=base_dir,
                     config=cfg,
                     zoomed_range=zoomed_range,
+                    control_token=control_token,
                 )
                 results.append(res)
                 # Write best discovered lattice & zero-error initial values into AST before RietveldModel.from_inp()
@@ -3487,12 +3556,63 @@ def validate_indexing_inp(
 
 def handle_indexing(session_ctx: SessionContext) -> RefinementResult:
     """Registered mode handler for standalone powder indexing & `.det` evaluation."""
+    idx_warnings: list[str] = []
+    doc = session_ctx.doc
+    cfg_s = session_ctx.config
+    if (
+        cfg_s.temperature_schedule
+        or cfg_s.temperature is not None
+        or cfg_s.auto_t
+        or cfg_s.continue_after_convergence
+    ):
+        emit_feature_warning(
+            idx_warnings,
+            "Simulated annealing / continue_after_convergence directives are unsupported in Indexing and were ignored.",
+        )
+    if any(isinstance(n, RigidNode) for n in doc.root.iter_subtree()):
+        emit_feature_warning(
+            idx_warnings,
+            "Rigid body (rigid) directives are unsupported in Indexing and were ignored.",
+        )
+    if any(isinstance(n, RestraintNode) for n in doc.root.iter_subtree()):
+        emit_feature_warning(
+            idx_warnings,
+            "Restraints / AI_Anti_Bump / Grs directives are unsupported in Indexing and were ignored.",
+        )
+    if cfg_s.do_errors or cfg_s.bootstrap_errors:
+        emit_feature_warning(
+            idx_warnings,
+            "Error estimation (do_errors/bootstrap_errors) is unsupported in Indexing and was ignored.",
+        )
+
+    def _on_idx_iter(entry: dict[str, Any]) -> Any:
+        if session_ctx.on_iteration_snapshot is None:
+            return None
+        snap = IterationSnapshot(
+            cycle=int(entry.get("cycle", 1)),
+            iter=int(entry.get("iter", 1)),
+            chi2=0.0,
+            r_wp=0.0,
+            r_p=0.0,
+            r_exp=0.0,
+            gof=float(entry.get("gof", 0.0)),
+            marquardt_lambda=0.0,
+            step_norm=0.0,
+            accepted=True,
+            temperature=None,
+            theta=np.zeros(0, dtype=np.float64),
+            params={},
+        )
+        return session_ctx.on_iteration_snapshot(snap)
+
     engine = IndexingEngine(session_ctx.data_reg)
     res = engine.run(
         session_ctx.doc,
         base_dir=session_ctx.base_dir,
         config=session_ctx.config,
         write_files=False,
+        control_token=session_ctx.control_token,
+        on_iteration=_on_idx_iter,
     )
     top_gof = res.solutions[0].gof if res.solutions else 0.0
     params_out: dict[int | str, ParamResult] = {}
@@ -3504,15 +3624,20 @@ def handle_indexing(session_ctx: SessionContext) -> RefinementResult:
             refined=False,
             param_id=p.id,
         )
+    was_stopped = bool(session_ctx.control_token is not None and getattr(session_ctx.control_token, "is_stopped", False))
+    all_msgs = list(idx_warnings)
+    for m in res.messages:
+        if m not in all_msgs:
+            all_msgs.append(m)
     return RefinementResult(
-        converged=bool(res.solutions),
-        stop_reason="indexing_complete" if res.solutions else "no_solutions",
+        converged=bool(res.solutions) and not was_stopped,
+        stop_reason=("cancelled" if was_stopped else ("indexing_complete" if res.solutions else "no_solutions")),
         iters_run=1,
         cycles_run=1,
         gof=float(top_gof),
         params=params_out,
         indexing_solutions=list(res.solutions),
-        messages=list(res.messages),
+        messages=all_msgs,
         mode="indexing",
         extra_state={"indexing_result": res},
     )

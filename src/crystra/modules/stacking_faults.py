@@ -1756,8 +1756,18 @@ class StackingFaultEngine:
                 from collections import OrderedDict as _McSeqNoHDict
                 _mc_seq_no_h_lru = _McSeqNoHDict()
                 setattr(StackingFaultEngine, "_mc_seq_no_h_lru", _mc_seq_no_h_lru)
+            _mc_seq_draw_lru = getattr(StackingFaultEngine, "_mc_seq_draw_lru", None)
+            if _mc_seq_draw_lru is None:
+                from collections import OrderedDict as _McSeqDrawDict
+                _mc_seq_draw_lru = _McSeqDrawDict()
+                setattr(StackingFaultEngine, "_mc_seq_draw_lru", _mc_seq_draw_lru)
             _seq_u_key = (seq_key_cand, tol, mod_n)
             _seq_u_no_h_key = (_seq_key_no_h, tol, mod_n) if _mc_no_h_key is not None else None
+            _seq_draw_key = (
+                (n_seq, n_v, seed_val, _edges_tup, tol, mod_n)
+                if (_all_dz_zero_shared and not spec.load_sequences_path and not spec.match_stats and m_mat_mc is None)
+                else None
+            )
             _dc_has_all = (
                 draw_cache is not None
                 and draw_cache.get("seq_key") == seq_key_cand
@@ -1991,6 +2001,114 @@ class StackingFaultEngine:
                 used_fused_native = True
             elif (
                 dom is not None
+                and _seq_draw_key is not None
+                and not _dc_has_all
+                and _seq_draw_key in _mc_seq_draw_lru
+            ):
+                _de = _mc_seq_draw_lru[_seq_draw_key]
+                _mc_seq_draw_lru.move_to_end(_seq_draw_key)
+                (
+                    _layer_cnts,
+                    seq_layers,
+                    seq_vx,
+                    seq_vy,
+                    pair_counts_d,
+                    named_cnt_d,
+                    n_seq_d,
+                    n_v_d,
+                    u_count_d,
+                    _ug_draw,
+                    u_layer_idx,
+                    u_vx,
+                    u_vy,
+                ) = _de
+                if _ug_draw is None:
+                    _qx_d = np.mod(np.round(seq_vx / tol).astype(np.int64), mod_n)
+                    _qy_d = np.mod(np.round(seq_vy / tol).astype(np.int64), mod_n)
+                    _st_d = np.stack((seq_layers.ravel(), _qx_d.ravel(), _qy_d.ravel()), axis=1)
+                    _ur_d, _is_d = np.unique(_st_d, axis=0, return_inverse=True)
+                    u_count_d = int(_ur_d.shape[0])
+                    _ug_draw = _is_d.reshape(int(n_seq_d), int(n_v_d))
+                    u_layer_idx = _ur_d[:, 0].astype(np.int64)
+                    u_vx = _ur_d[:, 1].astype(np.float64) * tol
+                    u_vy = _ur_d[:, 2].astype(np.float64) * tol
+                    _de[8] = u_count_d
+                    _de[9] = _ug_draw
+                    _de[10] = u_layer_idx
+                    _de[11] = u_vx
+                    _de[12] = u_vy
+                gen_c_d = float(np.dot(_layer_cnts, _heights_arr)) / float(max(1, n_seq))
+                seq_zcum = np.zeros((int(n_seq_d), int(n_v_d)), dtype=np.float64)
+                if int(n_v_d) > 1:
+                    np.cumsum(_heights_arr[seq_layers[:, :-1]], axis=1, out=seq_zcum[:, 1:])
+                seq_sz = seq_zcum / max(gen_c_d, 1e-12)
+                _uni_sz_d = np.arange(int(n_v_d), dtype=np.float64) / float(max(int(n_v_d), 1))
+                _is_uni_d = bool(int(n_v_d) > 0 and np.allclose(seq_sz, _uni_sz_d[None, :], atol=1e-11))
+                _l_arr_d = np.ascontiguousarray(l_unique, dtype=np.int64)
+                c_mat = dom.compute_sf_corr_native(
+                    _l_arr_d,
+                    np.ascontiguousarray(seq_sz, dtype=np.float64),
+                    np.ascontiguousarray(_ug_draw, dtype=np.int64),
+                    int(u_count_d),
+                    bool(_is_uni_d),
+                )
+                _ord_d = np.argsort(_l_arr_d, kind="mergesort")
+                _l_sorted_d = np.ascontiguousarray(_l_arr_d[_ord_d], dtype=np.int64)
+                _c_sorted_d = np.ascontiguousarray(c_mat[_ord_d], dtype=np.complex128)
+                if draw_cache is not None:
+                    draw_cache["seq_key"] = seq_key_cand
+                    draw_cache["seq_val"] = (gen_c_d, seq_layers, seq_vx, seq_vy, seq_sz, pair_counts_d, named_cnt_d)
+                    draw_cache["u_key"] = _seq_u_key
+                    draw_cache["u_val"] = (u_count_d, _ug_draw, u_layer_idx, u_vx, u_vy)
+                    draw_cache["corr_key"] = (seq_key_cand, _mc_full_key[1])
+                    draw_cache["corr_mat"] = c_mat
+                    draw_cache["corr_l_map_key"] = _seq_u_key
+                    draw_cache["corr_l_arr"] = _l_sorted_d
+                    draw_cache["corr_c_arr"] = _c_sorted_d
+                _mc_seq_lru[_seq_u_key] = [
+                    gen_c_d,
+                    seq_layers,
+                    seq_vx,
+                    seq_vy,
+                    seq_sz,
+                    pair_counts_d,
+                    named_cnt_d,
+                    n_seq_d,
+                    n_v_d,
+                    u_count_d,
+                    _ug_draw,
+                    u_layer_idx,
+                    u_vx,
+                    u_vy,
+                    _l_sorted_d,
+                    _c_sorted_d,
+                ]
+                if len(_mc_seq_lru) > 8:
+                    _mc_seq_lru.popitem(last=False)
+                if _seq_u_no_h_key is not None:
+                    _mc_seq_no_h_lru[_seq_u_no_h_key] = [
+                        _layer_cnts,
+                        seq_layers,
+                        seq_vx,
+                        seq_vy,
+                        seq_sz,
+                        pair_counts_d,
+                        named_cnt_d,
+                        n_seq_d,
+                        n_v_d,
+                        u_count_d,
+                        _ug_draw,
+                        u_layer_idx,
+                        u_vx,
+                        u_vy,
+                        _l_sorted_d,
+                        _c_sorted_d,
+                    ]
+                    if len(_mc_seq_no_h_lru) > 8:
+                        _mc_seq_no_h_lru.popitem(last=False)
+                used_fused_native = True
+            elif (
+                dom is not None
                 and not spec.load_sequences_path
                 and not spec.match_stats
                 and m_mat_mc is None
@@ -2138,8 +2256,27 @@ class StackingFaultEngine:
                 if len(_mc_seq_lru) > 8:
                     _mc_seq_lru.popitem(last=False)
                 _layer_cnts_cache: np.ndarray | None = None
-                if _seq_u_no_h_key is not None:
+                if _seq_u_no_h_key is not None or _seq_draw_key is not None:
                     _layer_cnts_cache = np.bincount(seq_layers.ravel(), minlength=max(1, int(_heights_arr.size))).astype(np.int64)
+                if _seq_draw_key is not None and _layer_cnts_cache is not None:
+                    _mc_seq_draw_lru[_seq_draw_key] = [
+                        _layer_cnts_cache,
+                        seq_layers,
+                        seq_vx,
+                        seq_vy,
+                        pair_counts_d,
+                        named_cnt_d,
+                        n_seq_d,
+                        n_v_d,
+                        u_count_d,
+                        None,
+                        u_layer_idx,
+                        u_vx,
+                        u_vy,
+                    ]
+                    if len(_mc_seq_draw_lru) > 8:
+                        _mc_seq_draw_lru.popitem(last=False)
+                if _seq_u_no_h_key is not None:
                     _mc_seq_no_h_lru[_seq_u_no_h_key] = [
                         _layer_cnts_cache,
                         seq_layers,

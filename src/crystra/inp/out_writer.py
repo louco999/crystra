@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from bisect import bisect_right
 import difflib
 import fnmatch
 import math
@@ -586,10 +587,6 @@ def _has_flag(doc: InpDocument, flag: str) -> bool:
 
 def _effective_iters_nonzero(doc: InpDocument, view: _ResultView) -> bool:
     if view.iters_run is not None:
-        try:
-            setattr(raw, "_cached_out_view", view)
-        except Exception:
-            pass
         return view.iters_run > 0
     it_p = doc.root.node_params.get("iters")
     if it_p is not None and not it_p.is_equation and it_p.initial_value == 0.0:
@@ -2801,12 +2798,7 @@ def _map_macro_line_edits(
     rem_edits = [
         (se, old_v)
         for se, old_v in line_edits
-        if not (
-            len(mvw_cands) == 3
-            and len(mvw_edits) == 3
-            and se.kind == "computed"
-            and se.keyword in ("cell_mass", "cell_volume", "weight_percent")
-        )
+        if se.kind == "param"
     ]
     if not rem_edits:
         return mapped
@@ -2902,7 +2894,7 @@ def render_inp_text(
         if old_exp_num is None:
             continue
 
-        exp_idx = doc.source_text[:s].count("\n")
+        exp_idx = bisect_right(exp_line_starts, s) - 1
         if exp_idx < 0 or exp_idx >= len(doc.line_map) or exp_idx >= len(exp_lines):
             continue
         lm = doc.line_map[exp_idx]

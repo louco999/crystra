@@ -5,6 +5,7 @@
 */
 r_wp 0.0
 only_penalties
+' Tip: comment out iters (prefix with ') in the GUI for continuous SA until you press Stop (F8)
 iters 800
 seed 42
 temperature 3.5

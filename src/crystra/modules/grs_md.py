@@ -1848,23 +1848,39 @@ def compute_grs_energy_and_forces(
             _prep_cache = None
     _lbls_key = tuple(site_labels)
 
-    _term_masks: list[tuple[list[int], list[int], np.ndarray, np.ndarray, np.ndarray, tuple[str, ...]]] = []
-    for tm in terms:
-        _tm_pkey = (tm.name, tm.sites_1_pattern, tm.sites_2_pattern, _lbls_key)
-        _tm_hit = _prep_cache.get(_tm_pkey) if _prep_cache is not None else None
-        if _tm_hit is not None:
-            _tm_m = _tm_hit
-        else:
-            _s1_i = [i for i, lbl in enumerate(site_labels) if match_site_pattern(lbl, tm.sites_1_pattern)]
-            _s2_i = [i for i, lbl in enumerate(site_labels) if match_site_pattern(lbl, tm.sites_2_pattern)]
-            _ia_c, _ib_c, _gids_c, _ = _build_native_group_masks(n_atoms, site_labels, _s1_i, _s2_i)
-            _tl_c = tuple(dict.fromkeys([site_labels[idx] for idx in _s1_i] + [site_labels[idx] for idx in _s2_i]))
-            _tm_m = (_s1_i, _s2_i, _ia_c, _ib_c, _gids_c, _tl_c)
-            if _prep_cache is not None:
-                if len(_prep_cache) > 128:
-                    _prep_cache.clear()
-                _prep_cache[_tm_pkey] = _tm_m
-        _term_masks.append(_tm_m)
+    _tm_cache_g: dict[Any, Any] | None = getattr(str_node, "_grs_term_masks_cache", None)
+    if _tm_cache_g is None:
+        _tm_cache_g = {}
+        try:
+            setattr(str_node, "_grs_term_masks_cache", _tm_cache_g)
+        except Exception:
+            _tm_cache_g = None
+    elif len(_tm_cache_g) > 16:
+        _tm_cache_g.clear()
+    _tm_key_g = (id(terms), len(terms), _lbls_key)
+    _term_masks_hit = _tm_cache_g.get(_tm_key_g) if _tm_cache_g is not None else None
+    if _term_masks_hit is not None:
+        _term_masks = _term_masks_hit
+    else:
+        _term_masks = []
+        for tm in terms:
+            _tm_pkey = (tm.name, tm.sites_1_pattern, tm.sites_2_pattern, _lbls_key)
+            _tm_hit = _prep_cache.get(_tm_pkey) if _prep_cache is not None else None
+            if _tm_hit is not None:
+                _tm_m = _tm_hit
+            else:
+                _s1_i = [i for i, lbl in enumerate(site_labels) if match_site_pattern(lbl, tm.sites_1_pattern)]
+                _s2_i = [i for i, lbl in enumerate(site_labels) if match_site_pattern(lbl, tm.sites_2_pattern)]
+                _ia_c, _ib_c, _gids_c, _ = _build_native_group_masks(n_atoms, site_labels, _s1_i, _s2_i)
+                _tl_c = tuple(dict.fromkeys([site_labels[idx] for idx in _s1_i] + [site_labels[idx] for idx in _s2_i]))
+                _tm_m = (_s1_i, _s2_i, _ia_c, _ib_c, _gids_c, _tl_c)
+                if _prep_cache is not None:
+                    if len(_prep_cache) > 128:
+                        _prep_cache.clear()
+                    _prep_cache[_tm_pkey] = _tm_m
+            _term_masks.append(_tm_m)
+        if _tm_cache_g is not None:
+            _tm_cache_g[_tm_key_g] = _term_masks
 
     _fracs_cb = np.ascontiguousarray(fracs_arr, dtype=np.float64)
     _carts_cb = np.ascontiguousarray(carts_arr, dtype=np.float64)
@@ -1877,37 +1893,54 @@ def compute_grs_energy_and_forces(
         _has_batch_no_tf = _dom_siv_b is not None and out_term_forces is None and hasattr(_dom_siv_b, "siv_coulomb_batch_native")
         _has_batch_tf = _dom_siv_b is not None and out_term_forces is not None and hasattr(_dom_siv_b, "siv_coulomb_batch_term_forces_native")
         if _has_batch_no_tf or _has_batch_tf:
-            _siv_groups: dict[tuple[float, float, bool], list[int]] = {}
-            for _t_idx, _tm in enumerate(terms):
-                _s1_i, _s2_i, _, _, _, _ = _term_masks[_t_idx]
-                if not _s1_i or not _s2_i:
-                    continue
-                if _tm.no_coulomb or (abs(_tm.qi) <= 1e-15 and abs(_tm.qj) <= 1e-15):
-                    continue
-                _s1_l, _s2_l = _tm.siv_s1_s2 if _tm.siv_s1_s2 is not None else (1.5, 2.0)
-                _gkey = (float(_s1_l), float(_s2_l), bool(_tm.no_self_interaction))
-                _siv_groups.setdefault(_gkey, []).append(_t_idx)
+            _siv_pack_cache: dict[Any, Any] | None = getattr(str_node, "_grs_siv_pack_cache", None)
+            if _siv_pack_cache is None:
+                _siv_pack_cache = {}
+                try:
+                    setattr(str_node, "_grs_siv_pack_cache", _siv_pack_cache)
+                except Exception:
+                    _siv_pack_cache = None
+            elif len(_siv_pack_cache) > 16:
+                _siv_pack_cache.clear()
+            _siv_pk_key = (id(terms), len(terms), _lbls_key)
+            _siv_packed_groups = _siv_pack_cache.get(_siv_pk_key) if _siv_pack_cache is not None else None
+            if _siv_packed_groups is None:
+                _siv_groups: dict[tuple[float, float, bool], list[int]] = {}
+                for _t_idx, _tm in enumerate(terms):
+                    _s1_i, _s2_i, _, _, _, _ = _term_masks[_t_idx]
+                    if not _s1_i or not _s2_i:
+                        continue
+                    if _tm.no_coulomb or (abs(_tm.qi) <= 1e-15 and abs(_tm.qj) <= 1e-15):
+                        continue
+                    _s1_l, _s2_l = _tm.siv_s1_s2 if _tm.siv_s1_s2 is not None else (1.5, 2.0)
+                    _gkey = (float(_s1_l), float(_s2_l), bool(_tm.no_self_interaction))
+                    _siv_groups.setdefault(_gkey, []).append(_t_idx)
+                _siv_packed_groups = []
+                for (_s1_lim, _s2_lim, _no_self_b), _t_idxs in _siv_groups.items():
+                    if len(_t_idxs) < 2:
+                        continue
+                    _n_g = len(_t_idxs)
+                    _qa_m = np.empty((_n_g, n_atoms), dtype=np.float64)
+                    _qb_m = np.empty((_n_g, n_atoms), dtype=np.float64)
+                    _ia_m = np.empty((_n_g, n_atoms), dtype=np.uint8)
+                    _ib_m = np.empty((_n_g, n_atoms), dtype=np.uint8)
+                    _rmax_cap = np.full(_n_g, float("inf"), dtype=np.float64)
+                    _gids_b = _term_masks[_t_idxs[0]][4]
+                    for _gi, _ti in enumerate(_t_idxs):
+                        _tm = terms[_ti]
+                        _qa_m[_gi, :] = float(_tm.qi)
+                        _qb_m[_gi, :] = float(_tm.qj)
+                        _ia_m[_gi, :] = _term_masks[_ti][2]
+                        _ib_m[_gi, :] = _term_masks[_ti][3]
+                        if _tm.r_max is not None and _tm.r_max > 0.0:
+                            _rmax_cap[_gi] = float(_tm.r_max)
+                    _siv_packed_groups.append((_s1_lim, _s2_lim, _no_self_b, _t_idxs, _n_g, _qa_m, _qb_m, _ia_m, _ib_m, _rmax_cap, _gids_b))
+                if _siv_pack_cache is not None:
+                    _siv_pack_cache[_siv_pk_key] = _siv_packed_groups
+
             _l_max_b = float(max(float(cell.a), float(cell.b), float(cell.c)))
-            for (_s1_lim, _s2_lim, _no_self_b), _t_idxs in _siv_groups.items():
-                if len(_t_idxs) < 2:
-                    continue
-                _n_g = len(_t_idxs)
-                _qa_m = np.empty((_n_g, n_atoms), dtype=np.float64)
-                _qb_m = np.empty((_n_g, n_atoms), dtype=np.float64)
-                _ia_m = np.empty((_n_g, n_atoms), dtype=np.uint8)
-                _ib_m = np.empty((_n_g, n_atoms), dtype=np.uint8)
-                _rcut_v = np.empty(_n_g, dtype=np.float64)
-                _gids_b = _term_masks[_t_idxs[0]][4]
-                for _gi, _ti in enumerate(_t_idxs):
-                    _tm = terms[_ti]
-                    _qa_m[_gi, :] = float(_tm.qi)
-                    _qb_m[_gi, :] = float(_tm.qj)
-                    _ia_m[_gi, :] = _term_masks[_ti][2]
-                    _ib_m[_gi, :] = _term_masks[_ti][3]
-                    _rc_t = 2.0 * float(_s2_lim) * _l_max_b
-                    if _tm.r_max is not None and _tm.r_max > 0.0:
-                        _rc_t = min(_rc_t, float(_tm.r_max))
-                    _rcut_v[_gi] = _rc_t
+            for _s1_lim, _s2_lim, _no_self_b, _t_idxs, _n_g, _qa_m, _qb_m, _ia_m, _ib_m, _rmax_cap, _gids_b in _siv_packed_groups:
+                _rcut_v = np.minimum(2.0 * float(_s2_lim) * _l_max_b, _rmax_cap)
                 _rc_max_b = float(np.max(_rcut_v))
                 if out_term_forces is None:
                     _e_vec_b, _f_c_b, _err_siv_b = _dom_siv_b.siv_coulomb_batch_native(
@@ -1973,125 +2006,167 @@ def compute_grs_energy_and_forces(
     _rep_has_no_tf = _dom_rep_b is not None and out_term_forces is None and hasattr(_dom_rep_b, "eval_repulsion_pairs_batch_native")
     _rep_has_tf = _dom_rep_b is not None and out_term_forces is not None and hasattr(_dom_rep_b, "eval_repulsion_pairs_batch_term_forces_native")
     if _rep_has_no_tf or _rep_has_tf:
-        _rep_b_items: list[tuple[int, float, float, Any, np.ndarray]] = []
-        _eqn_rcut_cache_b: dict[int, float] | None = getattr(doc, "_grs_eqn_rcut_cache", None)
-        if _eqn_rcut_cache_b is None:
-            _eqn_rcut_cache_b = {}
-            try:
-                setattr(doc, "_grs_eqn_rcut_cache", _eqn_rcut_cache_b)
-            except Exception:
-                _eqn_rcut_cache_b = None
-        _rpn_cache_b: dict[tuple[int, int], Any] | None = getattr(str_node, "_grs_rpn_cache", None)
-        if _rpn_cache_b is None:
-            _rpn_cache_b = {}
-            try:
-                setattr(str_node, "_grs_rpn_cache", _rpn_cache_b)
-            except Exception:
-                _rpn_cache_b = None
-        _vol_deps_cache_b = getattr(doc, "_grs_vol_deps_cache", None)
-        if _vol_deps_cache_b is None:
-            _vol_deps_cache_b = {}
-            try:
-                setattr(doc, "_grs_vol_deps_cache", _vol_deps_cache_b)
-            except Exception:
-                _vol_deps_cache_b = None
         _doc_fns_b = getattr(doc, "functions", None)
-        _rep_ctx_b_box: list[EvalContext | None] = [None]
-        def _get_rep_ctx_b() -> EvalContext:
-            if _rep_ctx_b_box[0] is None:
-                _rep_ctx_b_box[0] = _make_reusable_repulsion_ctx(doc, str_node, eval_ctx)
-            return _rep_ctx_b_box[0]
-        for _t_idx, _tm in enumerate(terms):
-            _s1_i, _s2_i, _, _, _, _ = _term_masks[_t_idx]
-            if not _s1_i or not _s2_i or _tm.eqn is None or _tm.from_n is not None or _tm.to_n is not None:
-                continue
-            _rk_b = (id(_tm.eqn), id(_doc_fns_b))
-            if _rk_b in _rpn_cache_b:
-                _rpn_c = _rpn_cache_b[_rk_b]
-            else:
-                _rpn_c = compile_repulsion_rpn(_tm.eqn, _doc_fns_b)
-                _rpn_cache_b[_rk_b] = _rpn_c
-            if _rpn_c is None:
-                continue
-            _ops_b, _lits_b, _exts_b = _rpn_c
-            _ext_vals_b: list[float] = []
-            _ext_ok_b = True
-            if _exts_b:
+        _rep_pack_cache: dict[Any, Any] | None = getattr(str_node, "_grs_rep_pack_cache", None)
+        if _rep_pack_cache is None:
+            _rep_pack_cache = {}
+            try:
+                setattr(str_node, "_grs_rep_pack_cache", _rep_pack_cache)
+            except Exception:
+                _rep_pack_cache = None
+        elif len(_rep_pack_cache) > 16:
+            _rep_pack_cache.clear()
+        _rep_pk_key = (id(terms), len(terms), _lbls_key, eff_mode, id(_doc_fns_b))
+        _rep_packed = _rep_pack_cache.get(_rep_pk_key) if _rep_pack_cache is not None else None
+        if _rep_packed is None:
+            _rep_b_items: list[tuple[int, float, float, Any, np.ndarray, tuple[str, ...], Any, Any]] = []
+            _eqn_rcut_cache_b: dict[int, float] | None = getattr(doc, "_grs_eqn_rcut_cache", None)
+            if _eqn_rcut_cache_b is None:
+                _eqn_rcut_cache_b = {}
+                try:
+                    setattr(doc, "_grs_eqn_rcut_cache", _eqn_rcut_cache_b)
+                except Exception:
+                    _eqn_rcut_cache_b = None
+            _rpn_cache_b: dict[tuple[int, int], Any] | None = getattr(str_node, "_grs_rpn_cache", None)
+            if _rpn_cache_b is None:
+                _rpn_cache_b = {}
+                try:
+                    setattr(str_node, "_grs_rpn_cache", _rpn_cache_b)
+                except Exception:
+                    _rpn_cache_b = None
+            _vol_deps_cache_b = getattr(doc, "_grs_vol_deps_cache", None)
+            if _vol_deps_cache_b is None:
+                _vol_deps_cache_b = {}
+                try:
+                    setattr(doc, "_grs_vol_deps_cache", _vol_deps_cache_b)
+                except Exception:
+                    _vol_deps_cache_b = None
+            _rep_ctx_b_box: list[EvalContext | None] = [None]
+            def _get_rep_ctx_b() -> EvalContext:
+                if _rep_ctx_b_box[0] is None:
+                    _rep_ctx_b_box[0] = _make_reusable_repulsion_ctx(doc, str_node, eval_ctx)
+                return _rep_ctx_b_box[0]
+            _ext_slots_b: list[tuple[int, Any, str, Any, int]] = []
+            _cn_cursor_b = 0
+            for _t_idx, _tm in enumerate(terms):
+                _s1_i, _s2_i, _, _, _, _ = _term_masks[_t_idx]
+                if not _s1_i or not _s2_i or _tm.eqn is None or _tm.from_n is not None or _tm.to_n is not None:
+                    continue
+                _rk_b = (id(_tm.eqn), id(_doc_fns_b))
+                if _rk_b in _rpn_cache_b:
+                    _rpn_c = _rpn_cache_b[_rk_b]
+                else:
+                    _rpn_c = compile_repulsion_rpn(_tm.eqn, _doc_fns_b)
+                    _rpn_cache_b[_rk_b] = _rpn_c
+                if _rpn_c is None:
+                    continue
+                _ops_b, _lits_b, _exts_b = _rpn_c
+                _ext_vals_b: list[float] = []
+                _ext_ok_b = True
                 _v_sc_b = _tm.scope_node or str_node
-                _rctx_b = _make_reusable_repulsion_ctx(doc, _v_sc_b, eval_ctx) if (_tm.scope_node is not None and _tm.scope_node is not str_node) else _get_rep_ctx_b()
-                for _nm_b in _exts_b:
-                    _pd_b = doc._lookup_param_in_scope(_nm_b, _v_sc_b)
-                    if _pd_b is not None and _pd_b.expr is not None:
-                        _vdk_b = (id(_pd_b.expr), id(_v_sc_b))
-                        _vd_hit_b = _vol_deps_cache_b.get(_vdk_b) if _vol_deps_cache_b is not None else None
-                        if _vd_hit_b is not None:
-                            _vd_b, _himp_b = _vd_hit_b
-                        else:
-                            _vd_b, _himp_b = doc.collect_expr_volatile_deps(_pd_b.expr, _v_sc_b)
-                            if _vol_deps_cache_b is not None:
-                                _vol_deps_cache_b[_vdk_b] = (_vd_b, _himp_b)
-                        if _himp_b or ("R" in _vd_b) or ("Ri" in _vd_b):
+                _term_ext_slots: list[tuple[int, Any, str, Any, int]] = []
+                if _exts_b:
+                    _rctx_b = _make_reusable_repulsion_ctx(doc, _v_sc_b, eval_ctx) if (_tm.scope_node is not None and _tm.scope_node is not str_node) else _get_rep_ctx_b()
+                    _ext_off = _cn_cursor_b + int(_lits_b.size)
+                    for _ei_b, _nm_b in enumerate(_exts_b):
+                        _pd_b = doc._lookup_param_in_scope(_nm_b, _v_sc_b)
+                        if _pd_b is not None and _pd_b.expr is not None:
+                            _vdk_b = (id(_pd_b.expr), id(_v_sc_b))
+                            _vd_hit_b = _vol_deps_cache_b.get(_vdk_b) if _vol_deps_cache_b is not None else None
+                            if _vd_hit_b is not None:
+                                _vd_b, _himp_b = _vd_hit_b
+                            else:
+                                _vd_b, _himp_b = doc.collect_expr_volatile_deps(_pd_b.expr, _v_sc_b)
+                                if _vol_deps_cache_b is not None:
+                                    _vol_deps_cache_b[_vdk_b] = (_vd_b, _himp_b)
+                            if _himp_b or ("R" in _vd_b) or ("Ri" in _vd_b):
+                                _ext_ok_b = False
+                                break
+                        try:
+                            _vv_b = _rctx_b.lookup_var(_nm_b, _tm.eqn.source_file, _tm.eqn.source_line)
+                        except Exception:
                             _ext_ok_b = False
                             break
-                    try:
-                        _vv_b = _rctx_b.lookup_var(_nm_b, _tm.eqn.source_file, _tm.eqn.source_line)
-                    except Exception:
-                        _ext_ok_b = False
-                        break
-                    if isinstance(_vv_b, bool) or not isinstance(_vv_b, (int, float)) or not math.isfinite(float(_vv_b)):
-                        _ext_ok_b = False
-                        break
-                    _ext_vals_b.append(float(_vv_b))
-            if not _ext_ok_b:
-                continue
-            if _tm.r_max is not None and _tm.r_max > 0.0:
-                _rc_r = float(_tm.r_max)
-            else:
-                _rck_b = id(_tm.eqn)
-                _rch_b = _eqn_rcut_cache_b.get(_rck_b) if _eqn_rcut_cache_b is not None else None
-                if _rch_b is not None:
-                    _rc_r = _rch_b
+                        if isinstance(_vv_b, bool) or not isinstance(_vv_b, (int, float)) or not math.isfinite(float(_vv_b)):
+                            _ext_ok_b = False
+                            break
+                        _ext_vals_b.append(float(_vv_b))
+                        _term_ext_slots.append((_ext_off + _ei_b, _v_sc_b, _nm_b, _tm.eqn.source_file, _tm.eqn.source_line))
+                if not _ext_ok_b:
+                    continue
+                if _tm.r_max is not None and _tm.r_max > 0.0:
+                    _rc_r = float(_tm.r_max)
                 else:
-                    _rctx_rc = _make_reusable_repulsion_ctx(doc, _tm.scope_node or str_node, eval_ctx) if (_tm.scope_node is not None and _tm.scope_node is not str_node) else _get_rep_ctx_b()
-                    _rc_r = max(12.0, _infer_eqn_upper_r_bound(_tm.eqn, _rctx_rc))
-                    if _eqn_rcut_cache_b is not None:
-                        _eqn_rcut_cache_b[_rck_b] = _rc_r
-            _cnst_b = (
-                np.concatenate((_lits_b, np.asarray(_ext_vals_b, dtype=np.float64)))
-                if _ext_vals_b
-                else _lits_b
-            )
-            _pwt_r = 1.0 if eff_mode == "siv" else 0.5
-            _rep_b_items.append((_t_idx, _rc_r, _pwt_r, _ops_b, np.ascontiguousarray(_cnst_b, dtype=np.float64)))
-        if len(_rep_b_items) >= 2:
-            _n_rb = len(_rep_b_items)
-            _ia_rb = np.empty((_n_rb, n_atoms), dtype=np.uint8)
-            _ib_rb = np.empty((_n_rb, n_atoms), dtype=np.uint8)
-            _rc2_rb = np.empty(_n_rb, dtype=np.float64)
-            _ns_rb = np.empty(_n_rb, dtype=np.uint8)
-            _pwt_rb = np.empty(_n_rb, dtype=np.float64)
-            _op_offs_rb = np.empty(_n_rb + 1, dtype=np.int32)
-            _cn_offs_rb = np.empty(_n_rb + 1, dtype=np.int32)
-            _op_offs_rb[0] = 0
-            _cn_offs_rb[0] = 0
-            _ops_chunks_rb: list[np.ndarray] = []
-            _cn_chunks_rb: list[np.ndarray] = []
-            _rc_max_rb = 0.0
-            for _ri_b, (_t_idx_r, _rc_r, _pwt_r, _ops_r, _cnst_r) in enumerate(_rep_b_items):
-                _ia_rb[_ri_b, :] = _term_masks[_t_idx_r][2]
-                _ib_rb[_ri_b, :] = _term_masks[_t_idx_r][3]
-                _rc2_rb[_ri_b] = (_rc_r + 1e-12) ** 2
-                if _rc_r > _rc_max_rb:
-                    _rc_max_rb = _rc_r
-                _ns_rb[_ri_b] = 1 if terms[_t_idx_r].no_self_interaction else 0
-                _pwt_rb[_ri_b] = _pwt_r
-                _ops_chunks_rb.append(_ops_r)
-                _cn_chunks_rb.append(_cnst_r)
-                _op_offs_rb[_ri_b + 1] = _op_offs_rb[_ri_b] + int(_ops_r.size)
-                _cn_offs_rb[_ri_b + 1] = _cn_offs_rb[_ri_b] + int(_cnst_r.size)
-            _gids_rb = _term_masks[_rep_b_items[0][0]][4]
-            _flat_ops_rb = np.ascontiguousarray(np.concatenate(_ops_chunks_rb), dtype=np.int32)
-            _flat_cn_rb = np.ascontiguousarray(np.concatenate(_cn_chunks_rb), dtype=np.float64) if _cn_offs_rb[-1] > 0 else np.empty(0, dtype=np.float64)
+                    _rck_b = id(_tm.eqn)
+                    _rch_b = _eqn_rcut_cache_b.get(_rck_b) if _eqn_rcut_cache_b is not None else None
+                    if _rch_b is not None:
+                        _rc_r = _rch_b
+                    else:
+                        _rctx_rc = _make_reusable_repulsion_ctx(doc, _v_sc_b, eval_ctx) if (_tm.scope_node is not None and _tm.scope_node is not str_node) else _get_rep_ctx_b()
+                        _rc_r = max(12.0, _infer_eqn_upper_r_bound(_tm.eqn, _rctx_rc))
+                        if _eqn_rcut_cache_b is not None:
+                            _eqn_rcut_cache_b[_rck_b] = _rc_r
+                _cnst_b = (
+                    np.concatenate((_lits_b, np.asarray(_ext_vals_b, dtype=np.float64)))
+                    if _ext_vals_b
+                    else _lits_b
+                )
+                _pwt_r = 1.0 if eff_mode == "siv" else 0.5
+                _rep_b_items.append((_t_idx, _rc_r, _pwt_r, _ops_b, np.ascontiguousarray(_cnst_b, dtype=np.float64), _exts_b, _v_sc_b, _tm.eqn))
+                _ext_slots_b.extend(_term_ext_slots)
+                _cn_cursor_b += int(_cnst_b.size)
+            if len(_rep_b_items) >= 2:
+                _n_rb = len(_rep_b_items)
+                _rep_t_idxs = [it[0] for it in _rep_b_items]
+                _ia_rb = np.empty((_n_rb, n_atoms), dtype=np.uint8)
+                _ib_rb = np.empty((_n_rb, n_atoms), dtype=np.uint8)
+                _rc2_rb = np.empty(_n_rb, dtype=np.float64)
+                _ns_rb = np.empty(_n_rb, dtype=np.uint8)
+                _pwt_rb = np.empty(_n_rb, dtype=np.float64)
+                _op_offs_rb = np.empty(_n_rb + 1, dtype=np.int32)
+                _cn_offs_rb = np.empty(_n_rb + 1, dtype=np.int32)
+                _op_offs_rb[0] = 0
+                _cn_offs_rb[0] = 0
+                _ops_chunks_rb: list[np.ndarray] = []
+                _cn_chunks_rb: list[np.ndarray] = []
+                _rc_max_rb = 0.0
+                for _ri_b, (_t_idx_r, _rc_r, _pwt_r, _ops_r, _cnst_r, _, _, _) in enumerate(_rep_b_items):
+                    _ia_rb[_ri_b, :] = _term_masks[_t_idx_r][2]
+                    _ib_rb[_ri_b, :] = _term_masks[_t_idx_r][3]
+                    _rc2_rb[_ri_b] = (_rc_r + 1e-12) ** 2
+                    if _rc_r > _rc_max_rb:
+                        _rc_max_rb = _rc_r
+                    _ns_rb[_ri_b] = 1 if terms[_t_idx_r].no_self_interaction else 0
+                    _pwt_rb[_ri_b] = _pwt_r
+                    _ops_chunks_rb.append(_ops_r)
+                    _cn_chunks_rb.append(_cnst_r)
+                    _op_offs_rb[_ri_b + 1] = _op_offs_rb[_ri_b] + int(_ops_r.size)
+                    _cn_offs_rb[_ri_b + 1] = _cn_offs_rb[_ri_b] + int(_cnst_r.size)
+                _gids_rb = _term_masks[_rep_b_items[0][0]][4]
+                _flat_ops_rb = np.ascontiguousarray(np.concatenate(_ops_chunks_rb), dtype=np.int32)
+                _flat_cn_rb_base = np.ascontiguousarray(np.concatenate(_cn_chunks_rb), dtype=np.float64) if _cn_offs_rb[-1] > 0 else np.empty(0, dtype=np.float64)
+                _rep_packed = (_n_rb, _rep_t_idxs, _ia_rb, _ib_rb, _gids_rb, _rc2_rb, _ns_rb, _pwt_rb, _rc_max_rb, _op_offs_rb, _flat_ops_rb, _cn_offs_rb, _flat_cn_rb_base, tuple(_ext_slots_b))
+                if _rep_pack_cache is not None:
+                    _rep_pack_cache[_rep_pk_key] = _rep_packed
+            else:
+                _rep_packed = False
+                if _rep_pack_cache is not None:
+                    _rep_pack_cache[_rep_pk_key] = False
+        if _rep_packed:
+            _n_rb, _rep_t_idxs, _ia_rb, _ib_rb, _gids_rb, _rc2_rb, _ns_rb, _pwt_rb, _rc_max_rb, _op_offs_rb, _flat_ops_rb, _cn_offs_rb, _flat_cn_rb_base, _ext_slots_rb = _rep_packed
+            if _ext_slots_rb:
+                _flat_cn_rb = _flat_cn_rb_base.copy()
+                _rctx_b_hit: EvalContext | None = None
+                _rctx_b_sc_cache: dict[int, EvalContext] = {}
+                for _cn_pos_h, _sc_h, _nm_h, _sf_h, _sl_h in _ext_slots_rb:
+                    _sc_id_h = id(_sc_h)
+                    _rctx_h = _rctx_b_sc_cache.get(_sc_id_h)
+                    if _rctx_h is None:
+                        _rctx_h = _make_reusable_repulsion_ctx(doc, _sc_h, eval_ctx)
+                        _rctx_b_sc_cache[_sc_id_h] = _rctx_h
+                    _flat_cn_rb[_cn_pos_h] = float(_rctx_h.lookup_var(_nm_h, _sf_h, _sl_h))
+            else:
+                _flat_cn_rb = _flat_cn_rb_base
             if out_term_forces is None:
                 _e_rb_vec, _f_rb_mat, _ok_rb = _dom_rep_b.eval_repulsion_pairs_batch_native(
                     _fracs_cb,
@@ -2117,7 +2192,7 @@ def compute_grs_energy_and_forces(
                 if _ok_rb == 1:
                     if need_forces:
                         forces += _f_rb_mat
-                    for _ri_b, (_t_idx_r, _, _, _, _) in enumerate(_rep_b_items):
+                    for _ri_b, _t_idx_r in enumerate(_rep_t_idxs):
                         _batched_rep_e[_t_idx_r] = float(_e_rb_vec[_ri_b])
             else:
                 _e_rb_vec, _tf_flat_rb, _ok_rb = _dom_rep_b.eval_repulsion_pairs_batch_term_forces_native(
@@ -2143,7 +2218,7 @@ def compute_grs_energy_and_forces(
                 )
                 if _ok_rb == 1:
                     _tf_3d_rb = _tf_flat_rb.reshape((_n_rb, n_atoms, 3))
-                    for _ri_b, (_t_idx_r, _, _, _, _) in enumerate(_rep_b_items):
+                    for _ri_b, _t_idx_r in enumerate(_rep_t_idxs):
                         _batched_rep_e[_t_idx_r] = float(_e_rb_vec[_ri_b])
                         if need_forces:
                             _rf_g = _tf_3d_rb[_ri_b]
@@ -3963,7 +4038,10 @@ class GrsMdEngine:
         steps_done = 0
         for step_idx in range(1, n_steps + 1):
             if control_token is not None:
-                if not control_token.wait_if_paused_and_check_continue():
+                if getattr(control_token, "is_stopped", False):
+                    cancelled = True
+                    break
+                if on_iteration is None and not control_token.wait_if_paused_and_check_continue():
                     cancelled = True
                     break
                 if control_token.consume_break_cycle():
@@ -4235,6 +4313,7 @@ class GrsMdEngine:
 
         eff_on_iter = on_iteration
         if control_token is not None:
+            problem.should_stop = lambda tok=control_token: bool(tok.is_stopped)
             orig_apply = problem.apply_updates_and_check_stop
 
             def _wrapped_apply(th: np.ndarray, prev_th: np.ndarray, reserved: Any = None, rng: Any = None):
@@ -4246,14 +4325,13 @@ class GrsMdEngine:
 
             problem.apply_updates_and_check_stop = _wrapped_apply  # type: ignore[method-assign]
 
-            def _wrapped_on_iter(snap: IterationSnapshot) -> bool | None:
-                if not control_token.wait_if_paused_and_check_continue():
-                    return False
-                if on_iteration is not None:
-                    return on_iteration(snap)
-                return True
+            if on_iteration is None:
+                def _wrapped_on_iter(snap: IterationSnapshot) -> bool | None:
+                    if not control_token.wait_if_paused_and_check_continue():
+                        return False
+                    return True
 
-            eff_on_iter = _wrapped_on_iter
+                eff_on_iter = _wrapped_on_iter
 
         if cfg.temperature_schedule or cfg.temperature is not None or cfg.auto_t:
             solve_res = run_simulated_annealing(problem, cfg, on_iteration=eff_on_iter)

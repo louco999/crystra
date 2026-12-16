@@ -2,6 +2,27 @@
 
 All notable changes to Crystra will be documented in this file.
 
+## [0.3.0] - 2026-12-16
+
+### Highlights
+Major **production-hardened release** unifying the final **Victory-Confirmed C++20 / M7.2 engine**, a complete **10-category, 37-example Apache-2.0 library**, and **freeze-free continuous Simulated Annealing** with instant graceful `Stop` global-best recovery.
+
+### Engine, Performance & Hardening (M7.1d Closeout + M7.2)
+- **Final C++20 / OpenMP Native Core**: Integrates final M7.1d/M7.2 optimizations across `domain_kernels.cpp`, `physics_kernels.cpp`, `jacobian.cpp`, `lm_solver.cpp`, and Cholesky normal-equation acceleration (`sparse_a.py`), achieving **0 accuracy regressions and 0 timeouts** across the full 232-case benchmark validation suite (`< 4.0 GB` peak RSS on 50+-phase 3D surfaces).
+- **GUI & Writeback Hardening (M7.2)**: Safer `Send & Run` auto-save change detection, live warning surfacing in the output console, hardened lossless span-mapped `.out`/`.inp` writeback, and fast large-INP editor & plot responsiveness.
+- **Freeze-Free Continuous Simulated Annealing**: Eliminated UI freezes and unbounded memory growth during multi-hour continuous SA (`Auto_T` / `continue_after_convergence` with `iters` omitted):
+  - Coalesced 20 Hz UI telemetry & batched log throttling in `RefinementWorker`
+  - Automatic scatter-symbol drop (`> 120` pts) & bounded 2,000-point rolling `Rwp` curve with live `Best Rwp` + cycle counter in `FitControlPanel`
+  - 1,000-line rolling caps on both output log widgets + O(1) ring buffers in `sa.py`
+  - Graceful `Stop` (`F8`) now responds in ~0.2 s while preserving, plotting, and writing back the **exact global-best crystal structure** found so far.
+
+### Expanded Categorized Examples Library (10 Categories · 37 Verified Examples)
+- Added **20 new original Apache-2.0 examples** (expanding from 17 to **37 verified examples across 10 categories**, all integrated under `File → Open Example`):
+  - **Full Simulated Annealing Suite (6 examples)**: Inorganic `Auto_T` (`PbSO4` free $\text{Pb}^{2+}$ + rigid $\text{SO}_4^{2-}$), 6-DOF Organic Z-Matrix Rigid Body SA, Fast Bragg-Intensity `Decompose(0.05)` SA ($\alpha$-Quartz), Dynamical Occupancy Merging `occ_merge` SA, Real-Space PDF $G(r)$ SA, and Manual-Temperature 2D Rastrigin Global Optimization.
+  - **New Diffraction & Fitting Modalities**: Preferred Orientation (Brucite March–Dollase), Synchrotron Capillary + $\mu R$ Absorption, 5-Temperature Parametric Thermal Expansion ($\text{SrTiO}_3$, 300–700 K), External-Standard $K$-Factor QPA, Single-Peak `xo_Is` Triplet Fitting, Stephens Anisotropic Microstrain, Tetragonal Rutile LSI Indexing, Single-Crystal Anisotropic ADPs ($U_{ij}$), `only_penalties` + `AI_Anti_Bump` Energy Minimization, 3.2 nm Nanoparticle PDF Spherical Envelope, Joint X-Ray + CW Neutron Co-Refinement ($\text{BaTiO}_3$), White-Beam Neutron Laue (`.hkl-lam`), 2H-Co HCP Deformation Stacking Faults, and `fit_obj` Non-Diffraction Raman Curve Fitting.
+
+---
+
 ## [0.2.0] - 2026-12-15
 
 ### Highlights

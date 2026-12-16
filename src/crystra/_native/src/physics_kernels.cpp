@@ -3260,13 +3260,17 @@ inline void convolve_peak_pipeline_impl(
     thread_local PipeTLS tls;
 
     // Sub-grid CirclesConvOp shift optimization (simulator.py:6191-6230)
+    // and sub-resolution HatConvOp skip (|span| <= 1e-6 * dx)
     double sub_circle_shift = 0.0;
     std::vector<ConvOpDesc>& ops = tls.ops;
     ops.clear();
-    if (enable_sub_circle_opt && y_init_opt == nullptr && !has_stack_ops) {
+    if (y_init_opt == nullptr && !has_stack_ops) {
         ops.reserve(ops_in.size());
         for (const auto& op : ops_in) {
-            if (op.kind == ConvOpKind::CIRCLES_CONV) {
+            if (op.kind == ConvOpKind::HAT && std::abs(op.f64[0]) <= 1e-6 * dx) {
+                continue;
+            }
+            if (enable_sub_circle_opt && op.kind == ConvOpKind::CIRCLES_CONV) {
                 const double v = op.f64[0];
                 if (std::abs(v) > 0.0 && std::abs(v) <= 0.55 * dx) {
                     sub_circle_shift += v / 3.0;
@@ -6475,6 +6479,287 @@ static bool should_normalize_peak_output(
     return true;
 }
 
+static bool try_eval_pb_row_analytical(
+    const PeakTypeData& pt,
+    std::size_t n_ops_eff,
+    double th2_deg,
+    const double* rel_u,
+    std::size_t m_cols,
+    double peak_calc_step,
+    double lam_ref,
+    double em_lh_anchor,
+    double em_lg_anchor,
+    double lh_r_single,
+    double ymin_on_ymax,
+    bool is_composite,
+    std::size_t k_all,
+    double* dst
+) {
+    if (
+        is_composite
+        || k_all != 1
+        || n_ops_eff != 0
+        || (pt.kind != PeakKind::PV && pt.kind != PeakKind::FP)
+        || pt.numerical_area
+        || pt.more_accurate_voigt
+        || pt.numerical_lor_gauss_conv
+        || peak_calc_step <= 0.0
+        || m_cols < 3
+        || (m_cols % 2 == 0)
+        || std::abs(rel_u[m_cols / 2]) > 1e-12
+        || std::abs((rel_u[m_cols - 1] - rel_u[0]) - static_cast<double>(m_cols - 1) * peak_calc_step)
+            > 1e-8 * std::max(1.0, std::abs(rel_u[m_cols - 1]))
+    ) {
+        return false;
+    }
+
+    const double th_r = 0.5 * th2_deg * kDegToRad;
+    double eff_comp_l = 0.0;
+    double eff_comp_g = 0.0;
+    if (lam_ref != 0.0) {
+        const double sc_em = (kMaToA / lam_ref) * std::tan(th_r) * kTwoRadToDeg;
+        eff_comp_l = em_lh_anchor * sc_em;
+        eff_comp_g = em_lg_anchor * sc_em;
+    }
+    const double l_scale = std::max(1.0, std::abs(eff_comp_l) + std::abs(pt.lor_fwhm));
+    const double g_scale = std::max(1.0, std::abs(eff_comp_g) + std::abs(pt.gauss_fwhm));
+    if (std::abs(eff_comp_g) > 0.0 && std::abs(eff_comp_g) <= 1e-12 * l_scale) eff_comp_g = 0.0;
+    if (std::abs(eff_comp_l) > 0.0 && std::abs(eff_comp_l) <= 1e-12 * g_scale) eff_comp_l = 0.0;
+    double pt_l = (std::abs(pt.lor_fwhm) > 0.0 && std::abs(pt.lor_fwhm) <= 1e-12 * g_scale) ? 0.0 : pt.lor_fwhm;
+    double pt_g = (std::abs(pt.gauss_fwhm) > 0.0 && std::abs(pt.gauss_fwhm) <= 1e-12 * l_scale) ? 0.0 : pt.gauss_fwhm;
+    if (pt.force_positive_fwhm) {
+        eff_comp_l = std::abs(eff_comp_l);
+        eff_comp_g = std::abs(eff_comp_g);
+        pt_l = std::abs(pt_l);
+        pt_g = std::abs(pt_g);
+    } else if (eff_comp_l < 0.0 || eff_comp_g < 0.0 || pt_l < 0.0 || pt_g < 0.0) {
+        return false;
+    }
+
+    const std::size_t half = m_cols / 2;
+    struct PvTerm { double lor_c; double gau_c; double inv_h2_l; double inv_h2_g; };
+    PvTerm terms[2];
+    int n_terms = 0;
+    auto add_voigt_term = [&](double w_t, double g_in, double l_in) {
+        if (w_t <= 0.0) return;
+        double g_v = pt.force_positive_fwhm ? std::abs(g_in) : g_in;
+        double l_v = pt.force_positive_fwhm ? std::abs(l_in) : l_in;
+        if (g_v < 0.0 || l_v < 0.0 || (g_v == 0.0 && l_v == 0.0)) return;
+        double hv = 0.0, et = 0.0;
+        if (g_v == 0.0) {
+            hv = validate_width(l_v, pt.force_positive_fwhm);
+            et = 1.0;
+        } else if (l_v == 0.0) {
+            hv = validate_width(g_v, pt.force_positive_fwhm);
+            et = 0.0;
+        } else if (g_v < (0.0005 / 0.9995) * l_v) {
+            const double t_v = l_v / (g_v + l_v);
+            const double u_v = std::clamp((t_v - 0.9995) / 0.0005, 0.0, 1.0);
+            const double fh_v = VoigtSplineTables::last_fh() * (1.0 - u_v) + u_v;
+            const double eta_v = VoigtSplineTables::last_feta() * (1.0 - u_v) + u_v;
+            hv = validate_width((g_v + l_v) * fh_v, pt.force_positive_fwhm);
+            et = std::clamp(eta_v, 0.0, 1.0);
+        } else {
+            const double tot = g_v + l_v;
+            const double t = std::min(l_v / tot, VoigtSplineTables::t_max());
+            const auto& tbl = voigt_tables();
+            hv = validate_width(tot * tbl.eval_fh(t), pt.force_positive_fwhm);
+            et = std::clamp(tbl.eval_feta(t), 0.0, 1.0);
+        }
+        const double inv_h = 1.0 / hv;
+        const double inv_h2 = inv_h * inv_h;
+        terms[n_terms++] = {
+            w_t * et * (kL1 * inv_h),
+            w_t * (1.0 - et) * (kG1 * inv_h),
+            kL2 * inv_h2,
+            kG2 * inv_h2
+        };
+    };
+
+    const bool normalize_output = (pt.kind == PeakKind::PV);
+    if (pt.kind == PeakKind::PV) {
+        if (pt.p[0] == 0.0 && pt_l == 0.0 && pt_g == 0.0) {
+            std::fill_n(dst, m_cols, 0.0);
+            dst[half] = 1.0 / peak_calc_step;
+            return true;
+        }
+        const double pv_fwhm_raw = pt.p[0] * lh_r_single;
+        const bool allow_zero_pv = (pt_l + pt_g) > 0.0;
+        const double h_base = validate_width(pv_fwhm_raw, pt.force_positive_fwhm && !allow_zero_pv, allow_zero_pv);
+        const double eta = std::clamp(pt.p[1], 0.0, 1.0);
+        if (pt_l == 0.0 && pt_g == 0.0) {
+            const double inv_h = 1.0 / h_base;
+            const double inv_h2 = inv_h * inv_h;
+            terms[n_terms++] = {
+                eta * (kL1 * inv_h),
+                (1.0 - eta) * (kG1 * inv_h),
+                kL2 * inv_h2,
+                kG2 * inv_h2
+            };
+        } else {
+            if (eta > 0.0) add_voigt_term(eta, pt_g, h_base + pt_l);
+            if (eta < 1.0) add_voigt_term(1.0 - eta, std::hypot(h_base, pt_g), pt_l);
+        }
+    } else {
+        // PeakKind::FP
+        if (eff_comp_l + pt_l == 0.0 && eff_comp_g == 0.0 && pt_g == 0.0) {
+            std::fill_n(dst, m_cols, 0.0);
+            dst[half] = 1.0 / peak_calc_step;
+            return true;
+        }
+        add_voigt_term(1.0, std::hypot(eff_comp_g, pt_g), eff_comp_l + pt_l);
+    }
+
+    if (n_terms == 0) {
+        std::fill_n(dst, m_cols, 0.0);
+        return true;
+    }
+
+    double f0 = 0.0;
+    for (int ti = 0; ti < n_terms; ++ti) f0 += terms[ti].lor_c + terms[ti].gau_c;
+    const bool has_ymin = (ymin_on_ymax > 0.0);
+    const double thresh = has_ymin ? (ymin_on_ymax * f0) : 0.0;
+    const bool use_smooth_clip = (has_ymin && thresh > 0.0 && peak_calc_step <= 0.005);
+    const double clip_lo = use_smooth_clip ? (0.95 * thresh) : thresh;
+    const double clip_hi = use_smooth_clip ? (1.05 * thresh) : thresh;
+    const double clip_inv_span = (use_smooth_clip && (clip_hi > clip_lo)) ? (1.0 / (clip_hi - clip_lo)) : 0.0;
+
+    std::int64_t half_u = static_cast<std::int64_t>(half);
+    if (normalize_output) {
+        const double lor_w = (pt.kind == PeakKind::FP)
+            ? std::abs(eff_comp_l + pt_l)
+            : (std::abs(pt_l) + std::abs(pt.p[0]));
+        double pad_deg = 0.0;
+        if (lor_w > 0.0) {
+            pad_deg = (th2_deg > 180.0 || lor_w > 5.0)
+                ? std::min(25.0 * lor_w, 5000.0 * peak_calc_step)
+                : std::min(25.0 * lor_w, 20.0);
+        }
+        const double half_span = std::max(0.5 * static_cast<double>(m_cols - 1) * peak_calc_step, 2.0) + pad_deg;
+        half_u = static_cast<std::int64_t>(std::ceil(half_span / peak_calc_step));
+    }
+
+    double pre_s = f0;
+    const std::size_t n_store_max = std::min<std::size_t>(half, static_cast<std::size_t>(half_u));
+    double max_u2_g = 0.0;
+    bool has_lor = false;
+    for (int ti = 0; ti < n_terms; ++ti) {
+        if (terms[ti].lor_c > 0.0) has_lor = true;
+        if (terms[ti].gau_c > 0.0 && terms[ti].inv_h2_g > 0.0) {
+            max_u2_g = std::max(max_u2_g, 50.0 / terms[ti].inv_h2_g);
+        }
+    }
+    const std::int64_t k_gauss_max = (max_u2_g > 0.0)
+        ? static_cast<std::int64_t>(std::floor(std::sqrt(max_u2_g) / peak_calc_step))
+        : 0;
+    bool clipped = false;
+    std::size_t k_stored = 0;
+    std::int64_t k = 1;
+    const std::int64_t n_store_i64 = static_cast<std::int64_t>(n_store_max);
+    for (; k <= half_u; ++k) {
+        if (!normalize_output && (clipped || (!has_lor && k > k_gauss_max))) break;
+        if (normalize_output && (clipped || k > n_store_i64) && k > k_gauss_max) break;
+        const double u = static_cast<double>(k) * peak_calc_step;
+        const double u2 = u * u;
+        double val = 0.0;
+        for (int ti = 0; ti < n_terms; ++ti) {
+            val += terms[ti].lor_c / (1.0 + terms[ti].inv_h2_l * u2);
+            const double garg = terms[ti].inv_h2_g * u2;
+            if (garg < 50.0) val += terms[ti].gau_c * std::exp(-garg);
+        }
+        pre_s += 2.0 * val;
+        if (!clipped && k <= n_store_i64) {
+            if (has_ymin && thresh > 0.0 && val <= clip_lo && (!use_smooth_clip || val <= clip_lo)) {
+                if (!use_smooth_clip && val < thresh) {
+                    clipped = true;
+                } else if (use_smooth_clip) {
+                    clipped = true;
+                } else {
+                    dst[half + static_cast<std::size_t>(k)] = val;
+                    k_stored = static_cast<std::size_t>(k);
+                }
+            } else {
+                double store_v = val;
+                if (use_smooth_clip && store_v < clip_hi) {
+                    const double t_sm = std::clamp((store_v - clip_lo) * clip_inv_span, 0.0, 1.0);
+                    store_v *= t_sm * t_sm * (3.0 - 2.0 * t_sm);
+                }
+                dst[half + static_cast<std::size_t>(k)] = store_v;
+                k_stored = static_cast<std::size_t>(k);
+            }
+        }
+    }
+    if (normalize_output && has_lor && k <= half_u) {
+        double tail0 = 0.0, tail1 = 0.0, tail2 = 0.0, tail3 = 0.0;
+        if (n_terms == 1) {
+            const double lc0 = terms[0].lor_c;
+            const double c0 = terms[0].inv_h2_l;
+            const double step2 = peak_calc_step * peak_calc_step;
+            for (; k + 3 <= half_u; k += 4) {
+                const double kd = static_cast<double>(k);
+                const double u0 = kd * kd * step2;
+                const double u1 = (kd + 1.0) * (kd + 1.0) * step2;
+                const double u2 = (kd + 2.0) * (kd + 2.0) * step2;
+                const double u3 = (kd + 3.0) * (kd + 3.0) * step2;
+                tail0 += lc0 / (1.0 + c0 * u0);
+                tail1 += lc0 / (1.0 + c0 * u1);
+                tail2 += lc0 / (1.0 + c0 * u2);
+                tail3 += lc0 / (1.0 + c0 * u3);
+            }
+            for (; k <= half_u; ++k) {
+                const double u = static_cast<double>(k) * peak_calc_step;
+                tail0 += lc0 / (1.0 + c0 * (u * u));
+            }
+        } else {
+            const double lc0 = terms[0].lor_c, c0 = terms[0].inv_h2_l;
+            const double lc1 = terms[1].lor_c, c1 = terms[1].inv_h2_l;
+            const double step2 = peak_calc_step * peak_calc_step;
+            for (; k + 3 <= half_u; k += 4) {
+                const double kd = static_cast<double>(k);
+                const double u0 = kd * kd * step2;
+                const double u1 = (kd + 1.0) * (kd + 1.0) * step2;
+                const double u2 = (kd + 2.0) * (kd + 2.0) * step2;
+                const double u3 = (kd + 3.0) * (kd + 3.0) * step2;
+                tail0 += lc0 / (1.0 + c0 * u0) + lc1 / (1.0 + c1 * u0);
+                tail1 += lc0 / (1.0 + c0 * u1) + lc1 / (1.0 + c1 * u1);
+                tail2 += lc0 / (1.0 + c0 * u2) + lc1 / (1.0 + c1 * u2);
+                tail3 += lc0 / (1.0 + c0 * u3) + lc1 / (1.0 + c1 * u3);
+            }
+            for (; k <= half_u; ++k) {
+                const double u = static_cast<double>(k) * peak_calc_step;
+                const double u2 = u * u;
+                tail0 += lc0 / (1.0 + c0 * u2) + lc1 / (1.0 + c1 * u2);
+            }
+        }
+        pre_s += 2.0 * ((tail0 + tail2) + (tail1 + tail3));
+    }
+
+    double f0_out = f0;
+    if (has_ymin && thresh > 0.0) {
+        if (use_smooth_clip && f0_out < clip_hi) {
+            const double t_sm = std::clamp((f0_out - clip_lo) * clip_inv_span, 0.0, 1.0);
+            f0_out *= t_sm * t_sm * (3.0 - 2.0 * t_sm);
+        } else if (!use_smooth_clip && f0_out < thresh) {
+            f0_out = 0.0;
+        }
+    }
+    const double inv_scale = normalize_output ? (1.0 / std::max(pre_s * peak_calc_step, 1e-30)) : 1.0;
+    dst[half] = f0_out * inv_scale;
+    for (std::size_t ks = 1; ks <= k_stored; ++ks) {
+        const double vs = dst[half + ks] * inv_scale;
+        dst[half + ks] = vs;
+        dst[half - ks] = vs;
+    }
+    if (half > k_stored) {
+        std::fill_n(dst, half - k_stored, 0.0);
+    }
+    const std::size_t tail_start = half + k_stored + 1;
+    if (tail_start < m_cols) {
+        std::fill_n(dst + tail_start, m_cols - tail_start, 0.0);
+    }
+    return true;
+}
+
 nb::ndarray<nb::numpy, double, nb::ndim<2>, nb::c_contig> build_peak_buffer_entries(
     const NbArray1DConst<double>& th2_anchors_arr,
     const NbArray1DConst<double>& rel_u_arr,
@@ -6585,214 +6870,32 @@ nb::ndarray<nb::numpy, double, nb::ndim<2>, nb::c_contig> build_peak_buffer_entr
         const std::int32_t o0 = op_offs[a];
         const std::int32_t o1 = op_offs[a + 1];
 
-        if (!is_composite && k_all == 1 && o0 == o1 && pt.kind == PeakKind::PV && !pt.numerical_area
-            && !pt.more_accurate_voigt && !pt.numerical_lor_gauss_conv
-            && ymin_on_ymax > 0.0 && peak_calc_step > 0.005
-            && m_cols >= 3 && (m_cols % 2 == 1)
-            && std::abs(rel_u[m_cols / 2]) <= 1e-12
-            && std::abs((rel_u[m_cols - 1] - rel_u[0]) - static_cast<double>(m_cols - 1) * peak_calc_step)
-                <= 1e-8 * std::max(1.0, std::abs(rel_u[m_cols - 1]))) {
-            double eff_comp_l = 0.0;
-            double eff_comp_g = 0.0;
-            if (lam_ref != 0.0) {
-                const double sc_em = (kMaToA / lam_ref) * std::tan(th_r) * kTwoRadToDeg;
-                eff_comp_l = em_lh[0] * sc_em;
-                eff_comp_g = em_lg[0] * sc_em;
-            }
-            const double l_scale = std::max(1.0, std::abs(eff_comp_l) + std::abs(pt.lor_fwhm));
-            const double g_scale = std::max(1.0, std::abs(eff_comp_g) + std::abs(pt.gauss_fwhm));
-            double pt_l = (std::abs(pt.lor_fwhm) > 0.0 && std::abs(pt.lor_fwhm) <= 1e-12 * g_scale) ? 0.0 : pt.lor_fwhm;
-            double pt_g = (std::abs(pt.gauss_fwhm) > 0.0 && std::abs(pt.gauss_fwhm) <= 1e-12 * l_scale) ? 0.0 : pt.gauss_fwhm;
-            if (pt.force_positive_fwhm) {
-                pt_l = std::abs(pt_l);
-                pt_g = std::abs(pt_g);
-            }
-            double* dst = out_ptr + a * m_cols;
-            const std::size_t half = m_cols / 2;
-            const double pv_fwhm_raw = pt.p[0] * lh_r_single;
-            const bool allow_zero_pv = (pt_l + pt_g) > 0.0;
-            const double h_base = validate_width(pv_fwhm_raw, pt.force_positive_fwhm && !allow_zero_pv, allow_zero_pv);
-            const double eta = std::clamp(pt.p[1], 0.0, 1.0);
-            if (pt.p[0] == 0.0 && pt_l == 0.0 && pt_g == 0.0) {
-                std::fill_n(dst, m_cols, 0.0);
-                dst[half] = 1.0 / peak_calc_step;
-                return;
-            }
-            struct PvTerm { double lor_c; double gau_c; double inv_h2_l; double inv_h2_g; };
-            PvTerm terms[2];
-            int n_terms = 0;
-            auto add_voigt_term = [&](double w_t, double g_in, double l_in) {
-                if (w_t <= 0.0) return;
-                double g_v = pt.force_positive_fwhm ? std::abs(g_in) : g_in;
-                double l_v = pt.force_positive_fwhm ? std::abs(l_in) : l_in;
-                if (g_v < 0.0 || l_v < 0.0 || (g_v == 0.0 && l_v == 0.0)) return;
-                double hv = 0.0, et = 0.0;
-                if (g_v == 0.0) {
-                    hv = validate_width(l_v, pt.force_positive_fwhm);
-                    et = 1.0;
-                } else if (l_v == 0.0) {
-                    hv = validate_width(g_v, pt.force_positive_fwhm);
-                    et = 0.0;
-                } else {
-                    const double tot = g_v + l_v;
-                    const double t = std::min(l_v / tot, VoigtSplineTables::t_max());
-                    const auto& tbl = voigt_tables();
-                    hv = validate_width(tot * tbl.eval_fh(t), pt.force_positive_fwhm);
-                    et = std::clamp(tbl.eval_feta(t), 0.0, 1.0);
-                }
-                const double inv_h = 1.0 / hv;
-                const double inv_h2 = inv_h * inv_h;
-                terms[n_terms++] = {
-                    w_t * et * (kL1 * inv_h),
-                    w_t * (1.0 - et) * (kG1 * inv_h),
-                    kL2 * inv_h2,
-                    kG2 * inv_h2
-                };
-            };
-            if (pt_l == 0.0 && pt_g == 0.0) {
-                const double inv_h = 1.0 / h_base;
-                const double inv_h2 = inv_h * inv_h;
-                terms[n_terms++] = {
-                    eta * (kL1 * inv_h),
-                    (1.0 - eta) * (kG1 * inv_h),
-                    kL2 * inv_h2,
-                    kG2 * inv_h2
-                };
-            } else {
-                if (eta > 0.0) add_voigt_term(eta, pt_g, h_base + pt_l);
-                if (eta < 1.0) add_voigt_term(1.0 - eta, std::hypot(h_base, pt_g), pt_l);
-            }
-            if (n_terms == 0) {
-                std::fill_n(dst, m_cols, 0.0);
-                return;
-            }
-
-            const double lor_w = std::abs(pt_l) + std::abs(pt.p[0]);
-            double pad_deg = 0.0;
-            if (lor_w > 0.0) {
-                pad_deg = (th2_deg > 180.0 || lor_w > 5.0)
-                    ? std::min(25.0 * lor_w, 5000.0 * peak_calc_step)
-                    : std::min(25.0 * lor_w, 20.0);
-            }
-            const double half_span = std::max(0.5 * static_cast<double>(m_cols - 1) * peak_calc_step, 2.0) + pad_deg;
-            const std::int64_t half_u = static_cast<std::int64_t>(std::ceil(half_span / peak_calc_step));
-            double f0 = 0.0;
-            for (int ti = 0; ti < n_terms; ++ti) f0 += terms[ti].lor_c + terms[ti].gau_c;
-            const double thresh = ymin_on_ymax * f0;
-
-            double pre_s = f0;
-            const std::size_t n_store_max = std::min<std::size_t>(half, static_cast<std::size_t>(half_u));
-            double max_u2_g = 0.0;
-            bool has_lor = false;
-            for (int ti = 0; ti < n_terms; ++ti) {
-                if (terms[ti].lor_c > 0.0) has_lor = true;
-                if (terms[ti].gau_c > 0.0 && terms[ti].inv_h2_g > 0.0) {
-                    max_u2_g = std::max(max_u2_g, 50.0 / terms[ti].inv_h2_g);
-                }
-            }
-            const std::int64_t k_gauss_max = (max_u2_g > 0.0)
-                ? static_cast<std::int64_t>(std::floor(std::sqrt(max_u2_g) / peak_calc_step))
-                : 0;
-            bool clipped = false;
-            std::size_t k_stored = 0;
-            std::int64_t k = 1;
-            const std::int64_t n_store_i64 = static_cast<std::int64_t>(n_store_max);
-            for (; k <= half_u; ++k) {
-                if ((clipped || k > n_store_i64) && k > k_gauss_max) break;
-                const double u = static_cast<double>(k) * peak_calc_step;
-                const double u2 = u * u;
-                double val = 0.0;
-                for (int ti = 0; ti < n_terms; ++ti) {
-                    val += terms[ti].lor_c / (1.0 + terms[ti].inv_h2_l * u2);
-                    const double garg = terms[ti].inv_h2_g * u2;
-                    if (garg < 50.0) val += terms[ti].gau_c * std::exp(-garg);
-                }
-                pre_s += 2.0 * val;
-                if (!clipped && k <= n_store_i64) {
-                    if (val < thresh) {
-                        clipped = true;
-                    } else {
-                        dst[half + static_cast<std::size_t>(k)] = val;
-                        k_stored = static_cast<std::size_t>(k);
-                    }
-                }
-            }
-            if (has_lor && k <= half_u) {
-                double tail0 = 0.0, tail1 = 0.0, tail2 = 0.0, tail3 = 0.0;
-                if (n_terms == 1) {
-                    const double lc0 = terms[0].lor_c;
-                    const double c0 = terms[0].inv_h2_l;
-                    const double step2 = peak_calc_step * peak_calc_step;
-                    for (; k + 3 <= half_u; k += 4) {
-                        const double kd = static_cast<double>(k);
-                        const double u0 = kd * kd * step2;
-                        const double u1 = (kd + 1.0) * (kd + 1.0) * step2;
-                        const double u2 = (kd + 2.0) * (kd + 2.0) * step2;
-                        const double u3 = (kd + 3.0) * (kd + 3.0) * step2;
-                        tail0 += lc0 / (1.0 + c0 * u0);
-                        tail1 += lc0 / (1.0 + c0 * u1);
-                        tail2 += lc0 / (1.0 + c0 * u2);
-                        tail3 += lc0 / (1.0 + c0 * u3);
-                    }
-                    for (; k <= half_u; ++k) {
-                        const double u = static_cast<double>(k) * peak_calc_step;
-                        tail0 += lc0 / (1.0 + c0 * (u * u));
-                    }
-                } else {
-                    const double lc0 = terms[0].lor_c, c0 = terms[0].inv_h2_l;
-                    const double lc1 = terms[1].lor_c, c1 = terms[1].inv_h2_l;
-                    const double step2 = peak_calc_step * peak_calc_step;
-                    for (; k + 3 <= half_u; k += 4) {
-                        const double kd = static_cast<double>(k);
-                        const double u0 = kd * kd * step2;
-                        const double u1 = (kd + 1.0) * (kd + 1.0) * step2;
-                        const double u2 = (kd + 2.0) * (kd + 2.0) * step2;
-                        const double u3 = (kd + 3.0) * (kd + 3.0) * step2;
-                        tail0 += lc0 / (1.0 + c0 * u0) + lc1 / (1.0 + c1 * u0);
-                        tail1 += lc0 / (1.0 + c0 * u1) + lc1 / (1.0 + c1 * u1);
-                        tail2 += lc0 / (1.0 + c0 * u2) + lc1 / (1.0 + c1 * u2);
-                        tail3 += lc0 / (1.0 + c0 * u3) + lc1 / (1.0 + c1 * u3);
-                    }
-                    for (; k <= half_u; ++k) {
-                        const double u = static_cast<double>(k) * peak_calc_step;
-                        const double u2 = u * u;
-                        tail0 += lc0 / (1.0 + c0 * u2) + lc1 / (1.0 + c1 * u2);
-                    }
-                }
-                pre_s += 2.0 * ((tail0 + tail2) + (tail1 + tail3));
-            }
-            dst[half] = f0;
-            const double pre_area = std::max(pre_s * peak_calc_step, 1e-30);
-            const double inv_pre_area = 1.0 / pre_area;
-            dst[half] *= inv_pre_area;
-            for (std::size_t ks = 1; ks <= k_stored; ++ks) {
-                const double vs = dst[half + ks] * inv_pre_area;
-                dst[half + ks] = vs;
-                dst[half - ks] = vs;
-            }
-            if (half > k_stored) {
-                std::fill_n(dst, half - k_stored, 0.0);
-            }
-            const std::size_t tail_start = half + k_stored + 1;
-            if (tail_start < m_cols) {
-                std::fill_n(dst + tail_start, m_cols - tail_start, 0.0);
-            }
-            return;
-        }
-
-        std::vector<ConvOpDesc> ops_a;
+        thread_local std::vector<ConvOpDesc> ops_a;
+        ops_a.clear();
         ops_a.reserve(static_cast<std::size_t>(o1 - o0));
         for (std::int32_t oi = o0; oi < o1; ++oi) {
             ConvOpDesc d;
             d.kind = static_cast<ConvOpKind>(op_kinds[oi]);
             for (int c = 0; c < 8; ++c) d.f64[c] = op_f64[oi * 8 + c];
             for (int c = 0; c < 4; ++c) d.i32[c] = op_i32[oi * 4 + c];
+            if (d.kind == ConvOpKind::HAT && std::abs(d.f64[0]) <= 1e-6 * peak_calc_step) {
+                continue;
+            }
             ops_a.push_back(d);
         }
 
-        std::vector<double> x_local(m_cols);
+        if (try_eval_pb_row_analytical(
+                pt, ops_a.size(), th2_deg, rel_u, m_cols, peak_calc_step,
+                lam_ref, em_lh[0], em_lg[0], lh_r_single, ymin_on_ymax,
+                is_composite, k_all, out_ptr + a * m_cols)) {
+            return;
+        }
+
+        thread_local std::vector<double> x_local;
+        x_local.resize(m_cols);
         for (std::size_t j = 0; j < m_cols; ++j) x_local[j] = th2_deg + rel_u[j];
-        std::vector<double> row_out;
+        thread_local std::vector<double> row_out;
+        row_out.clear();
 
         if (is_composite) {
             const double* em_lo_a = (em_lo_anchors != nullptr) ? (em_lo_anchors + a * k_all) : em_lo;
@@ -6997,10 +7100,8 @@ void build_peak_buffer_entries_batch_impl(
     auto eval_anchor = [&](std::size_t a) {
         const double th2_deg = th2_anchors[a];
         const double th_r = 0.5 * th2_deg * kDegToRad;
-        std::vector<double> x_local(m_cols);
-        for (std::size_t j = 0; j < m_cols; ++j) {
-            x_local[j] = th2_deg + rel_u[j];
-        }
+        thread_local std::vector<double> x_local;
+        bool x_local_ready = false;
 
         // Precompute anchor emission lines
         std::vector<EmLineInput> em_arg;
@@ -7061,7 +7162,7 @@ void build_peak_buffer_entries_batch_impl(
             comp_gauss = comp_gausss[static_cast<std::size_t>(anchor_em_idx)];
         }
 
-        // Unpack ops across evals for anchor a and match build_peak_buffer_entries exactly
+        // Unpack ops across evals for anchor a and skip sub-resolution HatConvOps
         struct EvalPrep {
             PeakTypeData pt;
             std::vector<ConvOpDesc> ops;
@@ -7088,11 +7189,14 @@ void build_peak_buffer_entries_batch_impl(
                 d.kind = static_cast<ConvOpKind>(ev_op_kinds[oi]);
                 for (int c = 0; c < 8; ++c) d.f64[c] = ev_op_f64[oi * 8 + c];
                 for (int c = 0; c < 4; ++c) d.i32[c] = ev_op_i32[oi * 4 + c];
+                if (d.kind == ConvOpKind::HAT && std::abs(d.f64[0]) <= 1e-6 * peak_calc_step) {
+                    continue;
+                }
                 ep.ops.push_back(d);
             }
         }
 
-        std::vector<double> row_out;
+        thread_local std::vector<double> row_out;
         const bool has_ymin = (ymin_on_ymax > 0.0);
         const double target_area = is_composite ? (w_total_c / w_anchor) : 1.0;
         const std::vector<EmLineInput> empty_em;
@@ -7112,6 +7216,21 @@ void build_peak_buffer_entries_batch_impl(
             }
             if (reused) continue;
 
+            if (try_eval_pb_row_analytical(
+                    ep.pt, ep.ops.size(), th2_deg, rel_u, m_cols, peak_calc_step,
+                    lam_ref, em_lh[0], em_lg[0], lh_r_single, ymin_on_ymax,
+                    is_composite, k_all, dst)) {
+                continue;
+            }
+
+            if (!x_local_ready) {
+                x_local.resize(m_cols);
+                for (std::size_t j = 0; j < m_cols; ++j) {
+                    x_local[j] = th2_deg + rel_u[j];
+                }
+                x_local_ready = true;
+            }
+
             bool has_yref = false;
             double yref = 0.0;
             if (!is_composite && has_ymin) {
@@ -7126,6 +7245,7 @@ void build_peak_buffer_entries_batch_impl(
                         lam_ref, ymin_on_ymax, ep.pt, th2_deg);
                 }
             }
+            row_out.clear();
             convolve_peak_pipeline_impl(
                 x_local.data(), m_cols, nullptr, ep.ops, th2_deg, peak_calc_step, rs_mm, rp_mm, ep.pt,
                 is_composite ? 0.0 : comp_lor, is_composite ? 0.0 : comp_gauss, is_composite ? 1.0 : lh_r_single,
@@ -10596,39 +10716,258 @@ void batch_pb_synthesize_impl(
 #ifdef _OPENMP
     const int nthreads = allow_omp ? clamp_threads() : 1;
     if (allow_omp && n_lines >= 16 && total_span >= 2048 && nthreads > 1) {
-        std::vector<double*> loc_ptrs(static_cast<std::size_t>(nthreads), nullptr);
-        std::exception_ptr omp_exc;
-        std::mutex omp_exc_mtx;
-#pragma omp parallel num_threads(nthreads)
-        {
-            const int tid = omp_get_thread_num();
-            thread_local std::vector<double> tls_pb_loc;
-            tls_pb_loc.assign(n_x, 0.0);
-            loc_ptrs[static_cast<std::size_t>(tid)] = tls_pb_loc.data();
-            double* y_loc = tls_pb_loc.data();
-            try {
-#pragma omp for schedule(dynamic, 32) nowait
-                for (std::ptrdiff_t r = 0; r < static_cast<std::ptrdiff_t>(n_lines); ++r) {
-                    synth_line(static_cast<std::size_t>(r), y_loc);
+        struct PbLineSpan {
+            std::int64_t j_lo = 0;
+            std::int64_t j_hi = 0;
+            std::int64_t int_lo = 0;
+            std::int64_t int_hi = 0;
+            std::int32_t idx0_32 = 0;
+            std::int32_t k_step_32 = 0;
+            std::uint8_t mode = 0;  // 0=skip, 1=unif fast k_step, 2=unif generic, 3=non-unif
+        };
+        std::vector<PbLineSpan> spans(n_lines);
+        const double inv_dpos = is_unif_x ? (1.0 / dpos_u) : 0.0;
+        const double x_tol_pos = is_unif_x ? ((1e-9 * dx_e + 1e-12) * inv_dx) : 0.0;
+#pragma omp parallel for num_threads(nthreads) schedule(static) if (n_lines >= 1024)
+        for (std::ptrdiff_t r_p = 0; r_p < static_cast<std::ptrdiff_t>(n_lines); ++r_p) {
+            const std::size_t r = static_cast<std::size_t>(r_p);
+            const double w = weights[r];
+            if (w == 0.0) continue;
+            const std::int64_t r_lo = lo_row_p[r];
+            const std::int64_t r_hi = hi_row_p[r];
+            if (r_lo < 0 || r_lo >= nent_i || r_hi < 0 || r_hi >= nent_i) continue;
+            const bool has_blend = (t_p[r] != 0.0);
+            const std::int64_t nz_l = has_blend ? std::min(row_nz_lo[static_cast<std::size_t>(r_lo)], row_nz_lo[static_cast<std::size_t>(r_hi)]) : row_nz_lo[static_cast<std::size_t>(r_lo)];
+            const std::int64_t nz_h = has_blend ? std::max(row_nz_hi[static_cast<std::size_t>(r_lo)], row_nz_hi[static_cast<std::size_t>(r_hi)]) : row_nz_hi[static_cast<std::size_t>(r_lo)];
+            if (nz_l >= nz_h) continue;
+            const std::int64_t ilo = std::max<std::int64_t>(0, i_lo_p[r]);
+            const std::int64_t ihi = std::min<std::int64_t>(nx_i, i_hi_p[r]);
+            if (ilo >= ihi) continue;
+            PbLineSpan& sp = spans[r];
+            if (is_unif_x) {
+                const double th2 = th2_src[r];
+                const double off = th2_off[r];
+                const double pos_u_lo = ((x0_e - off) - th2 - u0) * inv_dx;
+                const double act_lo = (nz_l >= 2) ? static_cast<double>(nz_l - 1) : 0.0;
+                const double act_hi = (nz_h < static_cast<std::int64_t>(m_cols)) ? static_cast<double>(nz_h) : m_last_d;
+                const std::int64_t j_lo = std::max(ilo, static_cast<std::int64_t>(std::floor((act_lo - pos_u_lo) * inv_dpos)));
+                const std::int64_t j_hi = std::min(ihi, static_cast<std::int64_t>(std::ceil((act_hi - pos_u_lo) * inv_dpos)) + 1);
+                if (j_lo >= j_hi) continue;
+                const std::int64_t int_lo = std::max(j_lo, static_cast<std::int64_t>(std::ceil((std::max(1e-7, act_lo) - pos_u_lo) * inv_dpos)));
+                const std::int64_t int_hi = std::min(j_hi, static_cast<std::int64_t>(std::floor((std::min(m_last_d - 1e-7, act_hi) - pos_u_lo) * inv_dpos)));
+                sp.j_lo = j_lo;
+                sp.j_hi = j_hi;
+                sp.int_lo = int_lo;
+                sp.int_hi = int_hi;
+                if (int_hi > int_lo) {
+                    const std::int64_t n_int = int_hi - int_lo;
+                    const std::int64_t k_step = std::llround(dpos_u);
+                    const double pos0 = (((x_eval[int_lo] - off) - th2) - u0) * inv_dx;
+                    const std::int64_t idx0 = static_cast<std::int64_t>(pos0);
+                    const double fr0 = pos0 - static_cast<double>(idx0);
+                    if (k_step >= 1
+                        && idx0 >= 0
+                        && idx0 + (n_int - 1) * k_step < m_last
+                        && n_int <= std::numeric_limits<std::int32_t>::max()
+                        && (idx0 + (n_int - 1) * k_step) <= std::numeric_limits<std::int32_t>::max()
+                        && (2.0 * x_tol_pos + std::abs(dpos_u - static_cast<double>(k_step)) * static_cast<double>(n_int)) <= 5e-7
+                        && fr0 >= 1e-6
+                        && fr0 <= 1.0 - 1e-6) {
+                        sp.idx0_32 = static_cast<std::int32_t>(idx0);
+                        sp.k_step_32 = static_cast<std::int32_t>(k_step);
+                        sp.mode = 1;
+                    } else {
+                        sp.mode = 2;
+                    }
+                } else {
+                    sp.mode = 2;
                 }
-            } catch (...) {
-                std::lock_guard<std::mutex> lk(omp_exc_mtx);
-                if (!omp_exc) omp_exc = std::current_exception();
-            }
-#pragma omp barrier
-#pragma omp for schedule(static)
-            for (std::ptrdiff_t i_p = 0; i_p < static_cast<std::ptrdiff_t>(n_x); ++i_p) {
-                const std::size_t i = static_cast<std::size_t>(i_p);
-                double sum_v = 0.0;
-                for (int t_id = 0; t_id < nthreads; ++t_id) {
-                    const double* p_t = loc_ptrs[static_cast<std::size_t>(t_id)];
-                    if (p_t != nullptr) sum_v += p_t[i];
-                }
-                y_calc[i] += sum_v;
+            } else {
+                sp.j_lo = ilo;
+                sp.j_hi = ihi;
+                sp.mode = 3;
             }
         }
-        if (omp_exc) std::rethrow_exception(omp_exc);
-        return;
+
+        std::int64_t g_lo = nx_i;
+        std::int64_t g_hi = 0;
+        for (std::size_t r = 0; r < n_lines; ++r) {
+            const PbLineSpan& sp = spans[r];
+            if (sp.mode == 0) continue;
+            if (sp.j_lo < g_lo) g_lo = sp.j_lo;
+            if (sp.j_hi > g_hi) g_hi = sp.j_hi;
+        }
+        if (g_lo >= g_hi) return;
+
+        const std::int64_t g_span = g_hi - g_lo;
+        if (g_span >= 32) {
+            std::array<std::int64_t, 65> bin_diff{};
+            for (std::size_t r = 0; r < n_lines; ++r) {
+                const PbLineSpan& sp = spans[r];
+                if (sp.mode == 0) continue;
+                std::int64_t b0 = ((sp.j_lo - g_lo) * 64) / g_span;
+                std::int64_t b1 = ((sp.j_hi - 1 - g_lo) * 64) / g_span + 1;
+                b0 = std::clamp<std::int64_t>(b0, 0, 63);
+                b1 = std::clamp<std::int64_t>(b1, b0 + 1, 64);
+                ++bin_diff[static_cast<std::size_t>(b0)];
+                --bin_diff[static_cast<std::size_t>(b1)];
+            }
+            std::array<std::int64_t, 64> bin_work{};
+            std::array<std::int64_t, 65> cum_work{};
+            std::int64_t cur_act = 0;
+            for (int b = 0; b < 64; ++b) {
+                cur_act += bin_diff[static_cast<std::size_t>(b)];
+                bin_work[static_cast<std::size_t>(b)] = cur_act;
+                cum_work[static_cast<std::size_t>(b + 1)] = cum_work[static_cast<std::size_t>(b)] + cur_act;
+            }
+            const std::int64_t total_work = cum_work[64];
+            if (total_work > 0) {
+                std::vector<std::int64_t> t_lo_arr(static_cast<std::size_t>(nthreads), g_hi);
+                std::vector<std::int64_t> t_hi_arr(static_cast<std::size_t>(nthreads), g_hi);
+                t_lo_arr[0] = g_lo;
+                for (int t = 1; t < nthreads; ++t) {
+                    const std::int64_t target = (total_work * static_cast<std::int64_t>(t)) / static_cast<std::int64_t>(nthreads);
+                    int b = 0;
+                    while (b < 63 && cum_work[static_cast<std::size_t>(b + 1)] < target) ++b;
+                    const std::int64_t bw = bin_work[static_cast<std::size_t>(b)];
+                    const std::int64_t b_x0 = g_lo + (static_cast<std::int64_t>(b) * g_span) / 64;
+                    const std::int64_t b_x1 = g_lo + (static_cast<std::int64_t>(b + 1) * g_span) / 64;
+                    std::int64_t split_x = b_x0;
+                    if (bw > 0) {
+                        const std::int64_t rem = target - cum_work[static_cast<std::size_t>(b)];
+                        split_x = b_x0 + ((b_x1 - b_x0) * rem) / bw;
+                    }
+                    std::int64_t aligned_x = (split_x + 4) & ~std::int64_t{7};
+                    aligned_x = std::clamp(aligned_x, t_lo_arr[static_cast<std::size_t>(t - 1)], g_hi);
+                    t_lo_arr[static_cast<std::size_t>(t)] = aligned_x;
+                    t_hi_arr[static_cast<std::size_t>(t - 1)] = aligned_x;
+                }
+                t_hi_arr[static_cast<std::size_t>(nthreads - 1)] = g_hi;
+
+                std::exception_ptr omp_exc;
+                std::mutex omp_exc_mtx;
+#pragma omp parallel num_threads(nthreads)
+                {
+                    const int tid = omp_get_thread_num();
+                    const std::int64_t t_lo = t_lo_arr[static_cast<std::size_t>(tid)];
+                    const std::int64_t t_hi = t_hi_arr[static_cast<std::size_t>(tid)];
+                    if (t_lo < t_hi) {
+                        try {
+                            for (std::size_t r = 0; r < n_lines; ++r) {
+                                const PbLineSpan& sp = spans[r];
+                                if (sp.mode == 0 || sp.j_hi <= t_lo || sp.j_lo >= t_hi) continue;
+                                const double w = weights[r];
+                                const std::int64_t r_lo = lo_row_p[r];
+                                const std::int64_t r_hi = hi_row_p[r];
+                                const double t = t_p[r];
+                                const double one_m_t = 1.0 - t;
+                                const bool has_blend = (t != 0.0);
+                                const double* p_lo = prof_mat + static_cast<std::size_t>(r_lo) * m_cols;
+                                const double* p_hi = prof_mat + static_cast<std::size_t>(r_hi) * m_cols;
+                                const double th2 = th2_src[r];
+                                const double off = th2_off[r];
+                                const std::int64_t c_lo = std::max(sp.j_lo, t_lo);
+                                const std::int64_t c_hi = std::min(sp.j_hi, t_hi);
+                                if (sp.mode == 1) {
+                                    const std::int64_t pre_hi = std::min(sp.int_lo, c_hi);
+                                    for (std::int64_t i = c_lo; i < pre_hi; ++i) {
+                                        y_calc[i] += w * synth_point(x_eval[i], off, th2, p_lo, p_hi, has_blend, one_m_t, t);
+                                    }
+                                    const std::int64_t ci_lo = std::max(sp.int_lo, c_lo);
+                                    const std::int64_t ci_hi = std::min(sp.int_hi, c_hi);
+                                    if (ci_hi > ci_lo) {
+                                        const std::int32_t q_beg = static_cast<std::int32_t>(ci_lo - sp.int_lo);
+                                        const std::int32_t n_sub = static_cast<std::int32_t>(ci_hi - ci_lo);
+                                        const std::int32_t idx0_32 = sp.idx0_32;
+                                        const std::int32_t k_step_32 = sp.k_step_32;
+                                        const std::int32_t idx_base = idx0_32 + q_beg * k_step_32;
+                                        const double* __restrict__ x_s = x_eval + ci_lo;
+                                        double* __restrict__ y_s = y_calc + ci_lo;
+                                        const double* __restrict__ pl_s = p_lo + idx_base;
+                                        if (!has_blend) {
+                                            if (k_step_32 == 1) {
+#if defined(__clang__)
+#pragma clang loop vectorize(enable)
+#endif
+                                                for (std::int32_t qs = 0; qs < n_sub; ++qs) {
+                                                    const double pos = (((x_s[qs] - off) - th2) - u0) * inv_dx;
+                                                    const double fr = pos - static_cast<double>(idx_base + qs);
+                                                    y_s[qs] += w * (pl_s[qs] * (1.0 - fr) + pl_s[qs + 1] * fr);
+                                                }
+                                            } else {
+                                                for (std::int32_t qs = 0; qs < n_sub; ++qs) {
+                                                    const double pos = (((x_s[qs] - off) - th2) - u0) * inv_dx;
+                                                    const std::int32_t off_q = qs * k_step_32;
+                                                    const double fr = pos - static_cast<double>(idx_base + off_q);
+                                                    y_s[qs] += w * (pl_s[off_q] * (1.0 - fr) + pl_s[off_q + 1] * fr);
+                                                }
+                                            }
+                                        } else {
+                                            const double* __restrict__ ph_s = p_hi + idx_base;
+                                            if (k_step_32 == 1) {
+#if defined(__clang__)
+#pragma clang loop vectorize(enable)
+#endif
+                                                for (std::int32_t qs = 0; qs < n_sub; ++qs) {
+                                                    const double pos = (((x_s[qs] - off) - th2) - u0) * inv_dx;
+                                                    const double fr = pos - static_cast<double>(idx_base + qs);
+                                                    const double v_lo = pl_s[qs] * (1.0 - fr) + pl_s[qs + 1] * fr;
+                                                    const double v_hi = ph_s[qs] * (1.0 - fr) + ph_s[qs + 1] * fr;
+                                                    y_s[qs] += w * (one_m_t * v_lo + t * v_hi);
+                                                }
+                                            } else {
+                                                for (std::int32_t qs = 0; qs < n_sub; ++qs) {
+                                                    const double pos = (((x_s[qs] - off) - th2) - u0) * inv_dx;
+                                                    const std::int32_t off_q = qs * k_step_32;
+                                                    const double fr = pos - static_cast<double>(idx_base + off_q);
+                                                    const double v_lo = pl_s[off_q] * (1.0 - fr) + pl_s[off_q + 1] * fr;
+                                                    const double v_hi = ph_s[off_q] * (1.0 - fr) + ph_s[off_q + 1] * fr;
+                                                    y_s[qs] += w * (one_m_t * v_lo + t * v_hi);
+                                                }
+                                            }
+                                        }
+                                    }
+                                    const std::int64_t suf_lo = std::max(std::max(sp.int_hi, sp.int_lo), c_lo);
+                                    for (std::int64_t i = suf_lo; i < c_hi; ++i) {
+                                        y_calc[i] += w * synth_point(x_eval[i], off, th2, p_lo, p_hi, has_blend, one_m_t, t);
+                                    }
+                                } else if (sp.mode == 2) {
+                                    const std::int64_t pre_hi = std::min(sp.int_lo, c_hi);
+                                    for (std::int64_t i = c_lo; i < pre_hi; ++i) {
+                                        y_calc[i] += w * synth_point(x_eval[i], off, th2, p_lo, p_hi, has_blend, one_m_t, t);
+                                    }
+                                    if (sp.int_hi > sp.int_lo) {
+                                        const std::int64_t ci_lo = std::max(sp.int_lo, c_lo);
+                                        const std::int64_t ci_hi = std::min(sp.int_hi, c_hi);
+                                        for (std::int64_t i = ci_lo; i < ci_hi; ++i) {
+                                            const double pos = (((x_eval[i] - off) - th2) - u0) * inv_dx;
+                                            const std::int64_t idx = static_cast<std::int64_t>(pos);
+                                            const double fr = pos - static_cast<double>(idx);
+                                            const double v_lo = p_lo[idx] * (1.0 - fr) + p_lo[idx + 1] * fr;
+                                            const double val = has_blend ? (one_m_t * v_lo + t * (p_hi[idx] * (1.0 - fr) + p_hi[idx + 1] * fr)) : v_lo;
+                                            y_calc[i] += w * val;
+                                        }
+                                    }
+                                    const std::int64_t suf_lo = std::max(std::max(sp.int_hi, sp.int_lo), c_lo);
+                                    for (std::int64_t i = suf_lo; i < c_hi; ++i) {
+                                        y_calc[i] += w * synth_point(x_eval[i], off, th2, p_lo, p_hi, has_blend, one_m_t, t);
+                                    }
+                                } else {
+                                    for (std::int64_t i = c_lo; i < c_hi; ++i) {
+                                        y_calc[i] += w * synth_point(x_eval[i], off, th2, p_lo, p_hi, has_blend, one_m_t, t);
+                                    }
+                                }
+                            }
+                        } catch (...) {
+                            std::lock_guard<std::mutex> lk(omp_exc_mtx);
+                            if (!omp_exc) omp_exc = std::current_exception();
+                        }
+                    }
+                }
+                if (omp_exc) std::rethrow_exception(omp_exc);
+                return;
+            }
+        }
     }
 #else
     (void)allow_omp;

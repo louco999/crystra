@@ -1,4 +1,4 @@
-# Crystra v0.2.0 Examples Library
+# Crystra v0.3.0 Examples Library
 
 All **37 examples** across **10 crystallographic categories** are **100% original Apache-2.0 datasets** generated with Crystra's forward physics engine and realistic counting statistics. Every example runs out of the box from the desktop GUI (**File → Open Example**) or from the CLI (`crystra run <file.inp>`).
 

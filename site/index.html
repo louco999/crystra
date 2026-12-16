@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Crystra — Open-Source Crystallographic Refinement Engine &amp; Workbench</title>
-  <meta name="description" content="Crystra v0.2.0: Open-source crystallographic refinement engine (C++20/OpenMP + Python) and PyQt6/OpenGL desktop workbench for Rietveld, FPA, Pawley, Le Bail, QPA, WPPM, PDF G(r), Charge Flipping, Magnetic, Neutron TOF, Stacking Faults, Indexing, and Single-Crystal refinement." />
+  <meta name="description" content="Crystra v0.3.0: Open-source crystallographic refinement engine (C++20/OpenMP + Python) and PyQt6/OpenGL desktop workbench for Rietveld, FPA, Pawley, Le Bail, QPA, WPPM, PDF G(r), Charge Flipping, Magnetic, Neutron TOF, Stacking Faults, Indexing, and Single-Crystal refinement." />
   <link rel="stylesheet" href="assets/style.css" />
 </head>
 <body>
@@ -17,7 +17,7 @@
           <line x1="12" y1="12" x2="12" y2="22" stroke="#7dd3fc" stroke-width="1.6"/>
         </svg>
         <span>Crystra</span>
-        <span class="brand-badge">v0.2.0</span>
+        <span class="brand-badge">v0.3.0</span>
       </a>
       <nav class="nav-links">
         <a href="#features" data-en="Features" data-zh="核心功能">Features</a>
@@ -57,7 +57,7 @@
             Crystra unites a declarative .inp scripting engine, symbolic automatic differentiation, optional C++20/OpenMP kernels, and an interactive PyQt6 + OpenGL desktop workbench across Windows, macOS, and Linux.
           </p>
           <div class="cta-row">
-            <a class="btn btn-primary" href="https://github.com/louco999/crystra/releases/download/v0.2.0/Crystra-0.2.0-Windows-x64-Setup.exe" data-en="Download Windows Installer (.exe)" data-zh="下载 Windows 一键安装包 (.exe)">Download Windows Installer (.exe)</a>
+            <a class="btn btn-primary" href="https://github.com/louco999/crystra/releases/download/v0.3.0/Crystra-0.3.0-Windows-x64-Setup.exe" data-en="Download Windows Installer (.exe)" data-zh="下载 Windows 一键安装包 (.exe)">Download Windows Installer (.exe)</a>
             <a class="btn btn-secondary" href="#install" data-en="Mac / Linux / Pip Install" data-zh="Mac / Linux / 命令行安装">Mac / Linux / Pip Install</a>
             <a class="btn btn-secondary" href="manual/" data-en="User Manual (EN)" data-zh="英文说明书">User Manual (EN)</a>
           </div>
@@ -81,7 +81,7 @@
             <span class="dot dot-r"></span>
             <span class="dot dot-y"></span>
             <span class="dot dot-g"></span>
-            <span style="margin-left:8px;">Crystra 0.2.0 — multiphase_quant.inp (Rwp = 3.84%, GoF = 1.017)</span>
+            <span style="margin-left:8px;">Crystra 0.3.0 — multiphase_quant.inp (Rwp = 3.84%, GoF = 1.017)</span>
           </div>
           <img src="assets/images/workbench.png" alt="Crystra PyQt6 + OpenGL Desktop Workbench" />
         </div>
@@ -92,10 +92,10 @@
     <section id="features" class="section">
       <div class="container">
         <div class="section-head">
-          <h2 data-en="Full Multi-Modal Capabilities in v0.2.0" data-zh="v0.2.0 全模态晶体学分析引擎">Full Multi-Modal Capabilities in v0.2.0</h2>
-          <p data-en="v0.2.0 unlocks every advanced diffraction modality alongside 37 categorized Apache-2.0 examples across 10 themes. Identical .inp scripts execute seamlessly in the CLI, Python API, and PyQt6 desktop workbench."
-             data-zh="v0.2.0 正式解锁全部高级衍射与散射模块，并配套 10 大类 37 个 Apache-2.0 原创示例（含完整模拟退火全家桶）。同一份 .inp 脚本可在命令行、Python API 与桌面端无缝通用。">
-            v0.2.0 unlocks every advanced diffraction modality alongside 37 categorized Apache-2.0 examples across 10 themes. Identical .inp scripts execute seamlessly in the CLI, Python API, and PyQt6 desktop workbench.
+          <h2 data-en="Full Multi-Modal Capabilities in v0.3.0" data-zh="v0.3.0 全模态晶体学分析引擎">Full Multi-Modal Capabilities in v0.3.0</h2>
+          <p data-en="v0.3.0 delivers every advanced diffraction modality alongside 37 categorized Apache-2.0 examples across 10 themes. Identical .inp scripts execute seamlessly in the CLI, Python API, and PyQt6 desktop workbench."
+             data-zh="v0.3.0 正式交付全部高级衍射与散射模块，并配套 10 大类 37 个 Apache-2.0 原创示例（含完整模拟退火全家桶）。同一份 .inp 脚本可在命令行、Python API 与桌面端无缝通用。">
+            v0.3.0 delivers every advanced diffraction modality alongside 37 categorized Apache-2.0 examples across 10 themes. Identical .inp scripts execute seamlessly in the CLI, Python API, and PyQt6 desktop workbench.
           </p>
         </div>
         <div class="card-grid">
@@ -181,8 +181,8 @@
             Download the standalone installer, double-click Next &rarr; Install (no Admin rights required), and launch Crystra from your Desktop or Start Menu. Includes the full PyQt6 + OpenGL GUI, precompiled C++20/OpenMP engine, .inp file association, and built-in tutorials under File &rarr; Open Example.
           </p>
           <div style="display:flex; flex-wrap:wrap; gap:12px; margin:14px 0 22px;">
-            <a class="btn btn-primary" href="https://github.com/louco999/crystra/releases/download/v0.2.0/Crystra-0.2.0-Windows-x64-Setup.exe" data-en="Download Crystra-0.2.0-Windows-x64-Setup.exe" data-zh="下载一键安装包 Setup.exe（推荐）">Download Crystra-0.2.0-Windows-x64-Setup.exe</a>
-            <a class="btn" style="background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1;" href="https://github.com/louco999/crystra/releases/download/v0.2.0/Crystra-0.2.0-Windows-x64-Portable.zip" data-en="Download Portable ZIP (No Install)" data-zh="下载免安装绿色版 (.zip)">Download Portable ZIP (No Install)</a>
+            <a class="btn btn-primary" href="https://github.com/louco999/crystra/releases/download/v0.3.0/Crystra-0.3.0-Windows-x64-Setup.exe" data-en="Download Crystra-0.3.0-Windows-x64-Setup.exe" data-zh="下载一键安装包 Setup.exe（推荐）">Download Crystra-0.3.0-Windows-x64-Setup.exe</a>
+            <a class="btn" style="background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1;" href="https://github.com/louco999/crystra/releases/download/v0.3.0/Crystra-0.3.0-Windows-x64-Portable.zip" data-en="Download Portable ZIP (No Install)" data-zh="下载免安装绿色版 (.zip)">Download Portable ZIP (No Install)</a>
           </div>
 
           <h3 data-en="Option 2: Prebuilt Native C++20 Python Wheel (For CLI / Python Scripting — Python 3.12 x64)"
@@ -192,14 +192,14 @@
           <div class="code-wrap"><pre>python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install --upgrade pip
-pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-cp312-cp312-win_amd64.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.3.0/crystra-0.3.0-cp312-cp312-win_amd64.whl
 crystra info</pre></div>
 
           <h3 data-en="Option 3: Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13)"
               data-zh="方式三：通用纯 Python Wheel（兼容 Python 3.11 / 3.12 / 3.13）">
             Option 3: Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13)
           </h3>
-          <div class="code-wrap"><pre>pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
+          <div class="code-wrap"><pre>pip install https://github.com/louco999/crystra/releases/download/v0.3.0/crystra-0.3.0-py3-none-any.whl
 crystra-gui</pre></div>
         </div>
 
@@ -210,7 +210,7 @@ crystra-gui</pre></div>
           </h3>
           <div class="code-wrap"><pre>python3 -m venv .venv &amp;&amp; source .venv/bin/activate
 pip install --upgrade pip
-pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.3.0/crystra-0.3.0-py3-none-any.whl
 crystra info</pre></div>
 
           <h3 data-en="Step 2 (Optional): Compile C++20 / OpenMP Native Acceleration via Homebrew"
@@ -240,7 +240,7 @@ sudo dnf install -y mesa-libGL mesa-libEGL libxkbcommon xcb-util-cursor</pre></d
             Step 2: Install Crystra (and optional C++20 Native Build)
           </h3>
           <div class="code-wrap"><pre>python3 -m venv .venv &amp;&amp; source .venv/bin/activate
-pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.3.0/crystra-0.3.0-py3-none-any.whl
 crystra info
 
 # Optional native C++20 build (Ubuntu/Debian):
@@ -397,12 +397,12 @@ pytest -v</pre></div>
     <section id="roadmap" class="section">
       <div class="container">
         <div class="section-head">
-          <h2 data-en="v0.2.0 Full Modality Matrix &amp; Categorized Examples" data-zh="v0.2.0 全功能支持矩阵与 10 大类 37 个示例库">
-            v0.2.0 Full Modality Matrix &amp; Categorized Examples
+          <h2 data-en="v0.3.0 Full Modality Matrix &amp; Categorized Examples" data-zh="v0.3.0 全功能支持矩阵与 10 大类 37 个示例库">
+            v0.3.0 Full Modality Matrix &amp; Categorized Examples
           </h2>
-          <p data-en="All advanced crystallographic modalities are now unlocked in v0.2.0 and backed by 37 categorized Apache-2.0 examples available directly under File → Open Example or on GitHub."
-             data-zh="v0.2.0 已全面开放全部高级晶体学精修模态，并在仓库与桌面端 File → Open Example 中内置 10 大类共 37 个已验证原创示例。">
-            All advanced crystallographic modalities are now unlocked in v0.2.0 and backed by 37 categorized Apache-2.0 examples available directly under File → Open Example or on GitHub.
+          <p data-en="All advanced crystallographic modalities are now production-hardened in v0.3.0 and backed by 37 categorized Apache-2.0 examples available directly under File → Open Example or on GitHub."
+             data-zh="v0.3.0 已全面交付全部高级晶体学精修模态，并在仓库与桌面端 File → Open Example 中内置 10 大类共 37 个已验证原创示例。">
+            All advanced crystallographic modalities are now production-hardened in v0.3.0 and backed by 37 categorized Apache-2.0 examples available directly under File → Open Example or on GitHub.
           </p>
         </div>
 
@@ -442,7 +442,7 @@ pytest -v</pre></div>
   <footer>
     <div class="container footer-inner">
       <div>
-        <strong>Crystra v0.2.0</strong> ·
+        <strong>Crystra v0.3.0</strong> ·
         <span data-en="Released under the Apache-2.0 License." data-zh="基于 Apache-2.0 协议开源发布。">Released under the Apache-2.0 License.</span>
       </div>
       <div style="display:flex; gap:18px; flex-wrap:wrap;">

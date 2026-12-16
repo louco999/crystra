@@ -798,6 +798,43 @@ def _solve_bounded_step_core(
 
             def _factor_equilibrated(f_idx: np.ndarray) -> tuple[Any, np.ndarray, np.ndarray, np.ndarray, float, np.ndarray] | None:
                 n_s = int(f_idx.size)
+                if has_native_chol and n_s >= 64 and hasattr(native_lm, "equilibrate_and_chol_spd"):
+                    a_c = (
+                        a_dense
+                        if (a_dense.dtype == np.float64 and a_dense.flags.c_contiguous)
+                        else np.ascontiguousarray(a_dense, dtype=np.float64)
+                    )
+                    f_c = (
+                        f_idx
+                        if (f_idx.dtype == np.int64 and f_idx.flags.c_contiguous)
+                        else np.ascontiguousarray(f_idx, dtype=np.int64)
+                    )
+                    g_c = (
+                        g_total
+                        if (g_total.dtype == np.float64 and g_total.flags.c_contiguous)
+                        else np.ascontiguousarray(g_total, dtype=np.float64)
+                    )
+                    ovr_c = (
+                        None
+                        if diag_ovr_arr is None
+                        else (
+                            diag_ovr_arr
+                            if (diag_ovr_arr.dtype == np.float64 and diag_ovr_arr.flags.c_contiguous)
+                            else np.ascontiguousarray(diag_ovr_arr, dtype=np.float64)
+                        )
+                    )
+                    ok_ec, l_ec, sd_ec, dv_ec, dec_ec, dmax_ec, su_ec = native_lm.equilibrate_and_chol_spd(
+                        a_c, f_c, g_c, float(lam), ovr_c
+                    )
+                    if ok_ec:
+                        return (
+                            (True, True, l_ec),
+                            np.asarray(sd_ec, dtype=np.float64),
+                            np.asarray(dv_ec, dtype=np.float64),
+                            np.asarray(dec_ec, dtype=bool),
+                            float(dmax_ec),
+                            np.asarray(su_ec, dtype=np.float64),
+                        )
                 if n_s == p and a_dense.shape == (p, p):
                     a_sub = np.array(a_dense, dtype=np.float64, copy=True)
                 else:
@@ -3745,7 +3782,7 @@ def run_lm(
 
         iters_run = it
         step_norm = float(np.linalg.norm(theta - prev_theta))
-        _skip_snap_d = on_iteration is None and cfg.verbose < 0
+        _skip_snap_d = (on_iteration is None or not getattr(on_iteration, "needs_snapshots", True)) and cfg.verbose < 0
         _snap_params = {} if _skip_snap_d else {spec.name: float(theta[j]) for j, spec in enumerate(problem.params)}
         snap = IterationSnapshot(
             cycle=cur_cycle,
@@ -3759,7 +3796,7 @@ def run_lm(
             step_norm=step_norm,
             accepted=accepted,
             temperature=cfg.temperature,
-            theta=theta.copy(),
+            theta=theta if _skip_snap_d else theta.copy(),
             params=_snap_params,
         )
         history.append(snap)

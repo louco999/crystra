@@ -135,6 +135,24 @@ inline Eigen::VectorXd solve_dense_impl(
     const Eigen::MatrixXd& sys_eq_ref = any_decoupled ? sys_eq_solve : sys_eq;
 
     if (use_lu) {
+        if (lam > 0.0 && p >= 100) {
+            Eigen::LLT<Eigen::MatrixXd> llt(sys_eq_ref);
+            if (llt.info() == Eigen::Success) {
+                const Eigen::VectorXd sol_eq = llt.solve(rhs_eq);
+                if (sol_eq.allFinite()) {
+                    const double rhs_eq_n = rhs_eq.norm();
+                    const double res_eq_n = (sys_eq * sol_eq - rhs_eq).norm();
+                    const double max_sol_eq = sol_eq.cwiseAbs().maxCoeff();
+                    if ((rhs_eq_n <= 1e-30 || res_eq_n <= 1e-10 * rhs_eq_n) &&
+                        max_sol_eq <= 1e8 * std::max(1.0, rhs_eq_n)) {
+                        const Eigen::VectorXd sol_chol = scale_d.cwiseProduct(sol_eq);
+                        if (sol_chol.allFinite()) {
+                            return sol_chol;
+                        }
+                    }
+                }
+            }
+        }
         Eigen::PartialPivLU<Eigen::MatrixXd> lu(sys_eq_ref);
         const Eigen::VectorXd sol_eq = lu.solve(rhs_eq);
         if (sol_eq.allFinite()) {
@@ -473,7 +491,7 @@ nb::tuple assemble_normal_eqs_native(
                 : 1;
             const int blk_threads = static_cast<int>(std::min(nthreads_omp, max_threads_mem));
 
-            if (m > 4096 && m * p > 2000000ULL && blk_threads >= 1) {
+            if (m >= 1024 && p >= 64 && m * p >= 250000ULL && blk_threads >= 1) {
                 // Deterministic row-chunked active-column GEMM: avoids O(m*p) copy & zero-column FLOPs
                 const std::size_t kRowChunk = (m >= 16384) ? 1024 : 256;
                 const std::size_t n_chunks = (m + kRowChunk - 1) / kRowChunk;
@@ -1465,12 +1483,212 @@ auto chol_solve_from_factor_native(
     return x_arr;
 }
 
+nb::tuple equilibrate_and_chol_spd_native(
+    const NbArray2DConst<double>& a_dense,
+    const NbArray1DConst<std::int64_t>& free_idx,
+    const NbArray1DConst<double>& g_total,
+    double lam,
+    const std::optional<NbArray1DConst<double>>& diag_ovr_opt
+) {
+    const std::size_t p = a_dense.shape(0);
+    const std::size_t n_s = free_idx.shape(0);
+    if (a_dense.shape(1) != p || g_total.shape(0) != p) {
+        throw std::invalid_argument("equilibrate_and_chol_spd shape mismatch");
+    }
+    if (diag_ovr_opt && diag_ovr_opt->shape(0) != p) {
+        throw std::invalid_argument("equilibrate_and_chol_spd diag_scale_override shape mismatch");
+    }
+
+    auto l_arr = make_numpy_2d<double>(n_s, n_s);
+    auto scale_d_arr = make_numpy_1d<double>(n_s);
+    auto d_vec_arr = make_numpy_1d<double>(n_s);
+    auto decoupled_arr = make_numpy_1d<std::uint8_t>(n_s);
+    auto sol_u_arr = make_numpy_1d<double>(n_s);
+
+    if (n_s == 0) {
+        return nb::make_tuple(true, l_arr, scale_d_arr, d_vec_arr, decoupled_arr, 0.0, sol_u_arr);
+    }
+
+    const double* a_ptr = a_dense.data();
+    const std::int64_t* f_ptr = free_idx.data();
+    const double* g_ptr = g_total.data();
+    const double* ovr_ptr = diag_ovr_opt ? diag_ovr_opt->data() : nullptr;
+
+    double* l_ptr = l_arr.data();
+    double* sd_ptr = scale_d_arr.data();
+    double* dv_ptr = d_vec_arr.data();
+    std::uint8_t* dec_ptr = decoupled_arr.data();
+    double* su_ptr = sol_u_arr.data();
+
+    bool ok = false;
+    double d_max = 0.0;
+    {
+        nb::gil_scoped_release release;
+        Eigen::MatrixXd mat(static_cast<Eigen::Index>(n_s), static_cast<Eigen::Index>(n_s));
+        Eigen::VectorXd diag_raw(static_cast<Eigen::Index>(n_s));
+        Eigen::VectorXd g_sub(static_cast<Eigen::Index>(n_s));
+        Eigen::VectorXd d_vec(static_cast<Eigen::Index>(n_s));
+
+        const bool full_slice = (n_s == p);
+#ifdef _OPENMP
+        const int nthreads = clamp_threads();
+#pragma omp parallel for num_threads(nthreads) schedule(static) if (n_s >= 64 && nthreads > 1)
+#endif
+        for (std::ptrdiff_t i_s = 0; i_s < static_cast<std::ptrdiff_t>(n_s); ++i_s) {
+            const std::size_t i = static_cast<std::size_t>(i_s);
+            const std::size_t fi = full_slice ? i : static_cast<std::size_t>(f_ptr[i]);
+            const double* src_row = a_ptr + fi * p;
+            diag_raw(static_cast<Eigen::Index>(i)) = src_row[fi];
+            g_sub(static_cast<Eigen::Index>(i)) = g_ptr[fi];
+            if (full_slice) {
+                for (std::size_t k = 0; k < n_s; ++k) {
+                    mat(static_cast<Eigen::Index>(k), static_cast<Eigen::Index>(i)) = src_row[k];
+                }
+            } else {
+                for (std::size_t k = 0; k < n_s; ++k) {
+                    mat(static_cast<Eigen::Index>(k), static_cast<Eigen::Index>(i)) = src_row[static_cast<std::size_t>(f_ptr[k])];
+                }
+            }
+        }
+
+        if (ovr_ptr != nullptr) {
+            for (std::size_t i = 0; i < n_s; ++i) {
+                const Eigen::Index ei = static_cast<Eigen::Index>(i);
+                const std::size_t fi = full_slice ? i : static_cast<std::size_t>(f_ptr[i]);
+                const double ov = ovr_ptr[fi];
+                d_vec(ei) = (std::isfinite(ov) && ov > 1e-30) ? ov : 1.0;
+                const double ad = std::abs(diag_raw(ei));
+                if (ad > d_max || !std::isfinite(ad)) d_max = ad;
+            }
+        } else {
+            for (std::size_t i = 0; i < n_s; ++i) {
+                const double ad = std::abs(diag_raw(static_cast<Eigen::Index>(i)));
+                if (std::isfinite(ad) && ad > d_max) d_max = ad;
+            }
+            if (d_max <= 1e-30) {
+                d_vec.setOnes();
+            } else {
+                const double thresh = std::max(1e-30, std::min(1e-12, 1e-12 * d_max));
+                for (std::size_t i = 0; i < n_s; ++i) {
+                    const double ad = std::abs(diag_raw(static_cast<Eigen::Index>(i)));
+                    d_vec(static_cast<Eigen::Index>(i)) = (std::isfinite(ad) && ad > 0.0) ? std::max(ad, thresh) : 1.0;
+                }
+            }
+        }
+
+        for (std::size_t i = 0; i < n_s; ++i) {
+            const Eigen::Index ei = static_cast<Eigen::Index>(i);
+            mat(ei, ei) += lam * d_vec(ei);
+        }
+
+        double max_diag = 0.0;
+        double max_a_diag = 0.0;
+        double g_sub_max = 0.0;
+        for (std::size_t i = 0; i < n_s; ++i) {
+            const Eigen::Index ei = static_cast<Eigen::Index>(i);
+            const double ds = std::abs(mat(ei, ei));
+            const double da = std::abs(diag_raw(ei));
+            const double ga = std::abs(g_sub(ei));
+            if (ds > max_diag || !std::isfinite(ds)) max_diag = ds;
+            if (da > max_a_diag || !std::isfinite(da)) max_a_diag = da;
+            if (ga > g_sub_max || !std::isfinite(ga)) g_sub_max = ga;
+        }
+
+        Eigen::VectorXd row_abs_sum(static_cast<Eigen::Index>(n_s));
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(nthreads) schedule(static) if (n_s >= 64 && nthreads > 1)
+#endif
+        for (std::ptrdiff_t i_s = 0; i_s < static_cast<std::ptrdiff_t>(n_s); ++i_s) {
+            const Eigen::Index ei = static_cast<Eigen::Index>(i_s);
+            row_abs_sum(ei) = mat.col(ei).cwiseAbs().sum();
+        }
+
+        Eigen::VectorXd scale_d(static_cast<Eigen::Index>(n_s));
+        bool any_decoupled = false;
+        for (std::size_t i = 0; i < n_s; ++i) {
+            const Eigen::Index ei = static_cast<Eigen::Index>(i);
+            const double ds = std::abs(mat(ei, ei));
+            const double da = std::abs(diag_raw(ei));
+            const double ga = std::abs(g_sub(ei));
+            const double off_norm = 2.0 * (row_abs_sum(ei) - ds);
+            const bool dec =
+                ((off_norm <= 1e-30) &&
+                 ((ds <= 1e-12 * max_diag) || ((ds <= 1e-5) && (ds <= 1e-9 * max_diag))))
+                || ((max_a_diag > 0.0)
+                    && (da <= 1e-20 * max_a_diag)
+                    && (off_norm <= 1e-12 * max_diag)
+                    && ((g_sub_max <= 0.0) || (ga <= 1e-11 * g_sub_max)));
+            dec_ptr[i] = dec ? 1 : 0;
+            if (dec) any_decoupled = true;
+            if (dec) {
+                scale_d(ei) = 0.0;
+            } else if (ds > 1e-30) {
+                scale_d(ei) = 1.0 / std::sqrt(ds);
+            } else {
+                scale_d(ei) = 1.0;
+            }
+            sd_ptr[i] = scale_d(ei);
+            dv_ptr[i] = d_vec(ei);
+        }
+
+#ifdef _OPENMP
+#pragma omp parallel for num_threads(nthreads) schedule(static) if (n_s >= 64 && nthreads > 1)
+#endif
+        for (std::ptrdiff_t j_s = 0; j_s < static_cast<std::ptrdiff_t>(n_s); ++j_s) {
+            const Eigen::Index ej = static_cast<Eigen::Index>(j_s);
+            const double sd_j = scale_d(ej);
+            double* col_p = mat.data() + static_cast<std::size_t>(j_s) * n_s;
+            for (std::size_t i = 0; i < n_s; ++i) {
+                col_p[i] *= scale_d(static_cast<Eigen::Index>(i)) * sd_j;
+            }
+        }
+        if (any_decoupled) {
+            for (std::size_t i = 0; i < n_s; ++i) {
+                if (dec_ptr[i]) {
+                    const Eigen::Index ei = static_cast<Eigen::Index>(i);
+                    mat(ei, ei) = 1.0;
+                }
+            }
+        }
+
+        const Eigen::VectorXd rhs_eq = scale_d.cwiseProduct(-g_sub);
+        Eigen::LLT<Eigen::MatrixXd> llt(mat);
+        if (llt.info() == Eigen::Success) {
+            const Eigen::MatrixXd& lm = llt.matrixLLT();
+            Eigen::VectorXd sol_eq = rhs_eq;
+            lm.triangularView<Eigen::Lower>().solveInPlace(sol_eq);
+            lm.transpose().triangularView<Eigen::Upper>().solveInPlace(sol_eq);
+            if (sol_eq.allFinite()) {
+                const double rhs_eq_n = rhs_eq.norm();
+                const double res_eq_n = (mat * sol_eq - rhs_eq).norm();
+                const double max_sol_eq = sol_eq.cwiseAbs().maxCoeff();
+                if ((rhs_eq_n <= 1e-30 || res_eq_n <= 1e-4 * rhs_eq_n) &&
+                    max_sol_eq <= 1e8 * std::max(1.0, rhs_eq_n)) {
+                    const Eigen::VectorXd sol_u = scale_d.cwiseProduct(sol_eq);
+                    if (sol_u.allFinite()) {
+                        std::copy(lm.data(), lm.data() + n_s * n_s, l_ptr);
+                        std::copy(sol_u.data(), sol_u.data() + n_s, su_ptr);
+                        ok = true;
+                    }
+                }
+            }
+        }
+    }
+    return nb::make_tuple(ok, l_arr, scale_d_arr, d_vec_arr, decoupled_arr, d_max, sol_u_arr);
+}
+
 }  // namespace
 
 void register_lm_solver_kernels(nb::module_& m_solver) {
     m_solver.def("chol_factor_and_solve_spd", &chol_factor_and_solve_spd_native,
                  nb::arg("a_mat").noconvert(),
                  nb::arg("b").noconvert());
+    m_solver.def("equilibrate_and_chol_spd", &equilibrate_and_chol_spd_native,
+                 nb::arg("a_dense").noconvert(),
+                 nb::arg("free_idx").noconvert(),
+                 nb::arg("g_total").noconvert(),
+                 nb::arg("lam"),
+                 nb::arg("diag_scale_override").none() = nb::none());
     m_solver.def("chol_solve_from_factor", &chol_solve_from_factor_native,
                  nb::arg("l_mat").noconvert(),
                  nb::arg("b").noconvert());

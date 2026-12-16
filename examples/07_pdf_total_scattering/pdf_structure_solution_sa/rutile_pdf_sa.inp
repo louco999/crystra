@@ -4,6 +4,7 @@
    its real-space Pair Distribution Function G(r) using Auto_T!
 */
 r_wp 0.0
+' Tip: comment out iters (prefix with ') in the GUI for continuous SA until you press Stop (F8)
 iters 100
 seed 2030
 Auto_T(2)

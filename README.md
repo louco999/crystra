@@ -6,7 +6,7 @@
 
 *Declarative `.inp` Modeling · Symbolic Automatic Differentiation · C++20 / OpenMP Acceleration · PyQt6 + OpenGL Workbench*
 
-[![Release](https://img.shields.io/badge/release-v0.2.0-4f46e5?style=flat-square)](https://github.com/louco999/crystra/releases/tag/v0.2.0)
+[![Release](https://img.shields.io/badge/release-v0.3.0-4f46e5?style=flat-square)](https://github.com/louco999/crystra/releases/tag/v0.3.0)
 [![License](https://img.shields.io/badge/license-Apache--2.0-10b981?style=flat-square)](./LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3b82f6?style=flat-square)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square)](#installation)
@@ -28,11 +28,11 @@
 
 Identical `.inp` scripts run interchangeably from the command line (`crystra` or `python -m crystra`), Python API, or desktop GUI (`crystra-gui`). When the optional C++20 native extension is present, Crystra accelerates core laboratory Rietveld and QPA refinements by **2.3×–50.4×** relative to pure-Python and GSAS-II baselines; on machines without a C++ compiler, Crystra automatically falls back to its pure-Python / NumPy / SciPy backend with full numerical parity.
 
-> **New in `v0.2.0` — Full Multi-Modal Engine Unlocked + Categorized Examples Library**: All advanced crystallographic modalities previously deferred from `v0.1.0` are now unlocked and live — including **Real-Space PDF *G*(*r*)**, **Ab-Initio Charge Flipping & Simulated Annealing (`Auto_T`) / GRS-MD**, **WPPM**, **Shubnikov Magnetic Structures**, **Neutron TOF / Laue / EDXRD**, **Markov Stacking Faults**, and **Large-Scale Parametric 3D Refinements** — accompanied by a **10-category, 37-example Apache-2.0 library** integrated directly into `File → Open Example`.
+> **New in `v0.3.0` — Victory-Confirmed Production Core + Freeze-Free Continuous SA + 37 Examples**: All advanced crystallographic modalities previously deferred from `v0.1.0` are now unlocked and live — including **Real-Space PDF *G*(*r*)**, **Ab-Initio Charge Flipping & Simulated Annealing (`Auto_T`) / GRS-MD**, **WPPM**, **Shubnikov Magnetic Structures**, **Neutron TOF / Laue / EDXRD**, **Markov Stacking Faults**, and **Large-Scale Parametric 3D Refinements** — accompanied by a **10-category, 37-example Apache-2.0 library** integrated directly into `File → Open Example`.
 
 ---
 
-## Key Capabilities (`v0.2.0`)
+## Key Capabilities (`v0.3.0`)
 
 - **Rietveld Structure Refinement**: Constant-wavelength X-ray & neutron powder diffraction, multi-phase & multi-histogram (`xdd`), Fundamental Parameters Approach (**FPA**) optical convolutions, empirical TCHZ / PV / Split-PV / Pearson VII peak profiles, March–Dollase and spherical-harmonics texture, and specimen absorption / displacement / zero-error corrections.
 - **Pawley & Le Bail Decomposition**: Structure-free whole-pattern extraction (`hkl_Is`, `lebail 1`, `d_Is`, `xo_Is`, `fit_obj`, `yobs_eqn`).
@@ -82,20 +82,20 @@ Crystra supports **Windows**, **macOS (Apple Silicon & Intel)**, and **Linux** o
 ### Windows (10 / 11 x64)
 
 **Option A — One-Click Desktop Installer (Recommended — No Python / No Command Line Needed):**
-1. Download **[`Crystra-0.2.0-Windows-x64-Setup.exe`](https://github.com/louco999/crystra/releases/download/v0.2.0/Crystra-0.2.0-Windows-x64-Setup.exe)** from [GitHub Releases](https://github.com/louco999/crystra/releases/tag/v0.2.0).
+1. Download **[`Crystra-0.3.0-Windows-x64-Setup.exe`](https://github.com/louco999/crystra/releases/download/v0.3.0/Crystra-0.3.0-Windows-x64-Setup.exe)** from [GitHub Releases](https://github.com/louco999/crystra/releases/tag/v0.3.0).
 2. Double-click to install — no Administrator rights required; creates Desktop & Start Menu shortcuts, associates `.inp` files, and bundles the PyQt6 + OpenGL GUI, C++20/OpenMP native engine, and all 37 categorized examples (`File -> Open Example`).
-3. Prefer a no-install portable folder? Download **[`Crystra-0.2.0-Windows-x64-Portable.zip`](https://github.com/louco999/crystra/releases/download/v0.2.0/Crystra-0.2.0-Windows-x64-Portable.zip)**, unzip anywhere, and double-click `Crystra.exe` (also includes `crystra-cli.exe`).
+3. Prefer a no-install portable folder? Download **[`Crystra-0.3.0-Windows-x64-Portable.zip`](https://github.com/louco999/crystra/releases/download/v0.3.0/Crystra-0.3.0-Windows-x64-Portable.zip)**, unzip anywhere, and double-click `Crystra.exe` (also includes `crystra-cli.exe`).
 
 **Option B — Prebuilt Native C++20 Python Wheel (Python 3.12 x64, zero compiler needed):**
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-cp312-cp312-win_amd64.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.3.0/crystra-0.3.0-cp312-cp312-win_amd64.whl
 ```
 
 **Option C — Universal Pure-Python Wheel (Python 3.11 / 3.12 / 3.13):**
 ```powershell
-pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.3.0/crystra-0.3.0-py3-none-any.whl
 ```
 
 **Option D — From Source (with optional C++20 Native Build via MSYS2 Clang64 or MSVC):**
@@ -111,7 +111,7 @@ python tools/build_native.py --verify   # optional C++20/OpenMP acceleration
 **Out-of-the-Box Install (Pure-Python Backend):**
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.3.0/crystra-0.3.0-py3-none-any.whl
 ```
 
 **Optional C++20 / OpenMP Native Acceleration (via Homebrew):**
@@ -137,7 +137,7 @@ sudo dnf install -y mesa-libGL mesa-libEGL libxkbcommon xcb-util-cursor
 **2. Install Crystra:**
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.3.0/crystra-0.3.0-py3-none-any.whl
 ```
 
 **3. Optional C++20 / OpenMP Native Build:**
@@ -198,7 +198,7 @@ Independent structural cross-validation against GSAS-II confirms unit-cell agree
 
 ---
 
-## `v0.2.0` Feature Matrix
+## `v0.3.0` Feature Matrix
 
 | Modality / Feature | Status | Shipped In |
 | :--- | :---: | :---: |
@@ -240,7 +240,7 @@ If you use Crystra in published research, please cite:
   title   = {Crystra: An Open-Source C++20/Python Crystallographic Refinement Engine and Desktop Workbench},
   author  = {Louco and Crystra Contributors},
   year    = {2026},
-  version = {0.2.0},
+  version = {0.3.0},
   url     = {https://github.com/louco999/crystra}
 }
 ```

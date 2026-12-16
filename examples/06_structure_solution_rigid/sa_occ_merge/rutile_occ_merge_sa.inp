@@ -5,6 +5,7 @@
    Auto_T drives atoms smoothly onto the true Rutile (P4_2/mnm) structure!
 */
 r_wp 0.0
+' Tip: comment out iters (prefix with ') in the GUI for continuous SA until you press Stop (F8)
 iters 120
 seed 2029
 Auto_T(4)

@@ -6,7 +6,7 @@
 
 *声明式 `.inp` 脚本建模 · 符号自动微分 · C++20 / OpenMP 原生加速 · PyQt6 + OpenGL 桌面端*
 
-[![Release](https://img.shields.io/badge/release-v0.2.0-4f46e5?style=flat-square)](https://github.com/louco999/crystra/releases/tag/v0.2.0)
+[![Release](https://img.shields.io/badge/release-v0.3.0-4f46e5?style=flat-square)](https://github.com/louco999/crystra/releases/tag/v0.3.0)
 [![License](https://img.shields.io/badge/license-Apache--2.0-10b981?style=flat-square)](./LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3b82f6?style=flat-square)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square)](#多系统安装指南)
@@ -27,12 +27,12 @@
 
 同一份 `.inp` 精修脚本可在命令行（`crystra` / `python -m crystra`）、Python API 与桌面端（`crystra-gui`）之间无缝复用。启用 C++20 原生扩展后，常见实验室 Rietveld 与定量相分析算例相比纯 Python 与 GSAS-II 可提速 **2.3×–50.4×**；在未安装 C++ 编译器的环境中，软件自动回退到纯 Python / NumPy / SciPy 引擎并保持数值一致。
 
-> **`v0.2.0` 重大更新 — 全模态精修解锁 + 10 大类 37 个分类示例库**：`v0.2.0` 正式解锁此前暂缓的全部高级晶体学模块——包括 **PDF 对分布函数 *G*(*r*)**、**电荷翻转与模拟退火（`Auto_T` / 刚体 / `Decompose` / `occ_merge` / PDF SA）**、**WPPM 全粉末图谱建模**、**1,651 个 Shubnikov 磁空间群**、**多银行中子 TOF / 联合 X-射线+中子 / Laue / EDXRD**、**Markov 堆垛层错**以及**参数化变温与 3D 多相曲面精修**，并配套上传了按 10 大晶体学专题分类的 37 个 Apache-2.0 原创示例（桌面端 **`File → Open Example`** 可一键分类打开）。
+> **`v0.3.0` 正式版 — 终局验证全模态核心 + 连续模拟退火防卡顿 + 10 大类 37 个示例库**：`v0.3.0` 整合终局验证（Victory-Confirmed）后的 C++20/OpenMP 高性能核心与桌面端全面加固，支持 **PDF 对分布函数 *G*(*r*)**、**电荷翻转与连续防卡顿模拟退火（`Auto_T` / 刚体 / `Decompose` / `occ_merge` / PDF SA）**、**WPPM 全粉末图谱建模**、**1,651 个 Shubnikov 磁空间群**、**多银行中子 TOF / 联合 X-射线+中子 / Laue / EDXRD**、**Markov 堆垛层错**以及**参数化变温与 3D 多相曲面精修**，并内置按 10 大晶体学专题分类的 37 个 Apache-2.0 原创示例（桌面端 **`File → Open Example`** 一键打开）。
 > 完整使用手册目前统一提供英文版，请参阅 👉 **[User Manual (English)](https://louco999.github.io/crystra/manual/)**。
 
 ---
 
-## `v0.2.0` 完整核心功能
+## `v0.3.0` 完整核心功能
 
 - **Rietveld 晶体结构精修**：恒定波长 X 射线与中子粉末衍射、多相/多谱图（`xdd`）联合精修、**基本参数法（FPA）**物理卷积峰形、TCHZ / PV / Split-PV / Pearson VII 经验峰形、March–Dollase 与球谐函数择优取向、吸收/零点/样品偏离校正。
 - **Pawley & Le Bail 全谱分解**：无结构模型的峰位与强度提取（`hkl_Is`、`lebail 1`、`d_Is`、`xo_Is`、`fit_obj`、`yobs_eqn`）。
@@ -80,20 +80,20 @@ Crystra 支持 **Windows**、**macOS（Apple Silicon M 系列与 Intel）** 和 
 ### Windows（10 / 11 x64）
 
 **方式一：图形化一键安装包（最推荐 — 无需 Python、无需命令行，双击即用）**
-1. 前往 [GitHub Releases](https://github.com/louco999/crystra/releases/tag/v0.2.0) 下载 **[`Crystra-0.2.0-Windows-x64-Setup.exe`](https://github.com/louco999/crystra/releases/download/v0.2.0/Crystra-0.2.0-Windows-x64-Setup.exe)**。
+1. 前往 [GitHub Releases](https://github.com/louco999/crystra/releases/tag/v0.3.0) 下载 **[`Crystra-0.3.0-Windows-x64-Setup.exe`](https://github.com/louco999/crystra/releases/download/v0.3.0/Crystra-0.3.0-Windows-x64-Setup.exe)**。
 2. 双击按向导一路下一步即可安装（默认当前用户安装，无需管理员权限），自动创建**桌面与开始菜单快捷方式**、关联 `.inp` 文件，并完整内置 PyQt6 + OpenGL 桌面端、C++20 / OpenMP 原生加速引擎与全套 10 大类 37 个分类示例（打开软件后点击 **`File → Open Example`** 即可一键运行精修）。
-3. 如偏好免安装绿色版，也可下载 **[`Crystra-0.2.0-Windows-x64-Portable.zip`](https://github.com/louco999/crystra/releases/download/v0.2.0/Crystra-0.2.0-Windows-x64-Portable.zip)**，解压后直接双击 `Crystra.exe` 运行（同目录亦附带命令行版 `crystra-cli.exe`）。
+3. 如偏好免安装绿色版，也可下载 **[`Crystra-0.3.0-Windows-x64-Portable.zip`](https://github.com/louco999/crystra/releases/download/v0.3.0/Crystra-0.3.0-Windows-x64-Portable.zip)**，解压后直接双击 `Crystra.exe` 运行（同目录亦附带命令行版 `crystra-cli.exe`）。
 
 **方式二：Python 预编译 C++20 原生 Wheel（适合习惯命令行 / Python 自动化脚本的用户，Python 3.12 x64）**
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
-pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-cp312-cp312-win_amd64.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.3.0/crystra-0.3.0-cp312-cp312-win_amd64.whl
 ```
 
 **方式三：纯 Python 通用 Wheel（Python 3.11 / 3.12 / 3.13）**
 ```powershell
-pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.3.0/crystra-0.3.0-py3-none-any.whl
 ```
 
 **方式四：源码安装并自行编译 C++20 加速内核（MSYS2 Clang64 或 MSVC）**
@@ -109,7 +109,7 @@ python tools/build_native.py --verify
 **开箱即用安装（纯 Python 引擎）：**
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.3.0/crystra-0.3.0-py3-none-any.whl
 ```
 
 **可选启用 C++20 / OpenMP 原生加速（通过 Homebrew）：**
@@ -135,7 +135,7 @@ sudo dnf install -y mesa-libGL mesa-libEGL libxkbcommon xcb-util-cursor
 **2. 安装 Crystra：**
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.3.0/crystra-0.3.0-py3-none-any.whl
 ```
 
 **3. 可选编译 C++20 / OpenMP 原生加速：**
@@ -173,7 +173,7 @@ crystra-gui examples/02_quantitative_qpa/multiphase_qpa/multiphase_quant.inp
 
 ---
 
-## 全功能支持矩阵（`v0.2.0`）
+## 全功能支持矩阵（`v0.3.0`）
 
 | 模块 / 功能 | 当前状态 | 首次发布版本 |
 | :--- | :---: | :---: |
@@ -204,7 +204,7 @@ crystra-gui examples/02_quantitative_qpa/multiphase_qpa/multiphase_quant.inp
   title   = {Crystra: An Open-Source C++20/Python Crystallographic Refinement Engine and Desktop Workbench},
   author  = {Louco and Crystra Contributors},
   year    = {2026},
-  version = {0.2.0},
+  version = {0.3.0},
   url     = {https://github.com/louco999/crystra}
 }
 ```

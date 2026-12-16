@@ -541,6 +541,8 @@ void synthesize_basis_derivs_native(
 
                 std::vector<std::size_t> act_cols;
                 std::vector<std::size_t> sparse_mono_cols;
+                std::vector<std::size_t> single_refl_idx(n_cols, 0);
+                std::vector<double> single_refl_w(n_cols, 0.0);
                 std::vector<std::int64_t> z_cols;
                 act_cols.reserve(n_cols);
                 if (n_cols >= 4 && n_refl >= 64) {
@@ -549,12 +551,26 @@ void synthesize_basis_derivs_native(
 #pragma omp parallel for num_threads(nthreads_sp) schedule(static) if (nthreads_sp > 1)
 #endif
                     for (std::ptrdiff_t c = 0; c < static_cast<std::ptrdiff_t>(n_cols); ++c) {
-                        const double* dI_row = dI_mat + static_cast<std::size_t>(c) * n_refl;
+                        const std::size_t cu = static_cast<std::size_t>(c);
+                        const double* dI_row = dI_mat + cu * n_refl;
                         std::size_t cnt = 0;
+                        std::size_t first_ri = 0;
+                        double first_w = 0.0;
                         for (std::size_t ri = 0; ri < n_refl; ++ri) {
-                            if (dI_row[ri] != 0.0) ++cnt;
+                            const double v = dI_row[ri];
+                            if (v != 0.0) {
+                                if (cnt == 0) {
+                                    first_ri = ri;
+                                    first_w = v;
+                                }
+                                ++cnt;
+                            }
                         }
-                        col_nnz[static_cast<std::size_t>(c)] = cnt;
+                        col_nnz[cu] = cnt;
+                        if (cnt == 1) {
+                            single_refl_idx[cu] = first_ri;
+                            single_refl_w[cu] = first_w;
+                        }
                     }
                     for (std::size_t c = 0; c < n_cols; ++c) {
                         const std::size_t nnz = col_nnz[c];
@@ -618,14 +634,38 @@ void synthesize_basis_derivs_native(
                         const std::int64_t col = cols[c_orig];
                         if (col < 0 || static_cast<std::size_t>(col) >= jac_cols) return;
                         const std::size_t cu = static_cast<std::size_t>(col);
-                        const double* __restrict__ dI_row = dI_mat + c_orig * n_refl;
+                        const double sw_single = single_refl_w[c_orig];
                         std::size_t m_min = n_out;
                         std::size_t m_max = 0;
-                        y_sp.assign(n_out, 0.0);
-                        for (std::size_t ri = 0; ri < n_refl; ++ri) {
-                            const double w = dI_row[ri];
-                            if (w == 0.0) continue;
+                        if (sw_single != 0.0) {
+                            const std::size_t ri = single_refl_idx[c_orig];
                             const std::size_t sb = rs_offs[ri], se = rs_offs[ri + 1];
+                            if (se == sb + 1) {
+                                const std::size_t s = rs_ids[sb];
+                                const std::size_t m0 = s_mlo_p[s];
+                                const std::size_t m1 = s_mhi_p[s];
+                                if (m1 > m0) {
+                                    const double* __restrict__ wp = wphi_p + s_woff_p[s];
+                                    const double scale_sw = sign * sw_single;
+                                    if (accumulate) {
+                                        for (std::size_t r = m0; r < m1; ++r) {
+                                            jac_data[(static_cast<std::size_t>(row_lo) + r) * jac_cols + cu] += scale_sw * wp[r - m0];
+                                        }
+                                    } else {
+                                        for (std::size_t r = 0; r < m0; ++r) {
+                                            jac_data[(static_cast<std::size_t>(row_lo) + r) * jac_cols + cu] = 0.0;
+                                        }
+                                        for (std::size_t r = m0; r < m1; ++r) {
+                                            jac_data[(static_cast<std::size_t>(row_lo) + r) * jac_cols + cu] = scale_sw * wp[r - m0];
+                                        }
+                                        for (std::size_t r = m1; r < n_out; ++r) {
+                                            jac_data[(static_cast<std::size_t>(row_lo) + r) * jac_cols + cu] = 0.0;
+                                        }
+                                    }
+                                    return;
+                                }
+                            }
+                            y_sp.assign(n_out, 0.0);
                             for (std::size_t si = sb; si < se; ++si) {
                                 const std::size_t s = rs_ids[si];
                                 const std::size_t m0 = s_mlo_p[s];
@@ -636,7 +676,27 @@ void synthesize_basis_derivs_native(
                                 const double* __restrict__ wp = wphi_p + s_woff_p[s];
                                 double* __restrict__ dst = y_sp.data() + m0;
                                 const std::size_t mlen = m1 - m0;
-                                for (std::size_t q = 0; q < mlen; ++q) dst[q] += w * wp[q];
+                                for (std::size_t q = 0; q < mlen; ++q) dst[q] += sw_single * wp[q];
+                            }
+                        } else {
+                            const double* __restrict__ dI_row = dI_mat + c_orig * n_refl;
+                            y_sp.assign(n_out, 0.0);
+                            for (std::size_t ri = 0; ri < n_refl; ++ri) {
+                                const double w = dI_row[ri];
+                                if (w == 0.0) continue;
+                                const std::size_t sb = rs_offs[ri], se = rs_offs[ri + 1];
+                                for (std::size_t si = sb; si < se; ++si) {
+                                    const std::size_t s = rs_ids[si];
+                                    const std::size_t m0 = s_mlo_p[s];
+                                    const std::size_t m1 = s_mhi_p[s];
+                                    if (m1 <= m0) continue;
+                                    if (m0 < m_min) m_min = m0;
+                                    if (m1 > m_max) m_max = m1;
+                                    const double* __restrict__ wp = wphi_p + s_woff_p[s];
+                                    double* __restrict__ dst = y_sp.data() + m0;
+                                    const std::size_t mlen = m1 - m0;
+                                    for (std::size_t q = 0; q < mlen; ++q) dst[q] += w * wp[q];
+                                }
                             }
                         }
                         if (accumulate) {

@@ -34,6 +34,8 @@ from crystra.inp.ast_nodes import (
     InpDocument,
     LamNode,
     ParamDef,
+    RestraintNode,
+    RigidNode,
 )
 from crystra.inp.expr import (
     BinaryOpNode,
@@ -53,7 +55,13 @@ from crystra.solver.problem import (
     SolverError,
     build_scoped_eval_context,
 )
-from crystra.solver.runner import RefinementResult, SessionContext, StructureResult, register_mode
+from crystra.solver.runner import (
+    RefinementResult,
+    SessionContext,
+    StructureResult,
+    emit_feature_warning,
+    register_mode,
+)
 from crystra.solver.sparse_a import read_a_matrix_file
 
 
@@ -834,7 +842,11 @@ def _build_cf_config(
     iters_val = int(iters_override) if iters_override is not None else int(solver_cfg.iters)
     if iters_val <= 0:
         iters_val = 1
-    seed_val = int(solver_cfg.seed) if solver_cfg.seed is not None else 12345
+    run_idx = int(getattr(doc, "_run_idx", 0) or 0)
+    if solver_cfg.seed is not None:
+        seed_val = int(solver_cfg.seed)
+    else:
+        seed_val = 12345 + run_idx
 
     # Output .Fc paths
     out_dir = eff_base or Path(".")
@@ -2171,11 +2183,11 @@ class ChargeFlippingEngine:
 
         for it in range(cfg.iters):
             if control_token is not None:
-                if hasattr(control_token, "wait_if_paused_and_check_continue"):
-                    if not control_token.wait_if_paused_and_check_continue():
-                        break
                 if getattr(control_token, "is_stopped", False):
                     break
+                if on_iteration is None and hasattr(control_token, "wait_if_paused_and_check_continue"):
+                    if not control_token.wait_if_paused_and_check_continue():
+                        break
 
             if use_native_cf and dom_cf is not None:
                 reuse_ctx.reserved["Iter"] = float(it)
@@ -2350,7 +2362,8 @@ class ChargeFlippingEngine:
 
                 history.append({"iter": float(it), "cycle": float(cycle), "r_factor": r1_cur, "best_r_factor": best_r1})
                 if on_iteration is not None:
-                    on_iteration(history[-1])
+                    if on_iteration(history[-1]) is False:
+                        break
 
                 break_cyc = False
                 if cfg.break_cycle_expr is not None:
@@ -2536,7 +2549,8 @@ class ChargeFlippingEngine:
 
             history.append({"iter": float(it), "cycle": float(cycle), "r_factor": r1_cur, "best_r_factor": best_r1})
             if on_iteration is not None:
-                on_iteration(history[-1])
+                if on_iteration(history[-1]) is False:
+                    break
 
             # 5. Extract new phases (+ optional weak-reflection phase shift & Tangent formula)
             phi_new = np.angle(e_calc_p1)
@@ -2803,6 +2817,45 @@ def validate_charge_flipping_inp(
 
 def handle_charge_flipping(session_ctx: SessionContext) -> RefinementResult:
     """Registered mode handler for standalone `charge_flipping` execution."""
+    cf_warnings: list[str] = []
+    doc = session_ctx.doc
+    cfg_s = session_ctx.config
+    if (
+        cfg_s.temperature_schedule
+        or cfg_s.temperature is not None
+        or cfg_s.auto_t
+        or cfg_s.continue_after_convergence
+    ):
+        emit_feature_warning(
+            cf_warnings,
+            "Simulated annealing / continue_after_convergence directives are unsupported in ChargeFlipping and were ignored.",
+        )
+    if any(isinstance(n, RigidNode) for n in doc.root.iter_subtree()):
+        emit_feature_warning(
+            cf_warnings,
+            "Rigid body (rigid) directives are unsupported in ChargeFlipping and were ignored.",
+        )
+    if any(isinstance(n, RestraintNode) for n in doc.root.iter_subtree()):
+        emit_feature_warning(
+            cf_warnings,
+            "Restraints / AI_Anti_Bump / Grs directives are unsupported in ChargeFlipping and were ignored.",
+        )
+    if cfg_s.do_errors or cfg_s.bootstrap_errors:
+        emit_feature_warning(
+            cf_warnings,
+            "Error estimation (do_errors/bootstrap_errors) is unsupported in ChargeFlipping and was ignored.",
+        )
+    if (
+        cfg_s.seed is not None
+        and cfg_s.num_runs is not None
+        and int(cfg_s.num_runs) > 1
+        and int(getattr(doc, "_run_idx", 0) or 0) == 0
+    ):
+        emit_feature_warning(
+            cf_warnings,
+            "Explicit fixed seed with num_runs > 1 repeats identical ChargeFlipping trajectories across runs.",
+        )
+
     validate_charge_flipping_inp(
         session_ctx.doc,
         base_dir=session_ctx.base_dir,
@@ -2931,6 +2984,7 @@ def handle_charge_flipping(session_ctx: SessionContext) -> RefinementResult:
         params=params_out,
         structures=[st_res],
         cf_result=cf_res,
+        messages=cf_warnings,
         mode="charge_flipping",
         extra_state=extra_state,
     )

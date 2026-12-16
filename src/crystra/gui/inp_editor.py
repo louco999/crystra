@@ -685,59 +685,60 @@ class InpCodeEditor(_GutterCodeEdit):
         try:
             old_lines = old_text.split("\n")
             new_lines = new_text.split("\n")
-            sm = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False)
-            opcodes = sm.get_opcodes()
-            if (
-                not old_text
-                or (
+            if not old_text or max(len(old_lines), len(new_lines)) > 2000:
+                cur.select(QTextCursor.SelectionType.Document)
+                cur.insertText(new_text)
+            else:
+                sm = difflib.SequenceMatcher(None, old_lines, new_lines, autojunk=False)
+                opcodes = sm.get_opcodes()
+                if (
                     len(opcodes) == 1
                     and opcodes[0][0] == "replace"
                     and opcodes[0][1] == 0
                     and opcodes[0][2] == len(old_lines)
-                )
-            ):
-                cur.select(QTextCursor.SelectionType.Document)
-                cur.insertText(new_text)
-            else:
-                for tag, i1, i2, j1, j2 in reversed(opcodes):
-                    if tag == "equal":
-                        continue
-                    if tag == "replace":
-                        b_start = doc.findBlockByNumber(i1)
-                        b_end = doc.findBlockByNumber(i2 - 1)
-                        start_pos = b_start.position()
-                        end_pos = b_end.position() + len(b_end.text())
-                        cur.setPosition(start_pos)
-                        cur.setPosition(end_pos, QTextCursor.MoveMode.KeepAnchor)
-                        cur.insertText("\n".join(new_lines[j1:j2]))
-                    elif tag == "insert":
-                        ins_text = "\n".join(new_lines[j1:j2])
-                        if i1 < len(old_lines):
-                            b = doc.findBlockByNumber(i1)
-                            cur.setPosition(b.position())
-                            cur.insertText(ins_text + "\n")
-                        else:
-                            b = doc.findBlockByNumber(max(0, len(old_lines) - 1))
-                            cur.setPosition(b.position() + len(b.text()))
-                            cur.insertText("\n" + ins_text)
-                    elif tag == "delete":
-                        if i1 == 0 and i2 == len(old_lines):
-                            cur.select(QTextCursor.SelectionType.Document)
-                            cur.removeSelectedText()
-                        elif i2 < len(old_lines):
-                            start_pos = doc.findBlockByNumber(i1).position()
-                            end_pos = doc.findBlockByNumber(i2).position()
+                ):
+                    cur.select(QTextCursor.SelectionType.Document)
+                    cur.insertText(new_text)
+                else:
+                    for tag, i1, i2, j1, j2 in reversed(opcodes):
+                        if tag == "equal":
+                            continue
+                        if tag == "replace":
+                            b_start = doc.findBlockByNumber(i1)
+                            b_end = doc.findBlockByNumber(i2 - 1)
+                            start_pos = b_start.position()
+                            end_pos = b_end.position() + len(b_end.text())
                             cur.setPosition(start_pos)
                             cur.setPosition(end_pos, QTextCursor.MoveMode.KeepAnchor)
-                            cur.removeSelectedText()
-                        else:
-                            b_prev = doc.findBlockByNumber(i1 - 1)
-                            b_last = doc.findBlockByNumber(i2 - 1)
-                            start_pos = b_prev.position() + len(b_prev.text())
-                            end_pos = b_last.position() + len(b_last.text())
-                            cur.setPosition(start_pos)
-                            cur.setPosition(end_pos, QTextCursor.MoveMode.KeepAnchor)
-                            cur.removeSelectedText()
+                            cur.insertText("\n".join(new_lines[j1:j2]))
+                        elif tag == "insert":
+                            ins_text = "\n".join(new_lines[j1:j2])
+                            if i1 < len(old_lines):
+                                b = doc.findBlockByNumber(i1)
+                                cur.setPosition(b.position())
+                                cur.insertText(ins_text + "\n")
+                            else:
+                                b = doc.findBlockByNumber(max(0, len(old_lines) - 1))
+                                cur.setPosition(b.position() + len(b.text()))
+                                cur.insertText("\n" + ins_text)
+                        elif tag == "delete":
+                            if i1 == 0 and i2 == len(old_lines):
+                                cur.select(QTextCursor.SelectionType.Document)
+                                cur.removeSelectedText()
+                            elif i2 < len(old_lines):
+                                start_pos = doc.findBlockByNumber(i1).position()
+                                end_pos = doc.findBlockByNumber(i2).position()
+                                cur.setPosition(start_pos)
+                                cur.setPosition(end_pos, QTextCursor.MoveMode.KeepAnchor)
+                                cur.removeSelectedText()
+                            else:
+                                b_prev = doc.findBlockByNumber(i1 - 1)
+                                b_last = doc.findBlockByNumber(i2 - 1)
+                                start_pos = b_prev.position() + len(b_prev.text())
+                                end_pos = b_last.position() + len(b_last.text())
+                                cur.setPosition(start_pos)
+                                cur.setPosition(end_pos, QTextCursor.MoveMode.KeepAnchor)
+                                cur.removeSelectedText()
         finally:
             cur.endEditBlock()
 

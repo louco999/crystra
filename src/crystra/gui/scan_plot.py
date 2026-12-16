@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 import numpy as np
 import pyqtgraph as pg
@@ -473,8 +473,13 @@ class ScanPlotWidget(QWidget):
             st.phase_name: st.phase_idx for st in result.structures if st.phase_name
         }
         self._phase_curves_raw.clear()
-        has_int_keys = any(isinstance(k, (int, np.integer)) for k in pat.phase_curves)
-        for raw_key, curve in pat.phase_curves.items():
+        pc_items = (
+            list(pat.phase_curves.items())
+            if isinstance(pat.phase_curves, Mapping)
+            else list(enumerate(pat.phase_curves or ()))
+        )
+        has_int_keys = any(isinstance(k, (int, np.integer)) for k, _ in pc_items)
+        for raw_key, curve in pc_items:
             if isinstance(raw_key, (int, np.integer)):
                 p_idx = int(raw_key)
             elif isinstance(raw_key, str) and raw_key.isdigit():

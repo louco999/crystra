@@ -718,24 +718,63 @@ class OccMergeCoordinator:
             id(self.sg),
             float(site_tol),
             tuple(site_node_indices),
-            tuple(sorted((int(k_o), float(v_o)) for k_o, v_o in occ_by_site.items())),
-            tuple((sm.xyz, sm.occupancies, sm.beq, sm.u6, sm.label, sm.species, sm.occ) for sm in site_models),
+            tuple(occ_by_site.items()),
+            tuple((sm.xyz, sm.occupancies, sm.beq, sm.u6, sm.label) for sm in site_models),
         )
         _exp_cache = getattr(self, "_expand_sf_cache", None)
         if _exp_cache is not None:
             _exp_hit = _exp_cache.get(_exp_ck)
             if _exp_hit is not None:
                 return list(_exp_hit[0]), list(_exp_hit[1])
+        _wyck_batch: np.ndarray | None = None
+        if len(site_models) >= 2:
+            _dom_wm = _get_native_domain()
+            if _dom_wm is not None and hasattr(_dom_wm, "site_multiplicities_batch_native"):
+                _sg_arrs_wm = getattr(self, "_cached_sg_arrays", None)
+                if _sg_arrs_wm is None:
+                    _sg_arrs_wm = _pack_sg_arrays(self.sg)
+                    try:
+                        self._cached_sg_arrays = _sg_arrs_wm  # type: ignore[attr-defined]
+                    except Exception:
+                        pass
+                _coords_wm = np.array([sm.xyz for sm in site_models], dtype=np.float64)
+                _wyck_batch = _dom_wm.site_multiplicities_batch_native(
+                    _sg_arrs_wm[0], _sg_arrs_wm[1], int(_sg_arrs_wm[2]), _coords_wm, float(site_tol)
+                )
+                if float(site_tol) == 1e-12:
+                    self._last_wyck_batch_map = (tuple(sm.xyz for sm in site_models), _wyck_batch)  # type: ignore[attr-defined]
+
+        _wm_cache = getattr(self, "_wyck_m_cache", None)
+        if _wm_cache is None:
+            _wm_cache = {}
+            try:
+                self._wyck_m_cache = _wm_cache  # type: ignore[attr-defined]
+            except Exception:
+                _wm_cache = None
+        elif len(_wm_cache) > 4096:
+            _wm_cache.clear()
         seen_merged_sites: set[int] = set()
 
-        for sm, s_idx in zip(site_models, site_node_indices):
+        for _sm_pos_om, (sm, s_idx) in enumerate(zip(site_models, site_node_indices)):
             if s_idx not in occ_by_site:
                 non_merged.append(sm)
                 continue
             is_first_for_site = s_idx not in seen_merged_sites
             seen_merged_sites.add(s_idx)
             occ_xyz = float(occ_by_site[s_idx])
-            wyck_m = max(1, site_multiplicity(self.sg, sm.xyz, tol=site_tol))
+            xyz_s = sm.xyz
+            wyck_m = -1
+            if _wyck_batch is not None:
+                wyck_m = int(_wyck_batch[_sm_pos_om])
+            if wyck_m <= 0:
+                if _wm_cache is not None:
+                    _wm_k = (float(xyz_s[0]), float(xyz_s[1]), float(xyz_s[2]), float(site_tol))
+                    wyck_m = _wm_cache.get(_wm_k, -1)
+                    if wyck_m <= 0:
+                        wyck_m = max(1, site_multiplicity(self.sg, xyz_s, tol=site_tol))
+                        _wm_cache[_wm_k] = wyck_m
+                else:
+                    wyck_m = max(1, site_multiplicity(self.sg, xyz_s, tol=site_tol))
             if wyck_m == n_ops and (not is_first_for_site or (len(sm.occupancies) == 1 and float(sm.occupancies[0][1]) == occ_xyz)):
                 merged_sf.append(sm)
                 continue
@@ -750,12 +789,12 @@ class OccMergeCoordinator:
                 for sp_idx, (sp, orig_occ) in enumerate(sm.occupancies)
             )
             merged_sf.append(
-                SiteModel(
-                    xyz=sm.xyz,
+                SiteModel._from_validated(
+                    xyz=(float(xyz_s[0]), float(xyz_s[1]), float(xyz_s[2])),
                     occupancies=new_occs,
-                    beq=sm.beq,
+                    beq=float(sm.beq),
                     u6=sm.u6,
-                    label=sm.label,
+                    label=str(sm.label),
                 )
             )
         if _exp_cache is None:

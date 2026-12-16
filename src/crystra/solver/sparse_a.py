@@ -401,10 +401,26 @@ def solve_sparse_a(
                 sys_eq_solve[idx_dec, idx_dec] = 1.0
             else:
                 sys_eq_solve = sys_eq
+            rhs_eq_n = float(np.linalg.norm(rhs_eq))
+            if lam > 0.0 and p >= 100:
+                try:
+                    c_fac, c_low = sp_linalg.cho_factor(sys_eq_solve, lower=True, check_finite=False)
+                    sol_eq_c = np.asarray(
+                        sp_linalg.cho_solve((c_fac, c_low), rhs_eq, check_finite=False),
+                        dtype=np.float64,
+                    )
+                    if np.all(np.isfinite(sol_eq_c)):
+                        res_eq_nc = float(np.linalg.norm(sys_eq @ sol_eq_c - rhs_eq))
+                        max_sol_eq_c = float(np.max(np.abs(sol_eq_c))) if sol_eq_c.size > 0 else 0.0
+                        if (rhs_eq_n <= 1e-30 or res_eq_nc <= 1e-10 * rhs_eq_n) and max_sol_eq_c <= 1e8 * max(1.0, rhs_eq_n):
+                            sol_cho = scale_d * sol_eq_c
+                            if np.all(np.isfinite(sol_cho)):
+                                return np.asarray(sol_cho, dtype=np.float64)
+                except Exception:
+                    pass
             lu, piv = sp_linalg.lu_factor(sys_eq_solve, check_finite=False)
             sol_eq = np.asarray(sp_linalg.lu_solve((lu, piv), rhs_eq, check_finite=False), dtype=np.float64)
             if np.all(np.isfinite(sol_eq)):
-                rhs_eq_n = float(np.linalg.norm(rhs_eq))
                 res_eq_n = float(np.linalg.norm(sys_eq @ sol_eq - rhs_eq))
                 max_sol_eq = float(np.max(np.abs(sol_eq))) if sol_eq.size > 0 else 0.0
                 if (rhs_eq_n <= 1e-30 or res_eq_n <= 1e-4 * rhs_eq_n) and max_sol_eq <= 1e8 * max(1.0, rhs_eq_n):

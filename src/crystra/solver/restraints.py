@@ -1846,25 +1846,49 @@ class RestraintSystem:
         _unref_pairs_m = _unref_meta[1]
         _unref_sig_p = tuple((pid_u, float(unref[idx_u].value)) for idx_u, pid_u in _unref_pairs_m) if _unref_pairs_m else ()
         _bp_tpl_cache = getattr(bundle, "_cached_base_prm_tpl", None)
-        if (
-            _bp_tpl_cache is not None
-            and not extra_id_vals
-            and _bp_tpl_cache[0] == _unref_sig_p
-        ):
+        if _bp_tpl_cache is not None and _bp_tpl_cache[0] == _unref_sig_p:
             base_prms = _bp_tpl_cache[1].copy()
+            if extra_id_vals:
+                _pid_slots = getattr(bundle, "_cached_pid_to_base_slots", None)
+                if _pid_slots is None:
+                    _pid_slots: dict[int, list[int]] = {}
+                    for _sl_i, (_pid_s, _nm_s, _al_s, _iv_s, _ai_s) in enumerate(bundle.base_prm_specs):
+                        _pid_slots.setdefault(int(_pid_s), []).append(_sl_i)
+                    try:
+                        setattr(bundle, "_cached_pid_to_base_slots", _pid_slots)
+                    except Exception:
+                        pass
+                for _epid, _eval_p in extra_id_vals.items():
+                    _sls = _pid_slots.get(int(_epid))
+                    if _sls:
+                        _fv_e = float(_eval_p)
+                        for _sl_e in _sls:
+                            base_prms[_sl_e] = _fv_e
         else:
             base_prms = np.empty(len(bundle.base_prm_specs), dtype=np.float64)
             unref_by_pid = {pid_u: val_u for pid_u, val_u in _unref_sig_p}
             for slot, (pid, _nm, _allow, init_v, _ai) in enumerate(bundle.base_prm_specs):
-                if extra_id_vals and pid in extra_id_vals:
-                    base_prms[slot] = float(extra_id_vals[pid])
-                else:
-                    base_prms[slot] = unref_by_pid.get(pid, init_v)
-            if not extra_id_vals:
-                try:
-                    setattr(bundle, "_cached_base_prm_tpl", (_unref_sig_p, base_prms.copy()))
-                except Exception:
-                    pass
+                base_prms[slot] = unref_by_pid.get(pid, init_v)
+            try:
+                setattr(bundle, "_cached_base_prm_tpl", (_unref_sig_p, base_prms.copy()))
+            except Exception:
+                pass
+            if extra_id_vals:
+                _pid_slots = getattr(bundle, "_cached_pid_to_base_slots", None)
+                if _pid_slots is None:
+                    _pid_slots = {}
+                    for _sl_i, (_pid_s, _nm_s, _al_s, _iv_s, _ai_s) in enumerate(bundle.base_prm_specs):
+                        _pid_slots.setdefault(int(_pid_s), []).append(_sl_i)
+                    try:
+                        setattr(bundle, "_cached_pid_to_base_slots", _pid_slots)
+                    except Exception:
+                        pass
+                for _epid, _eval_p in extra_id_vals.items():
+                    _sls = _pid_slots.get(int(_epid))
+                    if _sls:
+                        _fv_e = float(_eval_p)
+                        for _sl_e in _sls:
+                            base_prms[_sl_e] = _fv_e
         act_slots = bundle.active_to_base_slot
         if act_slots.size > 0:
             _act_slot_mode = getattr(bundle, "_cached_act_slot_mode", None)
@@ -1913,30 +1937,53 @@ class RestraintSystem:
 
         def_res = getattr(self._bound_problem, "default_reserved", None)
         live_res = getattr(self._bound_problem, "_live_solver_reserved", None)
-        _rs_tpl_cache = getattr(bundle, "_cached_rs_pack_tpl", None)
-        _live_sig_p = tuple(sorted((str(k), float(v)) for k, v in live_res.items())) if live_res else ()
-        if not per_phase_cell_res:
-            _pcell_sig_p: Any = ()
-        elif len(per_phase_cell_res) == 1:
-            _pk_0, _pv_0 = next(iter(per_phase_cell_res.items()))
-            _pcell_sig_p = (int(_pk_0), id(_pv_0), float(_pv_0.get("a", 0.0)), float(_pv_0.get("b", 0.0)), float(_pv_0.get("c", 0.0)))
-        else:
-            _pcell_sig_p = tuple((int(pk), tuple(sorted(pv.items()))) for pk, pv in sorted(per_phase_cell_res.items()))
-        _pnv_sig_p = (
-            tuple((int(pk), tuple(sorted(pv.items()))) for pk, pv in sorted(per_phase_named_vals.items()))
-            if per_phase_named_vals
-            else ()
-        )
-        _env_sig_p = (
-            _live_sig_p,
-            _pcell_sig_p,
-            tuple(sorted(extra_named_vals.items())) if extra_named_vals else (),
-            _pnv_sig_p,
-            id(def_res),
-            id(self._bound_reserved),
-        )
-        if _rs_tpl_cache is not None and _rs_tpl_cache[0] == _env_sig_p:
-            return base_prms, _rs_tpl_cache[1], _rs_tpl_cache[2]
+        _env_sig_p: Any = None
+        if not per_phase_named_vals and not extra_named_vals:
+            _rs_tpl_cache = getattr(bundle, "_cached_rs_pack_tpl", None)
+            _live_sig_p = tuple(sorted((str(k), float(v)) for k, v in live_res.items())) if live_res else ()
+            if not per_phase_cell_res:
+                _pcell_sig_p: Any = ()
+            elif len(per_phase_cell_res) == 1:
+                _pk_0, _pv_0 = next(iter(per_phase_cell_res.items()))
+                _pcell_sig_p = (int(_pk_0), id(_pv_0), float(_pv_0.get("a", 0.0)), float(_pv_0.get("b", 0.0)), float(_pv_0.get("c", 0.0)))
+            else:
+                _pcell_sig_p = tuple((int(pk), tuple(sorted(pv.items()))) for pk, pv in sorted(per_phase_cell_res.items()))
+            _env_sig_p = (
+                _live_sig_p,
+                _pcell_sig_p,
+                id(def_res),
+                id(self._bound_reserved),
+            )
+            if _rs_tpl_cache is not None and _rs_tpl_cache[0] == _env_sig_p:
+                return base_prms, _rs_tpl_cache[1], _rs_tpl_cache[2]
+
+        _all_empty_res = getattr(bundle, "_all_empty_res_specs_flag", None)
+        if _all_empty_res is None:
+            _fu_list_c = getattr(bundle, "factored_ufns", ())
+            _all_empty_res = (
+                all(not sp for sp in bundle.res_scalar_specs_per_term)
+                and all(not fu.compiled_expr.res_scalar_specs for fu in _fu_list_c)
+            )
+            try:
+                setattr(bundle, "_all_empty_res_specs_flag", _all_empty_res)
+            except Exception:
+                pass
+        if _all_empty_res:
+            _empty_rs_list = getattr(bundle, "_cached_empty_rs_list", None)
+            if _empty_rs_list is None:
+                _empty_f64 = getattr(bundle, "_empty_rs_f64", None)
+                if _empty_f64 is None:
+                    _empty_f64 = np.empty(0, dtype=np.float64)
+                    try:
+                        setattr(bundle, "_empty_rs_f64", _empty_f64)
+                    except Exception:
+                        pass
+                _empty_rs_list = [_empty_f64] * len(bundle.res_scalar_specs_per_term)
+                try:
+                    setattr(bundle, "_cached_empty_rs_list", _empty_rs_list)
+                except Exception:
+                    pass
+            return base_prms, _empty_rs_list, []
 
         scope_res_maps: list[dict[str, float]] = []
         _base_scope_rm_cache = getattr(self, "_base_scope_rm_cache", None)
@@ -2010,7 +2057,7 @@ class RestraintSystem:
                         else:
                             vals_t.append(0.0)
                 rs_list.append(np.asarray(vals_t, dtype=np.float64))
-        if not per_phase_named_vals and not extra_named_vals:
+        if _env_sig_p is not None:
             try:
                 setattr(bundle, "_cached_rs_pack_tpl", (_env_sig_p, rs_list, scope_res_maps))
             except Exception:
@@ -3823,21 +3870,24 @@ class RestraintSystem:
                         fu_base[slot] = float(extra_id_vals[pid])
                     else:
                         fu_base[slot] = unref_by_pid.get(pid, init_v)
-                sc_fu = bundle.unique_scopes[fu.scope_idx]
-                rm_fu = scope_res_maps[fu.scope_idx]
-                fu_rs_vals: list[float] = []
-                for _knd, k in comp_f.res_scalar_specs:
-                    if k in rm_fu:
-                        fu_rs_vals.append(float(rm_fu[k]))
-                    else:
-                        found_f = self.doc._find_attr_on_scope(k, sc_fu)
-                        if isinstance(found_f, (int, float)) and not isinstance(found_f, bool):
-                            fu_rs_vals.append(float(found_f))
-                        elif found_f is not None:
-                            return None
+                if not comp_f.res_scalar_specs:
+                    fu_rs = np.empty(0, dtype=np.float64)
+                else:
+                    sc_fu = bundle.unique_scopes[fu.scope_idx]
+                    rm_fu = scope_res_maps[fu.scope_idx]
+                    fu_rs_vals: list[float] = []
+                    for _knd, k in comp_f.res_scalar_specs:
+                        if k in rm_fu:
+                            fu_rs_vals.append(float(rm_fu[k]))
                         else:
-                            fu_rs_vals.append(0.0)
-                fu_rs = np.asarray(fu_rs_vals, dtype=np.float64)
+                            found_f = self.doc._find_attr_on_scope(k, sc_fu)
+                            if isinstance(found_f, (int, float)) and not isinstance(found_f, bool):
+                                fu_rs_vals.append(float(found_f))
+                            elif found_f is not None:
+                                return None
+                            else:
+                                fu_rs_vals.append(0.0)
+                    fu_rs = np.asarray(fu_rs_vals, dtype=np.float64)
                 n_u = int(fu.arg_arrays[0].size)
                 u_vals = np.empty(n_u, dtype=np.float64)
                 u_jac: np.ndarray | None = None

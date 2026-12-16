@@ -1933,6 +1933,11 @@ class SingleCrystalEngine:
                 )
         restraint_sys = RestraintSystem.from_ast(doc, phase_refs)
 
+        pattern_meta = [
+            (rt.xdd_idx, lo, hi, np.arange(hi - lo, dtype=np.float64))
+            for rt, (lo, hi) in zip(runtimes, rt_offsets)
+            if hi > lo
+        ]
         problem = OptimizationProblem(
             active_specs,
             _eval_residuals,
@@ -1945,12 +1950,23 @@ class SingleCrystalEngine:
             unrefined_params=unrefined_specs,
             callbacks=callbacks_map,
             default_reserved=default_reserved,
+            pattern_plot_meta=pattern_meta,
         )
         if restraint_sys.has_any_terms:
             restraint_sys.bind_to_problem(problem)
 
         if control_token is not None:
             problem.should_stop = lambda tok=control_token: bool(tok.is_stopped)
+            orig_apply = problem.apply_updates_and_check_stop
+
+            def _wrapped_apply(th: np.ndarray, prev_th: np.ndarray, reserved: Any = None, rng: Any = None):
+                new_th, stop_req, reason = orig_apply(th, prev_th, reserved=reserved, rng=rng)
+                if control_token.consume_break_cycle():
+                    problem.last_break_cycle_requested = True
+                    reason = reason or "break_cycle"
+                return new_th, stop_req, reason
+
+            problem.apply_updates_and_check_stop = _wrapped_apply  # type: ignore[method-assign]
 
         if (
             cfg.auto_t

@@ -769,24 +769,33 @@ def site_multiplicity(
             _sg_mcache[_mk] = _res_m
             return _res_m
         if _rt_non_eye is not None:
-            _gen = True
+            _m_hi = max(4.0 * tol, 1e-6) if tol < 0.25 else tol
+            _n_stab = 1
+            _ambig = False
             for r00, r01, r02, t0, r10, r11, r12, t1, r20, r21, r22, t2 in _rt_non_eye:
                 d0 = r00 * _w0 + r01 * _w1 + r02 * _w2 + t0 - _w0
                 d0 -= round(d0)
-                if abs(d0) < tol:
+                ad0 = abs(d0)
+                if ad0 <= _m_hi:
                     d1 = r10 * _w0 + r11 * _w1 + r12 * _w2 + t1 - _w1
                     d1 -= round(d1)
-                    if abs(d1) < tol:
+                    ad1 = abs(d1)
+                    if ad1 <= _m_hi:
                         d2 = r20 * _w0 + r21 * _w1 + r22 * _w2 + t2 - _w2
                         d2 -= round(d2)
-                        if abs(d2) < tol:
-                            _gen = False
-                            break
-            if _gen:
+                        ad2 = abs(d2)
+                        if ad2 <= _m_hi:
+                            if ad0 < tol and ad1 < tol and ad2 < tol:
+                                _n_stab += 1
+                            else:
+                                _ambig = True
+                                break
+            if not _ambig and (n_ops % _n_stab) == 0:
+                _res_m = n_ops // _n_stab
                 if len(_sg_mcache) > 4096:
                     _sg_mcache.clear()
-                _sg_mcache[_mk] = n_ops
-                return n_ops
+                _sg_mcache[_mk] = _res_m
+                return _res_m
         if n_ops > 0 and eye_idx >= 0:
             x_wrapped = np.array((_w0, _w1, _w2), dtype=np.float64)
             sym_pos = (r_stack @ x_wrapped) + t_stack

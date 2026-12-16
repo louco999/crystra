@@ -5,6 +5,7 @@
    from scrambled starting positions using Auto_T(4)!
 */
 r_wp 0.0
+' Tip: comment out iters (prefix with ') in the GUI for continuous SA until you press Stop (F8)
 iters 360
 seed 42
 Auto_T(5)

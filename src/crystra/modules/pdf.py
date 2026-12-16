@@ -68,7 +68,7 @@ from crystra.crystal.hkl import UnitCell
 from crystra.crystal.scattering import AtomAnomOverride, ScatteringFactorProvider
 from crystra.crystal.structure_factor import SiteModel
 from crystra.crystal.symmetry import SpaceGroup
-from crystra.crystal.wyckoff import constrain_site
+from crystra.crystal.wyckoff import constrain_site, site_multiplicity
 
 _PDF_CONSTRAIN_SITE_CACHE: dict[tuple[int, str, int, tuple[float, float, float], float], Any] = {}
 
@@ -102,6 +102,7 @@ from crystra.inp.ast_nodes import (
     ExprNode,
     InpDocument,
     ParamDef,
+    RestraintNode,
     RigidNode,
     ScopedExprNode,
     SiteNode,
@@ -159,6 +160,7 @@ from crystra.solver.runner import (
     RefinementResult,
     SessionContext,
     StructureResult,
+    emit_feature_warning,
     register_mode,
 )
 from crystra.solver.sa import run_simulated_annealing
@@ -1835,7 +1837,7 @@ def evaluate_pdf_gr(
             n_at_est = _est_cache.get(_est_key) if _est_cache is not None else None
             if n_at_est is None:
                 n_at_est = sum(
-                    len(_constrain_site_cached(sg, sm.xyz, tol=(1e-12 if idx in unmerged_sites else 1e-6)).orbit)
+                    site_multiplicity(sg, sm.xyz, tol=(1e-12 if idx in unmerged_sites else 1e-6))
                     for idx, sm in enumerate(sites)
                 )
                 if _est_cache is not None:
@@ -3502,9 +3504,28 @@ class PdfGenerator:
         doc: InpDocument,
         *,
         base_dir: Path | None = None,
+        config: SolverConfig | None = None,
     ) -> tuple[PdfResult, RefinementResult]:
         validate_pdf_inp(doc, base_dir=base_dir, data_reg=self.data_reg)
         safe_eval_ast_params(doc)
+
+        gen_warnings: list[str] = []
+        cfg = config if config is not None else SolverConfig.from_inp(doc)
+        if cfg.temperature_schedule or cfg.temperature is not None or cfg.auto_t:
+            emit_feature_warning(
+                gen_warnings,
+                "Simulated annealing (temperature/Auto_T) is unsupported in pdf_generate and was ignored.",
+            )
+        if any(isinstance(n, RestraintNode) for n in doc.root.iter_subtree()):
+            emit_feature_warning(
+                gen_warnings,
+                "Restraints / penalties are unsupported in pdf_generate and were ignored.",
+            )
+        if cfg.do_errors or cfg.bootstrap_errors:
+            emit_feature_warning(
+                gen_warnings,
+                "Error estimation (do_errors/bootstrap_errors) is unsupported in pdf_generate and was ignored.",
+            )
 
         target_xdds: list[AstNode] = list(doc.xdds) if doc.xdds else [doc.root]
         if not doc.xdds and "yobs_eqn" in doc.root.attrs:
@@ -3563,6 +3584,26 @@ class PdfGenerator:
                     sites = _extract_site_models(snode, doc, state=None, cell=cell, rs_mm=173.0, rp_mm=173.0, lam_a=xctx.lam_a)
                     if not sites:
                         raise PdfError("PDF structure phase has no atomic sites.")
+                    rpos_gen: dict[str, Any] = {}
+                    if p_spec.rigid_coord is not None:
+                        rpos_gen = p_spec.rigid_coord.resolve_site_positions(ev_ctx, cell=cell)
+                        if rpos_gen:
+                            resolved_sites: list[SiteModel] = []
+                            for sm in sites:
+                                if sm.label in rpos_gen:
+                                    xr = tuple(float(v) for v in rpos_gen[sm.label])
+                                    resolved_sites.append(
+                                        SiteModel(
+                                            xyz=(xr[0], xr[1], xr[2]),
+                                            occupancies=sm.occupancies,
+                                            beq=sm.beq,
+                                            u6=sm.u6,
+                                            label=sm.label,
+                                        )
+                                    )
+                                else:
+                                    resolved_sites.append(sm)
+                            sites = tuple(resolved_sites)
                     site_nodes = [ch for ch in snode.children if isinstance(ch, SiteNode)]
                     site_labels = [sn.site_name for sn in site_nodes] if len(site_nodes) == len(sites) else [sm.label for sm in sites]
                     site_beqs = _resolve_site_beq_params(doc, snode) if len(site_nodes) == len(sites) else []
@@ -3625,6 +3666,14 @@ class PdfGenerator:
 
                     empty_sr = SolveResult(theta=np.empty(0, dtype=np.float64), converged=True, iters_run=0)
                     atoms_list = _build_site_atoms_list(snode, None, p_spec.sg, cell, empty_sr, id_vals, doc=doc)
+                    if rpos_gen:
+                        for ad in atoms_list:
+                            lbl_a = str(ad.get("site") or ad.get("site_name") or ad.get("name") or "")
+                            if lbl_a in rpos_gen:
+                                xr_a = rpos_gen[lbl_a]
+                                ad["x"] = float(xr_a[0])
+                                ad["y"] = float(xr_a[1])
+                                ad["z"] = float(xr_a[2])
                     structures_out.append(
                         StructureResult(
                             phase_idx=global_p_idx,
@@ -3749,6 +3798,7 @@ class PdfGenerator:
             mode="pdf",
             patterns=patterns_out,
             structures=structures_out,
+            messages=gen_warnings,
         )
         ref_res.extra_state["pdf_result"] = pdf_res
         if pdf_info_blocks:
@@ -5008,20 +5058,34 @@ class PdfRefiner:
                                     _sg_non_id_rt = (np.stack(_r_ni, axis=0), np.stack(_t_ni, axis=0))
                                 _rbs_cache["_sg_non_id_rt"] = (sg_obj.hm_symbol, len(sg_obj.ops), _sg_non_id_rt)
 
+                        class _FastMultOnly:
+                            __slots__ = ("multiplicity",)
+                            def __init__(self, m: int) -> None:
+                                self.multiplicity = m
+
+                        _gen_cs0_obj = _FastMultOnly(len(sg_obj.ops))
+
                         def _get_cs0_and_min_sym(s_idx_c: int, xyz_c: tuple[float, float, float], tol_c: float) -> tuple[Any, float]:
                             _xyz_t = (float(xyz_c[0]), float(xyz_c[1]), float(xyz_c[2]))
                             _ck = (id(sg_obj), _xyz_t, tol_c)
                             _hit = _cs0_cache.get(_ck)
                             if _hit is not None:
                                 return _hit
-                            cs0_v = _constrain_site_cached(sg_obj, _xyz_t, tol=tol_c)
                             min_d_sym = 0.0
-                            if _sg_non_id_rt is not None and cs0_v.multiplicity == len(sg_obj.ops):
+                            if _sg_non_id_rt is not None:
                                 _xa = np.asarray(_xyz_t, dtype=np.float64)
                                 _diffs_s = (_sg_non_id_rt[0] @ _xa + _sg_non_id_rt[1]) - _xa[None, :]
                                 _diffs_s -= np.round(_diffs_s)
                                 min_d_sym = float(np.min(np.max(np.abs(_diffs_s), axis=1)))
-                            _res_c = (cs0_v, min_d_sym)
+                                if min_d_sym > 2.5 * tol_c:
+                                    _res_c = (_gen_cs0_obj, min_d_sym)
+                                    _cs0_cache[_ck] = _res_c
+                                    return _res_c
+                            if s_idx_c in _merged_idx_set:
+                                cs0_v: Any = _FastMultOnly(site_multiplicity(sg_obj, _xyz_t, tol=tol_c))
+                            else:
+                                cs0_v = _constrain_site_cached(sg_obj, _xyz_t, tol=tol_c)
+                            _res_c = (cs0_v, min_d_sym if cs0_v.multiplicity == len(sg_obj.ops) else 0.0)
                             _cs0_cache[_ck] = _res_c
                             return _res_c
 
@@ -5137,8 +5201,13 @@ class PdfRefiner:
                                             imgs_a = (r_sa @ xp_proj) + t_sa
                                             mod_xyz = imgs_a - np.floor(imgs_a)
                                         else:
-                                            cs_p = _constrain_site_cached(sg_obj, xyz_p_trial, tol=tol_s_j)
-                                            mult_ok = (cs_p.multiplicity == cs_0.multiplicity)
+                                            if is_merged_si:
+                                                _mp_m = site_multiplicity(sg_obj, xyz_p_trial, tol=tol_s_j)
+                                                mult_ok = (_mp_m == cs_0.multiplicity)
+                                                cs_p = None
+                                            else:
+                                                cs_p = _constrain_site_cached(sg_obj, xyz_p_trial, tol=tol_s_j)
+                                                mult_ok = (cs_p.multiplicity == cs_0.multiplicity)
                                             if mult_ok:
                                                 xp_proj = (
                                                     np.asarray(xyz_p_trial, dtype=np.float64)
@@ -5150,6 +5219,8 @@ class PdfRefiner:
                                                 imgs_a = (r_sa @ xp_proj) + t_sa
                                                 mod_xyz = imgs_a - np.floor(imgs_a)
                                             else:
+                                                if cs_p is None:
+                                                    cs_p = _constrain_site_cached(sg_obj, xyz_p_trial, tol=tol_s_j)
                                                 xyz_n_trial = [float(xyz0[0]), float(xyz0[1]), float(xyz0[2])]
                                                 xyz_n_trial[ax_i] -= step
                                                 cs_n = _constrain_site_cached(sg_obj, xyz_n_trial, tol=tol_s_j)
@@ -5938,6 +6009,7 @@ class PdfRefiner:
         if restraint_sys is not None:
             restraint_sys.bind_to_problem(problem)
         if control_token is not None:
+            problem.should_stop = lambda tok=control_token: bool(tok.is_stopped)
             orig_apply = problem.apply_updates_and_check_stop
 
             def _wrapped_apply(th: np.ndarray, prev_th: np.ndarray, reserved: Any = None, rng: Any = None):
@@ -5997,7 +6069,7 @@ class PdfRefiner:
                     sigma=xp["sigma"],
                     weights=xp["weights"],
                     fit_mask=xp["fit_mask"],
-                    phase_curves=pcurves,
+                    phase_curves={ps.phase_idx: pc for ps, pc in zip(xdd_phase_specs[x_idx], pcurves)},
                     r_wp=float(st_x.r_wp),
                     r_p=float(st_x.r_p),
                     r_exp=float(st_x.r_exp),
@@ -6090,7 +6162,9 @@ def handle_pdf(session_ctx: SessionContext) -> RefinementResult:
         for n in doc.root.iter_subtree()
     )
     if has_pdf_gen and not has_pdf_data:
-        _pdf_res, ref_res = PdfGenerator(session_ctx.data_reg).run(doc, base_dir=session_ctx.base_dir)
+        _pdf_res, ref_res = PdfGenerator(session_ctx.data_reg).run(
+            doc, base_dir=session_ctx.base_dir, config=session_ctx.config
+        )
         return ref_res
 
     _pdf_res, ref_res = PdfRefiner(session_ctx.data_reg).run(

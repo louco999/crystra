@@ -1,4 +1,4 @@
-"""Release regression suite for Crystra v0.2.0.
+"""Release regression suite for Crystra v0.3.0.
 
 Verifies:
   1. Package version, CLI metadata, and CRYSTRA_DISABLE_NATIVE flag handling.
@@ -77,14 +77,14 @@ CATEGORIZED_EXAMPLES: list[tuple[str, str, float | None]] = [
 
 
 def test_version_and_cli_info() -> None:
-    assert crystra.__version__ == "0.2.0"
+    assert crystra.__version__ == "0.3.0"
     proc = subprocess.run(
         [sys.executable, "-m", "crystra", "--version"],
         capture_output=True,
         text=True,
         check=True,
     )
-    assert "0.2.0" in proc.stdout
+    assert "0.3.0" in proc.stdout
 
     info_proc = subprocess.run(
         [sys.executable, "-m", "crystra", "info"],
@@ -92,7 +92,7 @@ def test_version_and_cli_info() -> None:
         text=True,
         check=True,
     )
-    assert "Crystra 0.2.0" in info_proc.stdout
+    assert "Crystra 0.3.0" in info_proc.stdout
     assert "PDF" in info_proc.stdout
     assert "Charge Flipping" in info_proc.stdout
 
@@ -229,7 +229,7 @@ def test_gui_headless_smoke_and_example_menu() -> None:
 
     app, win = create_app()
     try:
-        assert "0.2.0" in win.windowTitle()
+        assert "0.3.0" in win.windowTitle()
         # Verify categorized File -> Open Example submenus exist (10 categories, 37 items)
         submenus = [act.menu() for act in win.menu_examples.actions() if act.menu() is not None]
         assert len(submenus) == 10

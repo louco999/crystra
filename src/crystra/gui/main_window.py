@@ -66,7 +66,7 @@ class MainWindow(QMainWindow):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Crystra 0.2.0 — Crystallographic Refinement & Analysis")
+        self.setWindowTitle("Crystra 0.3.0 — Crystallographic Refinement & Analysis")
         self.resize(1360, 860)
 
         self.state = ProjectState()
@@ -392,7 +392,7 @@ class MainWindow(QMainWindow):
         ):
             self.menu_file.addAction(act)
 
-        # Categorized bundled examples submenu for zero-CLI desktop users
+        # Categorized bundled examples submenu for zero-CLI desktop users (10 categories · 37 examples)
         self.menu_examples = self.menu_file.addMenu("Open Example")
         example_catalog = (
             ("01 Rietveld", (
@@ -1203,19 +1203,6 @@ class MainWindow(QMainWindow):
             self._update_fit_actions()
             return False
 
-        if self.state.current_inp_path is not None:
-            target = self.state.current_inp_path
-            try:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_text(text, encoding="utf-8")
-                self.inp_editor.document().setModified(False)
-            except OSError as exc:
-                self._log_error(f"Failed to auto-save INP before Send & Run ({target}): {exc}")
-                return False
-
-        if hasattr(self, "inp_editor_panel"):
-            self.inp_editor_panel.set_file_path(self.state.current_inp_path)
-
         cached = self._fresh_parsed
         already_synced = (
             cached is not None
@@ -1225,6 +1212,31 @@ class MainWindow(QMainWindow):
         )
         if not already_synced and not self.sync_inp_to_ui():
             return False
+
+        if self.state.current_inp_path is not None:
+            target = self.state.current_inp_path
+            needs_disk_write = bool(self.inp_editor.document().isModified())
+            if not needs_disk_write:
+                try:
+                    if not target.is_file():
+                        needs_disk_write = True
+                    else:
+                        disk_norm = target.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+                        needs_disk_write = (disk_norm != text)
+                except OSError:
+                    needs_disk_write = True
+            if needs_disk_write:
+                try:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    target.write_text(text, encoding="utf-8")
+                    self.inp_editor.document().setModified(False)
+                except OSError as exc:
+                    self._log_error(f"Failed to auto-save INP before Send & Run ({target}): {exc}")
+                    return False
+
+        if hasattr(self, "inp_editor_panel"):
+            self.inp_editor_panel.set_file_path(self.state.current_inp_path)
+
         self._start_worker(start_paused_step=False)
         return self.is_fitting
 
@@ -1295,12 +1307,13 @@ class MainWindow(QMainWindow):
             pass
         if getattr(self, "_is_closing", False) and hasattr(worker, "_session"):
             worker._session = None
-        worker.deleteLater()
+        try:
+            worker.deleteLater()
+        except RuntimeError:
+            pass
 
     def stop_fit(self) -> None:
         if self._worker is not None and (self._worker.isRunning() or self._worker_busy):
-            # First Stop press: gracefully stop and keep the best structure found so far (TOPAS SA UX).
-            # Second Stop press (if already stopping): hard-retire immediately.
             if not getattr(self, "_stopping_gracefully", False) and self._worker.isRunning():
                 self._stopping_gracefully = True
                 self._worker.stop(keep_best=True)
@@ -1422,6 +1435,8 @@ class MainWindow(QMainWindow):
             f"Refinement finished: Rwp={result.r_wp:.4f}% Rp={result.r_p:.4f}% "
             f"Rexp={result.r_exp:.4f}% GoF={result.gof:.4f} (iters={result.iters_run})"
         )
+        for msg in getattr(result, "messages", ()) or ():
+            self._log_warning(str(msg))
         for cb in self._result_callbacks:
             try:
                 cb(result)

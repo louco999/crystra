@@ -375,9 +375,8 @@ def run_simulated_annealing(
         _doc_has_occ_merge = _has_om_rec(problem.doc.root)
     _exact_auto_t_jac = bool(cfg.auto_t and _doc_has_occ_merge)
 
-    last_exact_jac = None if _exact_auto_t_jac else res0.extra_state.pop("_last_exact_jac", None)
-    if _exact_auto_t_jac:
-        res0.extra_state.pop("_last_exact_jac", None)
+    last_exact_jac = res0.extra_state.pop("_last_exact_jac", None)
+    _res0_eval_hint = res0.extra_state.pop("_last_eval", None)
     res0.extra_state.pop("_lam_final", None)
 
     cur_unrefined = [float(u.value) for u in problem.unrefined_params]
@@ -474,13 +473,30 @@ def run_simulated_annealing(
             and jac_hint[1].ndim == 2
             and jac_hint[1].shape[1] == p
             and jac_hint[1].shape[0] > 0
-            and (allow_approx_jac or np.allclose(jac_hint[0], th, rtol=1e-3, atol=1e-6))
+            and (
+                allow_approx_jac
+                or (
+                    np.array_equal(jac_hint[0], th)
+                    if _exact_auto_t_jac
+                    else np.allclose(jac_hint[0], th, rtol=1e-3, atol=1e-6)
+                )
+            )
         ):
-            j_th = jac_hint[1]
-            if eval_hint is not None and (allow_approx_jac or np.array_equal(eval_hint[0], th)) and eval_hint[1].shape[0] == j_th.shape[0]:
+            if eval_hint is not None and (allow_approx_jac or np.array_equal(eval_hint[0], th)) and eval_hint[1].shape[0] == jac_hint[1].shape[0]:
                 r_th = np.asarray(eval_hint[1], dtype=np.float64)
-            elif allow_approx_jac or np.array_equal(jac_hint[0], th):
+            elif allow_approx_jac or (not _exact_auto_t_jac and np.array_equal(jac_hint[0], th)):
                 r_th = np.asarray(jac_hint[2], dtype=np.float64)
+            elif _exact_auto_t_jac:
+                r_th = np.asarray(problem.eval_residuals(th), dtype=np.float64)
+            if (
+                not _exact_auto_t_jac
+                or (
+                    r_th is not None
+                    and r_th.shape[0] == jac_hint[2].shape[0]
+                    and np.array_equal(r_th, jac_hint[2])
+                )
+            ):
+                j_th = jac_hint[1]
         if r_th is None:
             r_th = np.asarray(problem.eval_residuals(th), dtype=np.float64)
         if r_th.size == 0:
@@ -527,7 +543,7 @@ def run_simulated_annealing(
         scale = np.where(col_norm_sq > 1e-24, gof_est / np.sqrt(np.maximum(col_norm_sq, 1e-24)), 0.0)
         return scale
 
-    esd_scale = _estimate_param_scale(cur_theta, jac_hint=last_exact_jac) if cfg.randomize_on_errors else None
+    esd_scale = _estimate_param_scale(cur_theta, jac_hint=last_exact_jac, eval_hint=_res0_eval_hint) if cfg.randomize_on_errors else None
     recent_basins: list[np.ndarray] = [cur_theta.copy()]
     revisit_boost = 1.0
 
@@ -666,9 +682,7 @@ def run_simulated_annealing(
             pre_cached_data=(y_obs_cached, bkg_cached, weights_cached),
         )
         last_eval_state = cyc_res.extra_state.pop("_last_eval", None)
-        last_exact_jac = None if _exact_auto_t_jac else cyc_res.extra_state.pop("_last_exact_jac", None)
-        if _exact_auto_t_jac:
-            cyc_res.extra_state.pop("_last_exact_jac", None)
+        last_exact_jac = cyc_res.extra_state.pop("_last_exact_jac", None)
         cyc_res.extra_state.pop("_lam_final", None)
         cycles_run += 1
         total_iters += cyc_res.iters_run
@@ -677,7 +691,6 @@ def run_simulated_annealing(
         all_history.extend(cyc_res.history)
         all_prm_history.extend(cyc_res.prm_history)
         all_rwp_history.extend(cyc_res.rwp_history[1:] if len(cyc_res.rwp_history) > 1 else [])
-        # Bound history arrays in unbounded interactive continuous SA so RAM stays O(1) forever
         if interactive_loop:
             if len(all_history) > 400:
                 del all_history[:-400]
@@ -887,9 +900,6 @@ def run_simulated_annealing(
             kp_override=final_kp,
         )
     except SolverCancelled:
-        # Graceful user Stop during continuous SA: preserve the exact global-best
-        # parameters so downstream `_finalize_refinement_result` (which clears
-        # `_should_stop`) evaluates and displays the best structure found so far.
         r_final = np.zeros(0, dtype=np.float64)
         w_final = np.zeros(0, dtype=np.float64)
         best_rwp_out = float(global_best_chi2_rwp if use_chi2_metric else global_best_rwp)
@@ -907,7 +917,7 @@ def run_simulated_annealing(
             weighted_dw=float(best_dw_out),
         )
 
-    # Post-SA error analysis (skip on graceful cancel for instant <50 ms Stop response)
+    # Post-SA error analysis (skip on graceful cancel for instant Stop response)
     err_res: ErrorAnalysisResult | None = None
     suppress_c_norm = False
     last_a_dense: np.ndarray | None = None

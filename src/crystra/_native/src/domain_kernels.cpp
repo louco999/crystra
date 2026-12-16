@@ -781,7 +781,7 @@ void run_sf_corr_impl(
             active_u.reserve(static_cast<std::size_t>(std::min<std::int64_t>(u_count, n_v)));
 
 #ifdef _OPENMP
-#pragma omp for schedule(dynamic, 4)
+#pragma omp for schedule(static)
 #endif
             for (std::int64_t q = 0; q < n_seq; ++q) {
                 active_u.clear();
@@ -8716,7 +8716,47 @@ nb::ndarray<nb::numpy, double, nb::ndim<2>, nb::c_contig> eval_pdf_streaming_sit
                                 }
                             } else {
                                 const double w_e0 = w0_dp * fwq0_dp, w_e1 = w0_dp * fwq1_dp;
-                                for (std::size_t cs = cs_beg; cs < cs_end; ++cs) {
+                                std::size_t cs = cs_beg;
+                                if (has_wq0_g) {
+                                    for (; cs + 4 <= cs_end; cs += 4) {
+                                        const bool last_blk = (cs + 4 == cs_end);
+                                        const PairColTarget& t0 = pct_ptr[cs + 0];
+                                        const PairColTarget& t1 = pct_ptr[cs + 1];
+                                        const PairColTarget& t2 = pct_ptr[cs + 2];
+                                        const PairColTarget& t3 = pct_ptr[cs + 3];
+                                        const double ddx0 = t0.ddx, ddy0 = t0.ddy, ddz0 = t0.ddz;
+                                        const double ddx1 = t1.ddx, ddy1 = t1.ddy, ddz1 = t1.ddz;
+                                        const double ddx2 = t2.ddx, ddy2 = t2.ddy, ddz2 = t2.ddz;
+                                        const double ddx3 = t3.ddx, ddy3 = t3.ddy, ddz3 = t3.ddz;
+                                        double* __restrict r0a = h_c0_cb + t0.col_k * b_span;
+                                        double* __restrict r0b = h_c1_cb + t0.col_k * b_span;
+                                        double* __restrict r1a = h_c0_cb + t1.col_k * b_span;
+                                        double* __restrict r1b = h_c1_cb + t1.col_k * b_span;
+                                        double* __restrict r2a = h_c0_cb + t2.col_k * b_span;
+                                        double* __restrict r2b = h_c1_cb + t2.col_k * b_span;
+                                        double* __restrict r3a = h_c0_cb + t3.col_k * b_span;
+                                        double* __restrict r3b = h_c1_cb + t3.col_k * b_span;
+                                        for (std::size_t bi = 0; bi < n_bo_l; ++bi) {
+                                            const std::size_t bo = bo_l_p[bi];
+                                            PwBinAcc& ba = pw_acc_p[bo];
+                                            const double bx = ba.x, by = ba.y, bz = ba.z;
+                                            const double df0 = bx * ddx0 + by * ddy0 + bz * ddz0;
+                                            const double df1 = bx * ddx1 + by * ddy1 + bz * ddz1;
+                                            const double df2 = bx * ddx2 + by * ddy2 + bz * ddz2;
+                                            const double df3 = bx * ddx3 + by * ddy3 + bz * ddz3;
+                                            const double a0 = w_e0 * df0, b0 = w_e1 * df0;
+                                            const double a1 = w_e0 * df1, b1 = w_e1 * df1;
+                                            const double a2 = w_e0 * df2, b2 = w_e1 * df2;
+                                            const double a3 = w_e0 * df3, b3 = w_e1 * df3;
+                                            r0a[bo] -= a0; r0a[bo + 1] += a0; r0b[bo] -= b0; r0b[bo + 1] += b0;
+                                            r1a[bo] -= a1; r1a[bo + 1] += a1; r1b[bo] -= b1; r1b[bo + 1] += b1;
+                                            r2a[bo] -= a2; r2a[bo + 1] += a2; r2b[bo] -= b2; r2b[bo + 1] += b2;
+                                            r3a[bo] -= a3; r3a[bo + 1] += a3; r3b[bo] -= b3; r3b[bo + 1] += b3;
+                                            if (last_blk) { ba.x = 0.0; ba.y = 0.0; ba.z = 0.0; }
+                                        }
+                                    }
+                                }
+                                for (; cs < cs_end; ++cs) {
                                     const PairColTarget& tgt = pct_ptr[cs];
                                     const double ddx = tgt.ddx, ddy = tgt.ddy, ddz = tgt.ddz;
                                     double* __restrict row0 = has_wq0_g ? (h_c0_cb + tgt.col_k * b_span) : nullptr;
@@ -12976,6 +13016,86 @@ eval_repulsion_pairs_batch_term_forces_native(
         e_out.data(), forces.data()
     );
     return std::make_tuple(e_out, forces, ok_flag);
+}
+
+nb::ndarray<nb::numpy, std::int64_t, nb::ndim<1>, nb::c_contig>
+site_multiplicities_batch_native(
+    const NbArray3DConst<double>& r_all_arr,
+    const NbArray2DConst<double>& t_all_arr,
+    std::int64_t id_g_idx,
+    const NbArray2DConst<double>& coords_arr,
+    double tol
+) {
+    const std::int64_t n_ops = static_cast<std::int64_t>(r_all_arr.shape(0));
+    const std::int64_t n_sites = static_cast<std::int64_t>(coords_arr.shape(0));
+    if (r_all_arr.shape(1) != 3 || r_all_arr.shape(2) != 3 ||
+        static_cast<std::int64_t>(t_all_arr.shape(0)) != n_ops || t_all_arr.shape(1) != 3 ||
+        coords_arr.shape(1) != 3) {
+        throw std::invalid_argument("site_multiplicities_batch_native: shape mismatch");
+    }
+    auto out_arr = make_numpy_1d<std::int64_t>(static_cast<std::size_t>(n_sites));
+    std::int64_t* out_p = out_arr.data();
+    const double* r_p = r_all_arr.data();
+    const double* t_p = t_all_arr.data();
+    const double* c_p = coords_arr.data();
+
+    if (n_ops <= 0 || id_g_idx < 0 || id_g_idx >= n_ops) {
+        for (std::int64_t s = 0; s < n_sites; ++s) out_p[s] = -1;
+        return out_arr;
+    }
+    if (n_ops == 1) {
+        for (std::int64_t s = 0; s < n_sites; ++s) out_p[s] = 1;
+        return out_arr;
+    }
+
+    constexpr double kSnapTol = 1e-11;
+    const double hi_snap = 1.0 - kSnapTol;
+    const double m_hi = (tol < 0.25) ? std::max(4.0 * tol, 1e-6) : tol;
+    auto wrap_snap = [&](double v) -> double {
+        double w = v - std::floor(v);
+        if (w < kSnapTol || w > hi_snap) return 0.0;
+        return w;
+    };
+
+    for (std::int64_t s = 0; s < n_sites; ++s) {
+        const double w0 = wrap_snap(c_p[s * 3 + 0]);
+        const double w1 = wrap_snap(c_p[s * 3 + 1]);
+        const double w2 = wrap_snap(c_p[s * 3 + 2]);
+        std::int64_t n_stab = 1;
+        bool ambig = false;
+        for (std::int64_t op = 0; op < n_ops; ++op) {
+            if (op == id_g_idx) continue;
+            const double* rm = r_p + op * 9;
+            const double* tv = t_p + op * 3;
+            double d0 = rm[0] * w0 + rm[1] * w1 + rm[2] * w2 + tv[0] - w0;
+            d0 -= std::round(d0);
+            const double ad0 = std::abs(d0);
+            if (ad0 <= m_hi) {
+                double d1 = rm[3] * w0 + rm[4] * w1 + rm[5] * w2 + tv[1] - w1;
+                d1 -= std::round(d1);
+                const double ad1 = std::abs(d1);
+                if (ad1 <= m_hi) {
+                    double d2 = rm[6] * w0 + rm[7] * w1 + rm[8] * w2 + tv[2] - w2;
+                    d2 -= std::round(d2);
+                    const double ad2 = std::abs(d2);
+                    if (ad2 <= m_hi) {
+                        if (ad0 < tol && ad1 < tol && ad2 < tol) {
+                            ++n_stab;
+                        } else {
+                            ambig = true;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        if (!ambig && (n_ops % n_stab) == 0) {
+            out_p[s] = n_ops / n_stab;
+        } else {
+            out_p[s] = -1;
+        }
+    }
+    return out_arr;
 }
 
 std::tuple<
@@ -17577,6 +17697,15 @@ void register_domain_kernels(nb::module_& m_domain) {
         nb::arg("pert_sites_arr").noconvert(),
         nb::arg("pert_axes_arr").noconvert(),
         nb::arg("pert_steps_arr").noconvert()
+    );
+    m_domain.def(
+        "site_multiplicities_batch_native",
+        &site_multiplicities_batch_native,
+        nb::arg("r_all").noconvert(),
+        nb::arg("t_all").noconvert(),
+        nb::arg("id_g_idx"),
+        nb::arg("coords").noconvert(),
+        nb::arg("tol") = 1e-4
     );
     m_domain.def(
         "compute_occ_merge_native",

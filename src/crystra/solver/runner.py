@@ -12,6 +12,7 @@ import sys
 import threading
 import time
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Optional, Protocol, Sequence
+import warnings
 
 import numpy as np
 
@@ -688,6 +689,7 @@ def _run_generic_fallback(session_ctx: SessionContext) -> RefinementResult:
             reason = reason or "break_cycle"
         return new_th, stop_req, reason
 
+    problem.should_stop = lambda tok=session_ctx.control_token: bool(tok.is_stopped)
     problem.apply_updates_and_check_stop = _wrapped_apply  # type: ignore[method-assign]
 
     if cfg.temperature_schedule or cfg.temperature is not None or cfg.auto_t:
@@ -1219,6 +1221,10 @@ class _SnapshotDispatcher:
     def animate_enabled(self) -> bool:
         return self._session.should_capture_pattern_snapshot()
 
+    @property
+    def needs_snapshots(self) -> bool:
+        return self._session.needs_iteration_snapshots()
+
     def __call__(self, snap: IterationSnapshot) -> bool | None:
         return self._session._on_iteration_snapshot(snap)
 
@@ -1330,6 +1336,9 @@ class RefinementSession:
     def set_animate_patterns(self, enabled: bool) -> None:
         self._animate_patterns = bool(enabled)
 
+    def needs_iteration_snapshots(self) -> bool:
+        return any(getattr(cb, "needs_snapshots", True) for cb in self._listeners)
+
     def should_capture_pattern_snapshot(self) -> bool:
         if not self._animate_patterns or not self._listeners:
             return False
@@ -1357,6 +1366,7 @@ class RefinementSession:
             ]
             self._last_pattern_emit_ts = time.monotonic()
 
+        _need_snap = self.needs_iteration_snapshots()
         ev = IterationEvent(
             cycle=int(snap.cycle),
             iteration=int(snap.iter),
@@ -1368,8 +1378,12 @@ class RefinementSession:
             lam=float(snap.marquardt_lambda),
             step_norm=float(snap.step_norm),
             accepted=bool(snap.accepted),
-            theta=np.asarray(snap.theta, dtype=np.float64) if snap.theta is not None else np.zeros(0, dtype=np.float64),
-            params_snapshot=dict(snap.params),
+            theta=(
+                (np.asarray(snap.theta, dtype=np.float64) if snap.theta is not None else np.zeros(0, dtype=np.float64))
+                if _need_snap
+                else np.empty(0, dtype=np.float64)
+            ),
+            params_snapshot=dict(snap.params) if _need_snap else {},
             patterns_snapshot=pats_snap,
             temperature=snap.temperature,
         )
@@ -1396,6 +1410,7 @@ class RefinementSession:
         prev_run_idx = getattr(self._doc, "_run_idx", 0)
         with self._state_lock:
             self._is_running = True
+        run_messages: list[str] = []
 
         try:
             cfg = SolverConfig.from_inp(self._doc)
@@ -1533,6 +1548,9 @@ class RefinementSession:
                         result = _run_generic_fallback(session_ctx)
 
                     result.mode = mode
+                    for _rm in getattr(result, "messages", ()) or ():
+                        if _rm not in run_messages:
+                            run_messages.append(_rm)
 
                     view = _out_writer._ResultView.from_raw(result)
                     phases = _out_writer._phase_nodes(self._doc)
@@ -1601,6 +1619,9 @@ class RefinementSession:
                     chi2_data=0.0,
                     mode=mode,
                 )
+            for _rm in run_messages:
+                if _rm not in result.messages:
+                    result.messages.append(_rm)
             with self._state_lock:
                 self._last_result = result
             return result
@@ -1620,6 +1641,7 @@ class RefinementSession:
                 gof=0.0,
                 chi2=0.0,
                 chi2_data=0.0,
+                messages=list(run_messages),
                 mode=mode,
             )
             with self._state_lock:
@@ -1863,13 +1885,11 @@ def clear_transient_session_caches() -> None:
     except Exception:
         pass
     try:
-        _clear_mod_attrs("crystra.physics.background", "_CHEB_BASIS_CACHE", "_USER_Y_INTERP_CACHE")
+        _clear_mod_attrs("crystra.physics.background", "_USER_Y_INTERP_CACHE")
         _clear_mod_attrs(
             "crystra.physics.texture",
             "_MD_BASE_CACHE",
             "_MD_COS2_CACHE",
-            "_LAUE_ORBIT_CACHE",
-            "_SH_BASIS_CACHE",
             "_SH_PARSED_TERMS_CACHE",
             "_SH_BYTES_CACHE",
             lock_name="_MD_CACHE_LOCK",
@@ -1896,12 +1916,6 @@ def clear_transient_session_caches() -> None:
     except Exception:
         pass
     try:
-        _clear_mod_attrs(
-            "crystra.crystal.hkl",
-            "_HKL_GEN_CACHE",
-            "_HKL_ORBIT_SUPERSET_CACHE",
-            lock_name="_HKL_GEN_CACHE_LOCK",
-        )
         _clear_mod_attrs("crystra.crystal.scattering", "_GLOBAL_RESOLVE_ATOM_CACHE")
     except Exception:
         pass
@@ -1912,28 +1926,10 @@ def clear_transient_session_caches() -> None:
             "_MAG_HKL_ORBIT_SUPERSET_CACHE",
             lock_name="_MAG_HKL_CACHE_LOCK",
         )
-        _clear_mod_attrs(
-            "crystra.modules.quant",
-            "_ATOMIC_WT_CACHE",
-            "_MAC_SPEC_CACHE",
-            "_PHASE_CHEM_CACHE",
-            "_SG_CACHE",
-            "_WYCKOFF_MULT_CACHE",
-        )
+        _clear_mod_attrs("crystra.modules.quant", "_PHASE_CHEM_CACHE")
         _clear_mod_attrs("crystra.modules.pdf", "_PDF_CONSTRAIN_SITE_CACHE")
         _clear_mod_attrs("crystra.modules.tof_laue_edxrd", "_EXPR_REF_NAME_CACHE")
         _clear_mod_attrs("crystra.modules._native_bridge", "_RPN_CACHE", lock_name="_RPN_CACHE_LOCK")
-    except Exception:
-        pass
-    try:
-        from crystra._native import get_core
-
-        _core_clr = get_core()
-        if _core_clr is not None:
-            if hasattr(_core_clr, "physics") and hasattr(_core_clr.physics, "clear_physics_caches"):
-                _core_clr.physics.clear_physics_caches()
-            if hasattr(_core_clr, "vm") and hasattr(_core_clr.vm, "clear_vm_caches"):
-                _core_clr.vm.clear_vm_caches()
     except Exception:
         pass
 
@@ -1969,6 +1965,13 @@ def run_inp(
         clear_transient_session_caches()
 
 
+def emit_feature_warning(messages: list[str], msg: str) -> None:
+    """Append an explicit capability/runtime warning to `messages` and emit a `UserWarning`."""
+    if msg not in messages:
+        messages.append(msg)
+    warnings.warn(msg, UserWarning, stacklevel=2)
+
+
 def run_file(
     inp_path: Path | str,
     **kwargs: Any,
@@ -1988,6 +1991,7 @@ __all__ = [
     "SessionContext",
     "StructureResult",
     "detect_mode",
+    "emit_feature_warning",
     "export_phase_cif",
     "export_phase_fcf",
     "export_phase_ticks",

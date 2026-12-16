@@ -18,6 +18,7 @@ from crystra.inp.ast_nodes import (
     HklIsNode,
     InpDocument,
     ParamDef,
+    RigidNode,
     StrNode,
     XddNode,
     XoIsNode,
@@ -94,6 +95,7 @@ from crystra.solver.runner import (
     RefinementResult,
     SessionContext,
     StructureResult,
+    emit_feature_warning,
     register_mode,
 )
 
@@ -2512,7 +2514,17 @@ def solve_fit_obj(
             ),
         )
 
+        fit_obj_warnings: list[str] = []
+        has_rigid_node = any(isinstance(n, RigidNode) for n in doc.root.iter_subtree())
+        has_str_node = any(isinstance(n, StrNode) and not n.is_dummy for n in doc.root.iter_subtree())
+        if has_rigid_node and not has_str_node:
+            emit_feature_warning(
+                fit_obj_warnings,
+                "Rigid body (rigid) directive found in fit_obj/yobs_eqn without a str phase and was ignored.",
+            )
+
         if control_token is not None:
+            prob.should_stop = lambda tok=control_token: bool(tok.is_stopped)
             orig_apply = prob.apply_updates_and_check_stop
 
             def _wrapped_apply(th: np.ndarray, prev_th: np.ndarray, reserved: Any = None, rng: Any = None):
@@ -2576,6 +2588,7 @@ def solve_fit_obj(
             solve_res,
             mode="fit_obj",
             patterns=patterns,
+            messages=fit_obj_warnings,
         )
         return solve_res, ref_res
     finally:
@@ -3611,6 +3624,7 @@ def solve_xo_is(
         )
 
         if control_token is not None:
+            problem.should_stop = lambda tok=control_token: bool(tok.is_stopped)
             orig_apply = problem.apply_updates_and_check_stop
 
             def _wrapped_apply(th: np.ndarray, prev_th: np.ndarray, reserved: Any = None, rng: Any = None):
@@ -3622,9 +3636,25 @@ def solve_xo_is(
 
             problem.apply_updates_and_check_stop = _wrapped_apply  # type: ignore[method-assign]
 
+        xo_warnings: list[str] = []
         if model.has_lebail_phases() and cfg.iters > 0:
+            if cfg.temperature_schedule or cfg.temperature is not None or cfg.auto_t:
+                emit_feature_warning(
+                    xo_warnings,
+                    "Simulated annealing (temperature/Auto_T) is unsupported with interleaved Le Bail refinement and was skipped.",
+                )
+            if cfg.continue_after_convergence:
+                emit_feature_warning(
+                    xo_warnings,
+                    "continue_after_convergence is unsupported in interleaved Le Bail refinement and was ignored.",
+                )
             solve_res = _run_lebail_interleaved(
-                model, problem, cfg_solve, on_iteration=on_iteration, control_token=control_token
+                model,
+                problem,
+                cfg_solve,
+                on_iteration=on_iteration,
+                control_token=control_token,
+                messages_out=xo_warnings,
             )
         elif cfg.temperature_schedule or cfg.temperature is not None or cfg.auto_t:
             from crystra.solver.sa import run_simulated_annealing
@@ -3634,6 +3664,9 @@ def solve_xo_is(
             solve_res = run_lm(problem, cfg_solve, on_iteration=on_iteration)
 
         ref_res = _finalize_refinement_result(model, solve_res, mode="xo_is", base_dir=base_dir)
+        for _w_msg in xo_warnings:
+            if _w_msg not in ref_res.messages:
+                ref_res.messages.append(_w_msg)
         _populate_xo_is_reflections_and_areas(doc, model, solve_res, ref_res)
         return solve_res, ref_res
     finally:

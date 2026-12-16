@@ -363,6 +363,87 @@ def compute_bootstrap_errors(
     samples = np.empty((int(n_samples), p), dtype=np.float64)
     sigma_pts = np.where(w_safe > 0.0, 1.0 / np.sqrt(np.maximum(w_safe, 1e-30)), 0.0)
 
+    cur_w_boot: list[np.ndarray] = [w_safe]
+    cur_cnt_arr: list[np.ndarray | None] = [None]
+    cur_delta_r: list[np.ndarray | None] = [None]
+    use_exact_jac = [False]
+
+    def _res_boot(th: np.ndarray) -> np.ndarray:
+        r_orig = r_opt if np.array_equal(th, th_opt) else np.asarray(problem.eval_residuals(th), dtype=np.float64)
+        dr = cur_delta_r[0]
+        if dr is not None:
+            return r_orig + dr
+        return r_orig
+
+    ew_theta_boot = None
+    if problem.eval_weights_for_theta is not None:
+        orig_ew_theta = problem.eval_weights_for_theta
+
+        def _ew_theta_boot(th: np.ndarray) -> np.ndarray:
+            c_cur = cur_cnt_arr[0]
+            assert c_cur is not None
+            return np.asarray(orig_ew_theta(th), dtype=np.float64) * c_cur
+
+        ew_theta_boot = _ew_theta_boot
+
+    def _jac_boot(th: np.ndarray) -> np.ndarray:
+        if not use_exact_jac[0] or np.array_equal(th, th_opt):
+            return j_opt
+        if orig_eval_jac is not None:
+            return np.asarray(orig_eval_jac(th), dtype=np.float64)
+        return np.asarray(problem.compute_jacobian(th), dtype=np.float64)
+
+    sub_prob = OptimizationProblem(
+        params=problem.params,
+        eval_residuals=_res_boot,
+        eval_weights=lambda: cur_w_boot[0],
+        eval_yobs=problem.eval_yobs,
+        eval_bkg=problem.eval_bkg,
+        eval_weights_for_theta=ew_theta_boot,
+        eval_penalties=problem.eval_penalties,
+        eval_penalty_scalars=problem.eval_penalty_scalars,
+        eval_restraints=problem.eval_restraints,
+        eval_jacobian=_jac_boot,
+        doc=problem.doc,
+        config=boot_fast_cfg,
+        unrefined_params=problem.unrefined_params,
+        x_range=problem.x_range,
+        yobs_dx_callback=getattr(problem, "_yobs_dx_cb", None),
+    )
+    if "_make_ctx" in problem.__dict__:
+        orig_sub_make_ctx = sub_prob._make_ctx
+        parent_make_ctx = problem._make_ctx
+
+        def _boot_make_ctx(
+            th: np.ndarray,
+            scope_node: Any = None,
+            reserved: dict[str, float] | None = None,
+            rng: Any = None,
+            val_override: float | None = None,
+            change_override: float | None = None,
+        ) -> Any:
+            ctx_sub = orig_sub_make_ctx(
+                th,
+                scope_node=scope_node,
+                reserved=reserved,
+                rng=rng,
+                val_override=val_override,
+                change_override=change_override,
+            )
+            ctx_par = parent_make_ctx(
+                th,
+                scope_node=scope_node,
+                reserved=reserved,
+                rng=rng,
+                val_override=val_override,
+                change_override=change_override,
+            )
+            for cb_k, cb_v in ctx_par.callbacks.items():
+                ctx_sub.callbacks.setdefault(cb_k, cb_v)
+            return ctx_sub
+
+        sub_prob._make_ctx = _boot_make_ctx  # type: ignore[method-assign]
+
     for b in range(int(n_samples)):
         idx = rng.integers(0, m, size=k_draw)
         counts = np.bincount(idx, minlength=m).astype(np.float64)
@@ -371,91 +452,18 @@ def compute_bootstrap_errors(
             noise = rng.normal(0.0, sigma_pts)
             if y_obs_base is not None and y_calc_cur is not None:
                 y_star = y_calc_cur + noise
-
-                def _res_boot(th: np.ndarray, y_s: np.ndarray = y_star) -> np.ndarray:
-                    r_orig = r_opt if np.array_equal(th, th_opt) else np.asarray(problem.eval_residuals(th), dtype=np.float64)
-                    return r_orig + (y_s - y_obs_base)  # type: ignore[operator]
+                cur_delta_r[0] = y_star - y_obs_base  # type: ignore[operator]
             else:
-                def _res_boot(th: np.ndarray, nz: np.ndarray = noise) -> np.ndarray:
-                    r_orig = r_opt if np.array_equal(th, th_opt) else np.asarray(problem.eval_residuals(th), dtype=np.float64)
-                    return r_orig + nz
-
+                cur_delta_r[0] = noise
             w_boot = w_safe * counts
         else:
-            def _res_boot(th: np.ndarray) -> np.ndarray:
-                if np.array_equal(th, th_opt):
-                    return r_opt
-                return np.asarray(problem.eval_residuals(th), dtype=np.float64)
-
+            cur_delta_r[0] = None
             w_boot = w_safe * counts
 
-        ew_theta_boot = None
-        if problem.eval_weights_for_theta is not None:
-            orig_ew_theta = problem.eval_weights_for_theta
-            cnt_arr = counts
-            ew_theta_boot = lambda th, _ew=orig_ew_theta, _c=cnt_arr: (
-                np.asarray(_ew(th), dtype=np.float64) * _c
-            )
-
-        use_exact_jac = [False]
-
-        def _jac_boot(th: np.ndarray) -> np.ndarray:
-            if not use_exact_jac[0] or np.array_equal(th, th_opt):
-                return j_opt
-            if orig_eval_jac is not None:
-                return np.asarray(orig_eval_jac(th), dtype=np.float64)
-            return np.asarray(problem.compute_jacobian(th), dtype=np.float64)
-
-        sub_prob = OptimizationProblem(
-            params=problem.params,
-            eval_residuals=_res_boot,
-            eval_weights=lambda wb=w_boot: wb,
-            eval_yobs=problem.eval_yobs,
-            eval_bkg=problem.eval_bkg,
-            eval_weights_for_theta=ew_theta_boot,
-            eval_penalties=problem.eval_penalties,
-            eval_penalty_scalars=problem.eval_penalty_scalars,
-            eval_restraints=problem.eval_restraints,
-            eval_jacobian=_jac_boot,
-            doc=problem.doc,
-            config=boot_fast_cfg,
-            unrefined_params=problem.unrefined_params,
-            x_range=problem.x_range,
-            yobs_dx_callback=getattr(problem, "_yobs_dx_cb", None),
-        )
-        if "_make_ctx" in problem.__dict__:
-            orig_sub_make_ctx = sub_prob._make_ctx
-            parent_make_ctx = problem._make_ctx
-
-            def _boot_make_ctx(
-                th: np.ndarray,
-                scope_node: Any = None,
-                reserved: dict[str, float] | None = None,
-                rng: Any = None,
-                val_override: float | None = None,
-                change_override: float | None = None,
-            ) -> Any:
-                ctx_sub = orig_sub_make_ctx(
-                    th,
-                    scope_node=scope_node,
-                    reserved=reserved,
-                    rng=rng,
-                    val_override=val_override,
-                    change_override=change_override,
-                )
-                ctx_par = parent_make_ctx(
-                    th,
-                    scope_node=scope_node,
-                    reserved=reserved,
-                    rng=rng,
-                    val_override=val_override,
-                    change_override=change_override,
-                )
-                for cb_k, cb_v in ctx_par.callbacks.items():
-                    ctx_sub.callbacks.setdefault(cb_k, cb_v)
-                return ctx_sub
-
-            sub_prob._make_ctx = _boot_make_ctx  # type: ignore[method-assign]
+        cur_w_boot[0] = w_boot
+        cur_cnt_arr[0] = counts
+        use_exact_jac[0] = False
+        sub_prob.config = boot_fast_cfg
         r0_b = _res_boot(th_opt)
         w0_b = ew_theta_boot(th_opt) if ew_theta_boot is not None else w_boot
         chi2_0_b = float(np.sum(np.where(np.isfinite(w0_b) & (w0_b > 0.0), w0_b, 0.0) * (r0_b * r0_b)))

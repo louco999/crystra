@@ -777,6 +777,8 @@ def _cmd_run(args: argparse.Namespace) -> int:
         allow_system_hooks=not args.no_system_hooks,
     )
     _inproc_s = time.perf_counter() - _t0_inproc
+    for msg in getattr(res, "messages", ()) or ():
+        print(f"Warning: {msg}", file=sys.stderr)
     out_disp = res.out_path if res.out_path is not None else inp_path.with_suffix(".out")
     if res.cf_result is not None and getattr(res.cf_result, "fc_path", None) is not None:
         print(f"Best Fcalc saved to file {res.cf_result.fc_path.name}")
@@ -840,6 +842,8 @@ def _cmd_batch(args: argparse.Namespace) -> int:
                 iters_override=args.iters,
                 allow_system_hooks=not args.no_system_hooks,
             )
+            for msg in getattr(res, "messages", ()) or ():
+                print(f"[WARN] {inp_path}: {msg}", file=sys.stderr)
             ok_count += 1
             print(
                 f"[OK]   {inp_path} | Rwp={res.r_wp:.4f}% GoF={res.gof:.4f} Iters={res.iters_run}"
@@ -872,9 +876,9 @@ def _cmd_info(_args: argparse.Namespace) -> int:
         reason = "disabled by CRYSTRA_DISABLE_NATIVE" if is_disabled_by_env() else (unavailable_reason() or "not built")
         print(f"Native:   PURE-PYTHON FALLBACK ({reason})")
     print(
-        "Modalities (v0.2.0 full suite): Rietveld (FPA/TCHZ/PV), Pawley, Le Bail, QPA, "
-        "Microstructure & WPPM, Indexing, Single-Crystal, Rigid Bodies & SA, Charge Flipping, "
-        "PDF G(r), Magnetic, TOF/Laue/EDXRD, Stacking Faults, Parametric 3D"
+        "Modalities (v0.3.0 full suite): Rietveld (FPA/TCHZ/PV), Pawley, Le Bail, QPA, "
+        "Microstructure & WPPM, Indexing, Single-Crystal, Rigid Bodies & Continuous SA, Charge Flipping, "
+        "PDF G(r), Magnetic, TOF/Laue/EDXRD, Stacking Faults, Parametric 3D, fit_obj"
     )
     return 0
 

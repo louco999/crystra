@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
+import copy
 from dataclasses import dataclass, field, replace
 import math
 from pathlib import Path
@@ -1622,7 +1624,7 @@ class PhaseTemplate:
         for st in self.site_templates:
             sc_n = st.site_node
             xyz = (_eval_sp(st.x_p, 0.0, sc_n), _eval_sp(st.y_p, 0.0, sc_n), _eval_sp(st.z_p, 0.0, sc_n))
-            if not st.has_adps and len(st.occupancies) == 1 and len(st.site_params) <= 2:
+            if not st.has_adps and len(st.occupancies) == 1:
                 _sp0, _occ_p0 = st.occupancies[0]
                 _occ_pd0 = None
                 _beq_pd0 = st.fallback_beq_p
@@ -1644,12 +1646,12 @@ class PhaseTemplate:
                     )
                     _bv0 = _eval_sp(_beq_pd0, 0.0, sc_n) if _beq_pd0 is not None else 0.0
                     sites_list.append(
-                        SiteModel(
+                        SiteModel._from_validated(
                             xyz=xyz,
                             occupancies=((str(_sp0), float(_ov0)),),
                             beq=float(_bv0),
                             u6=None,
-                            label=st.site_name,
+                            label=str(st.site_name),
                         )
                     )
                     continue
@@ -1696,18 +1698,18 @@ class PhaseTemplate:
             beqs = {bv for _, _, bv in resolved_pairs}
             if len(resolved_pairs) == 1 or u6 is not None or len(beqs) == 1:
                 sites_list.append(
-                    SiteModel(
+                    SiteModel._from_validated(
                         xyz=xyz,
                         occupancies=tuple((sp, ov) for sp, ov, _ in resolved_pairs),
-                        beq=resolved_pairs[0][2],
+                        beq=float(resolved_pairs[0][2]),
                         u6=u6,
-                        label=st.site_name,
+                        label=str(st.site_name),
                     )
                 )
             else:
                 for sp, ov, bv in resolved_pairs:
                     sites_list.append(
-                        SiteModel(xyz=xyz, occupancies=((sp, ov),), beq=bv, u6=None, label=st.site_name)
+                        SiteModel._from_validated(xyz=xyz, occupancies=((sp, ov),), beq=float(bv), u6=None, label=str(st.site_name))
                     )
         out_sites_t = tuple(sites_list)
         if _sites_ck is not None:
@@ -1729,16 +1731,98 @@ class PhaseTemplate:
         prebuilt_fpa: PhaseContext | None = None,
         prebuilt_conv: PhaseContext | None = None,
         prebuilt_base: PhaseContext | None = None,
+        prebuilt_env: PhaseContext | None = None,
         prebuilt_sites: tuple[SiteModel, ...] | None = None,
         prebuilt_cell: UnitCell | None = None,
     ) -> PhaseContext:
         doc = self.doc
         phase_node = self.phase_node
         target_xdd = self.target_xdd
-        merged_state = dict(state) if state is not None else {}
         phase_cache = eval_cache if eval_cache is not None else {}
 
-        if prebuilt_base is not None:
+        if prebuilt_env is not None:
+            merged_state = dict(state) if state is not None else {}
+            prebuilt_fpa = prebuilt_env
+            rs_mm = float(prebuilt_env.rs_mm)
+            rp_mm = float(prebuilt_env.rp_mm)
+            eff_radiation = str(radiation) if radiation is not None else prebuilt_env.radiation
+            eff_emission = emission if emission is not None else prebuilt_env.emission
+            eff_lam = float(lam_a) if lam_a is not None else float(prebuilt_env.wavelength)
+            cell = prebuilt_cell if prebuilt_cell is not None else prebuilt_env.cell
+            if prebuilt_sites is not None:
+                sites = prebuilt_sites
+            else:
+                sites = self.eval_sites_only(
+                    state=merged_state,
+                    cell=cell,
+                    rs_mm=rs_mm,
+                    rp_mm=rp_mm,
+                    lam_a=eff_lam,
+                    eval_cache=phase_cache,
+                )
+            sc_p = self.scale_p
+            if sc_p is None:
+                scale_val = 1.0
+            elif sc_p.expr is None:
+                if (
+                    merged_state
+                    and sc_p.name in merged_state
+                    and (not sc_p.is_local or sc_p.name not in doc.params.globals_by_name)
+                ):
+                    scale_val = float(merged_state[sc_p.name])
+                else:
+                    scale_val = float(sc_p.initial_value)
+            else:
+                scale_val = _eval_param(
+                    sc_p, doc, scope_node=phase_node, state=merged_state,
+                    cell=cell, rs_mm=rs_mm, rp_mm=rp_mm, lam_a=eff_lam,
+                    eval_cache=phase_cache, shared_eval_cache=True,
+                )
+            flack_val = prebuilt_env.flack
+            atom_overrides = prebuilt_env.atom_overrides
+            if any(k in merged_state for k in _VOLATILE_ANGLE_STATE_KEYS):
+                clean_state = {k: v for k, v in merged_state.items() if k not in _VOLATILE_ANGLE_STATE_KEYS}
+            else:
+                clean_state = merged_state
+            if (
+                prebuilt_conv is not None
+                and self.pk_xo_param is None
+                and (
+                    self.x_calc_step_param is None
+                    or self.x_calc_step_param.expr is None
+                    or isinstance(self.x_calc_step_param.expr, LiteralNode)
+                )
+                and (
+                    self.conv_step_param is None
+                    or self.conv_step_param.expr is None
+                    or isinstance(self.conv_step_param.expr, LiteralNode)
+                )
+                and not self.has_wppm_nodes
+                and eff_radiation == prebuilt_env.radiation
+                and eff_lam == prebuilt_env.wavelength
+                and (use_peak_buffer is None or bool(use_peak_buffer) == prebuilt_env.use_peak_buffer)
+            ):
+                p_ctx_fast = copy.copy(prebuilt_env)
+                p_ctx_fast.state = clean_state
+                p_ctx_fast.cell = cell
+                p_ctx_fast.sites = sites
+                p_ctx_fast.scale = scale_val
+                p_ctx_fast.emission = eff_emission
+                p_ctx_fast.peak_type = prebuilt_fpa.peak_type
+                p_ctx_fast.fpa_spec = prebuilt_fpa.fpa_spec
+                p_ctx_fast._bound_peak_type = prebuilt_fpa._bound_peak_type
+                p_ctx_fast._bound_conv = prebuilt_conv._bound_conv
+                p_ctx_fast._eval_cache = phase_cache
+                return p_ctx_fast
+            x_calc_step = prebuilt_env.x_calculation_step
+            conv_step = prebuilt_env.convolution_step
+            pk_step = prebuilt_env.peak_calc_step
+            lpsd_spill = prebuilt_env.lpsd_spill_correct
+            corr_spec = prebuilt_env.corr_spec
+            md_spec = prebuilt_env.march_dollase
+            sh_spec = prebuilt_env.spherical_harmonics
+        elif prebuilt_base is not None:
+            merged_state = dict(state) if state is not None else {}
             rs_mm = float(prebuilt_base.rs_mm)
             rp_mm = float(prebuilt_base.rp_mm)
             eff_radiation = str(radiation) if radiation is not None else prebuilt_base.radiation
@@ -1761,27 +1845,60 @@ class PhaseTemplate:
             md_spec = prebuilt_base.march_dollase
             sh_spec = prebuilt_base.spherical_harmonics
         else:
+            merged_state = dict(state) if state is not None else {}
             # 1. Radii
-            rs_val = _DEFAULT_GONIOMETER_RADIUS_MM
+            _fast_globs_s = doc.params.globals_by_name
             if self.rs_p is not None:
-                rs_val = _eval_param(
-                    self.rs_p, doc, scope_node=self.rs_p.owner_node or self.scope_chain[0],
-                    state=merged_state, rs_mm=_DEFAULT_GONIOMETER_RADIUS_MM, rp_mm=_DEFAULT_GONIOMETER_RADIUS_MM,
-                    eval_cache=phase_cache, shared_eval_cache=True,
-                )
+                if self.rs_p.expr is None:
+                    if (
+                        merged_state
+                        and self.rs_p.name in merged_state
+                        and (not self.rs_p.is_local or self.rs_p.name not in _fast_globs_s)
+                    ):
+                        rs_val = float(merged_state[self.rs_p.name])
+                    else:
+                        rs_val = float(self.rs_p.initial_value)
+                else:
+                    rs_val = _eval_param(
+                        self.rs_p, doc, scope_node=self.rs_p.owner_node or self.scope_chain[0],
+                        state=merged_state, rs_mm=_DEFAULT_GONIOMETER_RADIUS_MM, rp_mm=_DEFAULT_GONIOMETER_RADIUS_MM,
+                        eval_cache=phase_cache, shared_eval_cache=True,
+                    )
             elif self.rad_p is not None:
-                rs_val = _eval_param(
-                    self.rad_p, doc, scope_node=self.rad_p.owner_node or self.scope_chain[0],
-                    state=merged_state, rs_mm=_DEFAULT_GONIOMETER_RADIUS_MM, rp_mm=_DEFAULT_GONIOMETER_RADIUS_MM,
-                    eval_cache=phase_cache, shared_eval_cache=True,
-                )
+                if self.rad_p.expr is None:
+                    if (
+                        merged_state
+                        and self.rad_p.name in merged_state
+                        and (not self.rad_p.is_local or self.rad_p.name not in _fast_globs_s)
+                    ):
+                        rs_val = float(merged_state[self.rad_p.name])
+                    else:
+                        rs_val = float(self.rad_p.initial_value)
+                else:
+                    rs_val = _eval_param(
+                        self.rad_p, doc, scope_node=self.rad_p.owner_node or self.scope_chain[0],
+                        state=merged_state, rs_mm=_DEFAULT_GONIOMETER_RADIUS_MM, rp_mm=_DEFAULT_GONIOMETER_RADIUS_MM,
+                        eval_cache=phase_cache, shared_eval_cache=True,
+                    )
+            else:
+                rs_val = _DEFAULT_GONIOMETER_RADIUS_MM
             rp_val = rs_val
             if self.rp_p is not None:
-                rp_val = _eval_param(
-                    self.rp_p, doc, scope_node=self.rp_p.owner_node or self.scope_chain[0],
-                    state=merged_state, rs_mm=rs_val, rp_mm=rs_val,
-                    eval_cache=phase_cache, shared_eval_cache=True,
-                )
+                if self.rp_p.expr is None:
+                    if (
+                        merged_state
+                        and self.rp_p.name in merged_state
+                        and (not self.rp_p.is_local or self.rp_p.name not in _fast_globs_s)
+                    ):
+                        rp_val = float(merged_state[self.rp_p.name])
+                    else:
+                        rp_val = float(self.rp_p.initial_value)
+                else:
+                    rp_val = _eval_param(
+                        self.rp_p, doc, scope_node=self.rp_p.owner_node or self.scope_chain[0],
+                        state=merged_state, rs_mm=rs_val, rp_mm=rs_val,
+                        eval_cache=phase_cache, shared_eval_cache=True,
+                    )
             rs_mm = float(rs_val)
             rp_mm = float(rp_val)
 
@@ -1888,15 +2005,23 @@ class PhaseTemplate:
                     eval_cache=phase_cache,
                 )
 
-            scale_val = (
-                _eval_param(
+            if self.scale_p is None:
+                scale_val = 1.0
+            elif self.scale_p.expr is None:
+                if (
+                    merged_state
+                    and self.scale_p.name in merged_state
+                    and (not self.scale_p.is_local or self.scale_p.name not in _fast_globs_s)
+                ):
+                    scale_val = float(merged_state[self.scale_p.name])
+                else:
+                    scale_val = float(self.scale_p.initial_value)
+            else:
+                scale_val = _eval_param(
                     self.scale_p, doc, scope_node=phase_node, state=merged_state,
                     cell=cell, rs_mm=rs_mm, rp_mm=rp_mm, lam_a=eff_lam,
                     eval_cache=phase_cache, shared_eval_cache=True,
                 )
-                if self.scale_p is not None
-                else 1.0
-            )
             flack_val = (
                 _eval_param(
                     self.flack_p, doc, scope_node=phase_node, state=merged_state,
@@ -1918,40 +2043,66 @@ class PhaseTemplate:
             else:
                 clean_state = merged_state
             if isinstance(self.x_calc_entry, ParamDef):
-                try:
-                    x_calc_step: float | None = _eval_param(
-                        self.x_calc_entry, doc, scope_node=self.x_calc_entry.owner_node or phase_node,
-                        state=clean_state, cell=cell, th_rad=0.0, rs_mm=rs_mm, rp_mm=rp_mm, lam_a=eff_lam,
-                        eval_cache=phase_cache, shared_eval_cache=True,
+                if self.x_calc_entry.expr is None:
+                    x_calc_step = float(
+                        merged_state[self.x_calc_entry.name]
+                        if (
+                            merged_state
+                            and self.x_calc_entry.name in merged_state
+                            and (not self.x_calc_entry.is_local or self.x_calc_entry.name not in _fast_globs_s)
+                        )
+                        else self.x_calc_entry.initial_value
                     )
-                except (ExprEvalError, ZeroDivisionError):
+                elif isinstance(self.x_calc_entry.expr, LiteralNode):
+                    x_calc_step = float(self.x_calc_entry.expr.value)
+                else:
                     try:
                         x_calc_step = _eval_param(
                             self.x_calc_entry, doc, scope_node=self.x_calc_entry.owner_node or phase_node,
-                            state=merged_state, cell=cell, rs_mm=rs_mm, rp_mm=rp_mm, lam_a=eff_lam,
+                            state=clean_state, cell=cell, th_rad=0.0, rs_mm=rs_mm, rp_mm=rp_mm, lam_a=eff_lam,
                             eval_cache=phase_cache, shared_eval_cache=True,
                         )
                     except (ExprEvalError, ZeroDivisionError):
-                        x_calc_step = None
+                        try:
+                            x_calc_step = _eval_param(
+                                self.x_calc_entry, doc, scope_node=self.x_calc_entry.owner_node or phase_node,
+                                state=merged_state, cell=cell, rs_mm=rs_mm, rp_mm=rp_mm, lam_a=eff_lam,
+                                eval_cache=phase_cache, shared_eval_cache=True,
+                            )
+                        except (ExprEvalError, ZeroDivisionError):
+                            x_calc_step = None
             else:
                 x_calc_step = self.x_calc_entry
 
             if isinstance(self.conv_step_entry, ParamDef):
-                try:
-                    conv_step_v: float | None = _eval_param(
-                        self.conv_step_entry, doc, scope_node=self.conv_step_entry.owner_node or phase_node,
-                        state=clean_state, cell=cell, th_rad=0.0, rs_mm=rs_mm, rp_mm=rp_mm, lam_a=eff_lam,
-                        eval_cache=phase_cache, shared_eval_cache=True,
+                if self.conv_step_entry.expr is None:
+                    conv_step_v = float(
+                        merged_state[self.conv_step_entry.name]
+                        if (
+                            merged_state
+                            and self.conv_step_entry.name in merged_state
+                            and (not self.conv_step_entry.is_local or self.conv_step_entry.name not in _fast_globs_s)
+                        )
+                        else self.conv_step_entry.initial_value
                     )
-                except (ExprEvalError, ZeroDivisionError):
+                elif isinstance(self.conv_step_entry.expr, LiteralNode):
+                    conv_step_v = float(self.conv_step_entry.expr.value)
+                else:
                     try:
                         conv_step_v = _eval_param(
                             self.conv_step_entry, doc, scope_node=self.conv_step_entry.owner_node or phase_node,
-                            state=merged_state, cell=cell, rs_mm=rs_mm, rp_mm=rp_mm, lam_a=eff_lam,
+                            state=clean_state, cell=cell, th_rad=0.0, rs_mm=rs_mm, rp_mm=rp_mm, lam_a=eff_lam,
                             eval_cache=phase_cache, shared_eval_cache=True,
                         )
                     except (ExprEvalError, ZeroDivisionError):
-                        conv_step_v = None
+                        try:
+                            conv_step_v = _eval_param(
+                                self.conv_step_entry, doc, scope_node=self.conv_step_entry.owner_node or phase_node,
+                                state=merged_state, cell=cell, rs_mm=rs_mm, rp_mm=rp_mm, lam_a=eff_lam,
+                                eval_cache=phase_cache, shared_eval_cache=True,
+                            )
+                        except (ExprEvalError, ZeroDivisionError):
+                            conv_step_v = None
             else:
                 conv_step_v = self.conv_step_entry
             conv_step = conv_step_v if (conv_step_v is not None and conv_step_v > 0.0) else 1.0
@@ -2713,6 +2864,34 @@ def _build_lookup_chain(
     return out
 
 
+_SIM_EVAL_RES_KEYS = frozenset((
+    "Th",
+    "Xo",
+    "2Th",
+    "Lam",
+    "Rs",
+    "Rp",
+    "D_spacing",
+    "H",
+    "K",
+    "L",
+    "Peak_Calculation_Step",
+    "a",
+    "b",
+    "c",
+    "Lpa",
+    "Lpb",
+    "Lpc",
+    "al",
+    "be",
+    "ga",
+    "A_star",
+    "B_star",
+    "C_star",
+    "cell_volume",
+))
+
+
 def _make_sim_eval_context(
     doc: InpDocument,
     *,
@@ -2801,34 +2980,10 @@ def _make_sim_eval_context(
         constants_cache=constants_cache,
         rng=rng,
     )
-    for k in (
-        "Th",
-        "Xo",
-        "2Th",
-        "Lam",
-        "Rs",
-        "Rp",
-        "D_spacing",
-        "H",
-        "K",
-        "L",
-        "Peak_Calculation_Step",
-        "a",
-        "b",
-        "c",
-        "Lpa",
-        "Lpb",
-        "Lpc",
-        "al",
-        "be",
-        "ga",
-        "A_star",
-        "B_star",
-        "C_star",
-        "cell_volume",
-    ):
-        if k in eval_state:
-            ctx.reserved[k] = float(eval_state[k])
+    if eval_state:
+        ctx_res = ctx.reserved
+        for k in _SIM_EVAL_RES_KEYS & eval_state.keys():
+            ctx_res[k] = float(eval_state[k])
     if extra_reserved:
         for k, v in extra_reserved.items():
             ctx.reserved[k] = float(v)
@@ -3946,6 +4101,7 @@ def _space_group_from_shubnikov(
 
 _UNIT_CELL_SG_CACHE: dict[int, tuple[weakref.ref[SpaceGroup], dict[tuple[tuple[str, float], ...], UnitCell]]] = {}
 _UNIT_CELL_NONE_CACHE: dict[tuple[tuple[str, float], ...], UnitCell] = {}
+_PB_REL_U_TEMPLATE_CACHE: OrderedDict[tuple[float, float, float], tuple[int, np.ndarray, float, float, float]] = OrderedDict()
 
 
 def clear_simulator_caches() -> None:
@@ -3956,6 +4112,7 @@ def clear_simulator_caches() -> None:
     _OP_OFFSETS_CACHE.clear()
     _EVAL_GRID_CACHE.clear()
     _UNIF_GRID_CACHE.clear()
+    _PB_REL_U_TEMPLATE_CACHE.clear()
 
 
 def _build_unit_cell_from_phase(
@@ -7218,128 +7375,410 @@ def _expr_references_symbols(expr: ExprNode | None, targets: set[str], doc: InpD
     return False
 
 
-def _collect_non_pt_idl_dep_names(
+_NON_PT_IMPURE_CALLS: frozenset[str] = frozenset({
+    "Yobs_dx_at",
+    "Yobs_dx_at_2",
+    "Yobs_at",
+    "Yobs_Sigma_at",
+    "Ycalc_at",
+    "Bkg_at",
+    "Value_at_X",
+    "Rand",
+    "Rand_Normal",
+    "Get_Element_Weight",
+    "Point_Current_Value",
+    "Get_From_String",
+    "Find_Child",
+    "Load_Eval",
+    "To_Prm",
+})
+
+_NON_PT_IMPURE_VARS: frozenset[str] = frozenset({
+    "Yobs_dx_at",
+    "Yobs",
+    "SigmaYobs",
+    "Ycalc",
+    "Iter",
+    "Cycle",
+    "Cycle_Iter",
+    "Run_Number",
+    "T",
+    "Change",
+})
+
+_NON_PT_STATIC_REFL_VARS: frozenset[str] = frozenset({
+    "Th",
+    "2Th",
+    "Xo",
+    "X",
+    "D_spacing",
+    "H",
+    "K",
+    "L",
+    "M",
+    "Lam",
+    "Rs",
+    "Rp",
+    "Peak_Calculation_Step",
+    "a",
+    "b",
+    "c",
+    "al",
+    "be",
+    "ga",
+    "Lpa",
+    "Lpb",
+    "Lpc",
+    "cell_volume",
+    "A_star",
+    "B_star",
+    "C_star",
+    "X1",
+    "X2",
+    "__hkl_I_d2Th_dL_offset__",
+    "offset",
+    "hkl_I_d2Th_dL",
+})
+
+
+def _collect_non_pt_idl_deps(
     doc: InpDocument | None,
     phase_node: AstNode | None,
     xdd_node: AstNode | None,
-) -> tuple[str, ...]:
+) -> tuple[
+    tuple[ParamDef, ...],
+    tuple[str, ...],
+    tuple[ParamDef, ...],
+    tuple[str, ...],
+    bool,
+    bool,
+]:
+    n_doc_params = len(doc.params.all_params) if doc is not None else 0
     if phase_node is not None:
-        cached = getattr(phase_node, "_non_pt_idl_dep_cache", None)
-        if cached is not None and cached[0] == (id(doc), id(xdd_node)):
+        cached = getattr(phase_node, "_non_pt_idl_dep_cache_v2", None)
+        if cached is not None and cached[0] == (id(doc), id(xdd_node), n_doc_params):
             return cached[1]
-    names: set[str] = set()
-    seen_expr_ids: set[int] = set()
-    seen_sym: set[str] = set()
-    scopes = tuple(n for n in (phase_node, xdd_node, doc.root if doc is not None else None) if n is not None)
 
-    def _walk_expr(expr: Any, depth: int = 0) -> None:
-        if expr is None or depth > 12:
-            return
-        eid = id(expr)
-        if eid in seen_expr_ids:
-            return
-        seen_expr_ids.add(eid)
-        if isinstance(expr, VarNode):
-            nm = str(expr.name)
-            names.add(nm)
-            if nm not in seen_sym:
-                seen_sym.add(nm)
-                for sc in scopes:
-                    p_def = sc.node_params.get(nm)
-                    if isinstance(p_def, ParamDef) and p_def.expr is not None:
-                        _walk_expr(p_def.expr, depth + 1)
-            return
-        if isinstance(expr, BinaryOpNode):
-            _walk_expr(expr.left, depth + 1)
-            _walk_expr(expr.right, depth + 1)
-            return
-        if isinstance(expr, UnaryOpNode):
-            _walk_expr(expr.operand, depth + 1)
-            return
-        if isinstance(expr, ConstantNode):
-            _walk_expr(expr.inner, depth + 1)
-            return
-        if isinstance(expr, ScopedExprNode):
-            _walk_expr(expr.inner, depth + 1)
-            return
-        if isinstance(expr, ReturnStmt):
-            _walk_expr(expr.value, depth + 1)
-            return
-        if isinstance(expr, AssignNode):
-            _walk_expr(expr.value, depth + 1)
-            return
-        if isinstance(expr, DefStmt):
-            for _n, e in expr.declarations:
-                _walk_expr(e, depth + 1)
-            return
-        if isinstance(expr, BlockExprNode):
-            for st in expr.stmts:
-                _walk_expr(st, depth + 1)
-            return
-        if isinstance(expr, LocalFnStmt):
-            _walk_expr(expr.fn_def.body, depth + 1)
-            return
-        if isinstance(expr, IfBlockStmt):
-            for cond, stmts in expr.branches:
-                _walk_expr(cond, depth + 1)
-                for st in stmts:
-                    _walk_expr(st, depth + 1)
-            for st in expr.else_stmts:
-                _walk_expr(st, depth + 1)
-            return
-        for attr in ("cond", "true_expr", "false_expr", "expr", "inner", "value"):
-            ch = getattr(expr, attr, None)
-            if ch is not None:
-                _walk_expr(ch, depth + 1)
-        args = getattr(expr, "args", None)
-        if isinstance(args, (list, tuple)):
-            for a in args:
-                _walk_expr(a, depth + 1)
+    from crystra.inp.expr import (
+        AssignNode,
+        BinaryOpNode,
+        BlockExprNode,
+        CallNode,
+        ConstantNode,
+        DefStmt,
+        IfBlockStmt,
+        LiteralNode,
+        LocalFnStmt,
+        ReturnStmt,
+        ScopedExprNode,
+        UnaryOpNode,
+        VarNode,
+        _STATIC_RESERVED_VARS,
+    )
 
-    _attr_keys = (
-        "th2_offset",
-        "scale_pks",
+    scopes_list: list[AstNode] = []
+    seen_sc: set[int] = set()
+
+    def _add_sc(nd: AstNode | None) -> None:
+        if nd is not None and id(nd) not in seen_sc:
+            seen_sc.add(id(nd))
+            scopes_list.append(nd)
+
+    for base_sc in (phase_node, xdd_node):
+        if base_sc is not None:
+            for ch in getattr(base_sc, "children", ()):
+                if getattr(ch, "node_type", "") == "fit_obj":
+                    _add_sc(ch)
+            _add_sc(base_sc)
+    if doc is not None:
+        _add_sc(doc.root)
+    scopes = tuple(scopes_list)
+
+    idl_names: set[str] = set()
+    for sc in scopes:
+        for idl_nm in sc.attrs.get("hkl_I_d2Th_dL", ()) or ():
+            idl_names.add(str(idl_nm))
+    static_ignore = _NON_PT_STATIC_REFL_VARS | _STATIC_RESERVED_VARS | frozenset(idl_names)
+
+    def _collect_bucket(
+        attr_keys: tuple[str, ...],
+        include_lam: bool,
+    ) -> tuple[tuple[ParamDef, ...], tuple[str, ...], bool]:
+        pdefs_out: list[ParamDef] = []
+        seen_pdef_ids: set[int] = set()
+        seen_walked_pdefs: set[int] = set()
+        state_names: set[str] = set()
+        seen_expr_keys: set[tuple[int, int, frozenset[str]]] = set()
+        seen_fns: set[str] = set()
+        has_impure = False
+        attr_key_set = frozenset(attr_keys)
+
+        def _record_pdef_name(pd: ParamDef) -> None:
+            if pd.name and not pd.name.startswith("@_") and pd.name not in static_ignore:
+                state_names.add(pd.name)
+
+        def _walk_pdef(pd: ParamDef, cur_sc: AstNode | None, depth: int) -> None:
+            pid = id(pd)
+            if pd.expr is None:
+                if pid not in seen_pdef_ids:
+                    seen_pdef_ids.add(pid)
+                    pdefs_out.append(pd)
+                _record_pdef_name(pd)
+                return
+            _record_pdef_name(pd)
+            if pid in seen_walked_pdefs or depth > 16:
+                return
+            seen_walked_pdefs.add(pid)
+            _walk_expr(pd.expr, pd.owner_node or pd.scope_node or cur_sc, frozenset(), depth + 1)
+
+        def _walk_expr(expr: Any, cur_sc: AstNode | None, bnd: frozenset[str], depth: int = 0) -> None:
+            nonlocal has_impure
+            if expr is None or depth > 16:
+                return
+            if isinstance(expr, LiteralNode):
+                return
+            ekey = (id(expr), id(cur_sc) if cur_sc is not None else 0, bnd)
+            if ekey in seen_expr_keys:
+                return
+            seen_expr_keys.add(ekey)
+
+            if isinstance(expr, VarNode):
+                nm = str(expr.name)
+                if nm in bnd:
+                    return
+                if nm in _NON_PT_IMPURE_VARS:
+                    has_impure = True
+                    return
+                if nm in static_ignore:
+                    return
+                p_def: ParamDef | None = None
+                if doc is not None:
+                    p_def = doc._lookup_param_in_scope(nm, cur_sc)
+                if p_def is None:
+                    for sc_f in scopes:
+                        cand_p = sc_f.node_params.get(nm)
+                        if isinstance(cand_p, ParamDef):
+                            p_def = cand_p
+                            break
+                if p_def is not None:
+                    _walk_pdef(p_def, cur_sc, depth + 1)
+                else:
+                    state_names.add(nm)
+                return
+
+            if isinstance(expr, CallNode):
+                fn = expr.func
+                if fn in _NON_PT_IMPURE_CALLS:
+                    has_impure = True
+                    return
+                if fn == "Get":
+                    if len(expr.args) == 1:
+                        a0 = expr.args[0]
+                        key_s: str | None = None
+                        if isinstance(a0, LiteralNode) and isinstance(a0.value, str):
+                            key_s = a0.value
+                        elif isinstance(a0, VarNode):
+                            if a0.name in bnd:
+                                has_impure = True
+                                return
+                            key_s = a0.name
+                        else:
+                            _walk_expr(a0, cur_sc, bnd, depth + 1)
+                            return
+                        if key_s in _NON_PT_IMPURE_VARS:
+                            has_impure = True
+                            return
+                        if key_s in static_ignore:
+                            return
+                        if doc is not None:
+                            found = doc._find_attr_on_scope(key_s, cur_sc)
+                            if isinstance(found, ParamDef):
+                                _walk_pdef(found, cur_sc, depth + 1)
+                                return
+                            found_p = doc._lookup_param_in_scope(key_s, cur_sc)
+                            if found_p is not None:
+                                _walk_pdef(found_p, cur_sc, depth + 1)
+                                return
+                        state_names.add(key_s)
+                        return
+                    for a in expr.args:
+                        _walk_expr(a, cur_sc, bnd, depth + 1)
+                    return
+                for a in expr.args:
+                    _walk_expr(a, cur_sc, bnd, depth + 1)
+                if doc is not None and fn in doc.functions and fn not in seen_fns:
+                    seen_fns.add(fn)
+                    try:
+                        _walk_expr(doc.functions[fn].body, cur_sc, frozenset(doc.functions[fn].params), depth + 1)
+                    finally:
+                        seen_fns.discard(fn)
+                return
+
+            if isinstance(expr, UnaryOpNode):
+                _walk_expr(expr.operand, cur_sc, bnd, depth + 1)
+                return
+            if isinstance(expr, BinaryOpNode):
+                _walk_expr(expr.left, cur_sc, bnd, depth + 1)
+                _walk_expr(expr.right, cur_sc, bnd, depth + 1)
+                return
+            if isinstance(expr, ConstantNode):
+                _walk_expr(expr.inner, cur_sc, bnd, depth + 1)
+                return
+            if isinstance(expr, ScopedExprNode):
+                _walk_expr(expr.inner, expr.scope_node or cur_sc, bnd, depth + 1)
+                return
+            if isinstance(expr, (ReturnStmt, AssignNode)):
+                _walk_expr(expr.value, cur_sc, bnd, depth + 1)
+                return
+            if isinstance(expr, DefStmt):
+                for _dn, de in expr.declarations:
+                    if de is not None:
+                        _walk_expr(de, cur_sc, bnd, depth + 1)
+                return
+            if isinstance(expr, LocalFnStmt):
+                _walk_expr(expr.fn_def.body, cur_sc, bnd | frozenset(expr.fn_def.params), depth + 1)
+                return
+            if isinstance(expr, IfBlockStmt):
+                for cond, stmts in expr.branches:
+                    _walk_expr(cond, cur_sc, bnd, depth + 1)
+                    cur_b = set(bnd)
+                    for st in stmts:
+                        _walk_expr(st, cur_sc, frozenset(cur_b), depth + 1)
+                        if isinstance(st, DefStmt):
+                            cur_b.update(n for n, _ in st.declarations)
+                cur_b = set(bnd)
+                for st in expr.else_stmts:
+                    _walk_expr(st, cur_sc, frozenset(cur_b), depth + 1)
+                    if isinstance(st, DefStmt):
+                        cur_b.update(n for n, _ in st.declarations)
+                return
+            if isinstance(expr, BlockExprNode):
+                cur_b = set(bnd)
+                for st in expr.stmts:
+                    _walk_expr(st, cur_sc, frozenset(cur_b), depth + 1)
+                    if isinstance(st, DefStmt):
+                        cur_b.update(n for n, _ in st.declarations)
+                return
+            for attr in ("cond", "true_expr", "false_expr", "expr", "inner", "value"):
+                ch = getattr(expr, attr, None)
+                if ch is not None:
+                    _walk_expr(ch, cur_sc, bnd, depth + 1)
+            args = getattr(expr, "args", None)
+            if isinstance(args, (list, tuple)):
+                for a in args:
+                    _walk_expr(a, cur_sc, bnd, depth + 1)
+
+        if doc is not None:
+            all_p = doc.params.all_params
+            idx_pairs: list[tuple[int, ParamDef]] = []
+            for sc in scopes:
+                for ip in doc.params.param_indices_by_owner_id(id(sc)):
+                    pc = all_p[ip]
+                    if pc.keyword in attr_key_set:
+                        idx_pairs.append((ip, pc))
+            if len(idx_pairs) > 1:
+                idx_pairs.sort(key=lambda item: item[0])
+            for _ip, pc in idx_pairs:
+                _walk_pdef(pc, pc.owner_node or phase_node or xdd_node, 0)
+
+        for sc in scopes:
+            for ak in attr_keys:
+                for raw in (sc.attrs.get(ak), sc.node_params.get(ak)):
+                    if isinstance(raw, ParamDef):
+                        _walk_pdef(raw, sc, 0)
+                    elif isinstance(raw, (list, tuple)):
+                        for item in raw:
+                            if isinstance(item, ParamDef):
+                                _walk_pdef(item, sc, 0)
+                            elif isinstance(item, (list, tuple)):
+                                for sub_it in item:
+                                    if isinstance(sub_it, ParamDef):
+                                        _walk_pdef(sub_it, sc, 0)
+                            elif isinstance(item, str) and item not in static_ignore:
+                                state_names.add(item)
+
+        if include_lam:
+            lam_nodes: list[AstNode] = []
+            seen_lams: set[int] = set()
+            for sc in scopes:
+                for ch in getattr(sc, "children", ()):
+                    if type(ch).__name__ == "LamNode" and id(ch) not in seen_lams:
+                        seen_lams.add(id(ch))
+                        lam_nodes.append(ch)
+            for lnode in lam_nodes:
+                for ln in getattr(lnode, "lines", ()):
+                    if isinstance(ln, dict):
+                        vals = ln.values()
+                    else:
+                        vals = getattr(ln, "attrs", {}).values()
+                    for lv in vals:
+                        if isinstance(lv, ParamDef):
+                            _walk_pdef(lv, lnode, 0)
+                for lv in lnode.node_params.values():
+                    if isinstance(lv, ParamDef):
+                        _walk_pdef(lv, lnode, 0)
+                for lv in lnode.attrs.values():
+                    if isinstance(lv, ParamDef):
+                        _walk_pdef(lv, lnode, 0)
+                for lch in getattr(lnode, "children", ()):
+                    for lv in lch.node_params.values():
+                        if isinstance(lv, ParamDef):
+                            _walk_pdef(lv, lch, 0)
+                    for lv in lch.attrs.values():
+                        if isinstance(lv, ParamDef):
+                            _walk_pdef(lv, lch, 0)
+
+        return tuple(pdefs_out), tuple(sorted(state_names)), has_impure
+
+    _geom_keys = (
         "peak_calc_step",
         "x_calculation_step",
+        "convolution_step",
         "peak_buffer_step",
         "peak_buffer_based_on",
         "peak_buffer_based_on_tol",
+        "aberration_range_change_allowed",
         "hkl_I_d2Th_dL",
         "del_approx",
-        "scale",
         "a",
         "b",
         "c",
         "al",
         "be",
         "ga",
+        "Rs",
+        "Rp",
+        "Radius",
+        "extra_X_left",
+        "extra_X_right",
+        "start_X",
+        "finish_X",
+        "exclude",
     )
-    for sc in scopes:
-        for ak in _attr_keys:
-            for raw in (sc.attrs.get(ak), sc.node_params.get(ak)):
-                if isinstance(raw, ParamDef):
-                    if raw.expr is not None:
-                        _walk_expr(raw.expr)
-                    for av in raw.attrs.values():
-                        if isinstance(av, ParamDef) and av.expr is not None:
-                            _walk_expr(av.expr)
-                elif isinstance(raw, (list, tuple)):
-                    for item in raw:
-                        if isinstance(item, str):
-                            names.add(item)
-                        elif isinstance(item, ParamDef) and item.expr is not None:
-                            _walk_expr(item.expr)
-    if xdd_node is not None:
-        for ch in getattr(xdd_node, "children", ()):
-            if type(ch).__name__ == "LamNode":
-                for ln in getattr(ch, "lines", ()):
-                    for lv in getattr(ln, "attrs", {}).values():
-                        if isinstance(lv, ParamDef) and lv.expr is not None:
-                            _walk_expr(lv.expr)
-    out_t = tuple(sorted(names))
+    _plan_keys = ("th2_offset", "scale_pks", "scale")
+
+    geom_pdefs, geom_snames, geom_impure = _collect_bucket(_geom_keys, include_lam=True)
+    plan_pdefs, plan_snames, plan_impure = _collect_bucket(_plan_keys, include_lam=False)
+
+    res = (geom_pdefs, geom_snames, plan_pdefs, plan_snames, geom_impure, plan_impure)
     if phase_node is not None:
-        phase_node._non_pt_idl_dep_cache = ((id(doc), id(xdd_node)), out_t)  # type: ignore[attr-defined]
-    return out_t
+        phase_node._non_pt_idl_dep_cache_v2 = ((id(doc), id(xdd_node), n_doc_params), res)  # type: ignore[attr-defined]
+    return res
+
+
+def _collect_non_pt_idl_dep_names(
+    doc: InpDocument | None,
+    phase_node: AstNode | None,
+    xdd_node: AstNode | None,
+) -> tuple[str, ...]:
+    gp, gs, pp, ps, gi, pi = _collect_non_pt_idl_deps(doc, phase_node, xdd_node)
+    nms: set[str] = set(gs) | set(ps)
+    for pd in (*gp, *pp):
+        if pd.name:
+            nms.add(pd.name)
+    if gi or pi:
+        nms.add("Yobs_dx_at")
+    return tuple(sorted(nms))
 
 
 def _param_or_attrs_reference_symbols(
@@ -8182,6 +8621,7 @@ class PatternSimulator:
 
             # Fast path: reuse cached IDL reflection-grouping plan when only PeakType/Convolutions changed.
             _vec_plan_key_cur: tuple[Any, ...] | None = None
+            _vec_geom_key_cur: tuple[Any, ...] | None = None
             _cb_ok_vp = (not callbacks) or (len(callbacks) == 1 and "Yobs_dx_at" in callbacks)
             _no_scale_x_vp = not (phase_ctx.corr_spec is not None and phase_ctx.corr_spec.scale_phase_x_params)
             if (
@@ -8215,22 +8655,63 @@ class PatternSimulator:
                     else None
                 )
                 _em_sig_vp = tuple((float(ln.la), float(ln.lo), float(ln.lh), float(ln.lg)) for ln in em.lines)
-                _non_pt_names_vp = _collect_non_pt_idl_dep_names(doc, phase_node, xdd_node)
-                if "Yobs_dx_at" not in _non_pt_names_vp:
-                    _non_pt_vals_vp = tuple(base_state.get(nm) for nm in _non_pt_names_vp)
+                (
+                    _geom_pdefs_vp,
+                    _geom_snames_vp,
+                    _plan_pdefs_vp,
+                    _plan_snames_vp,
+                    _geom_imp_vp,
+                    _plan_imp_vp,
+                ) = _collect_non_pt_idl_deps(doc, phase_node, xdd_node)
+                _extra_plan_pdefs_vp: tuple[ParamDef, ...] = ()
+                if phase_ctx.corr_spec is not None and (
+                    phase_ctx.corr_spec.th2_offset_params or phase_ctx.corr_spec.scale_pks_params
+                ):
+                    _seen_pp_ids_vp = {id(pd) for pd in _plan_pdefs_vp}
+                    _extra_pp_l: list[ParamDef] = []
+                    for _cpd in (
+                        *phase_ctx.corr_spec.th2_offset_params,
+                        *phase_ctx.corr_spec.scale_pks_params,
+                    ):
+                        if _cpd.expr is None and id(_cpd) not in _seen_pp_ids_vp:
+                            _seen_pp_ids_vp.add(id(_cpd))
+                            _extra_pp_l.append(_cpd)
+                        elif _cpd.expr is not None and phase_node is None:
+                            if doc is not None:
+                                _vol_c, _imp_c = doc.collect_expr_volatile_deps(_cpd.expr, _cpd.owner_node or xdd_node)
+                                if _imp_c or "Yobs_dx_at" in _vol_c:
+                                    _plan_imp_vp = True
+                    if _extra_pp_l:
+                        _extra_plan_pdefs_vp = tuple(_extra_pp_l)
+
+                _globals_map_vp = doc.params.globals_by_name if doc is not None else None
+                _vec_geom_key_cur = None
+                _vec_plan_key_cur = None
+                if not _geom_imp_vp:
+                    _geom_pdef_vals_vp = tuple(
+                        base_state[pd.name]
+                        if (
+                            base_state
+                            and pd.name
+                            and pd.name in base_state
+                            and (not pd.is_local or _globals_map_vp is None or pd.name not in _globals_map_vp)
+                        )
+                        else float(pd.initial_value)
+                        for pd in _geom_pdefs_vp
+                    )
+                    _geom_state_vals_vp = tuple(base_state.get(nm) for nm in _geom_snames_vp)
+                    _geom_dep_vals_vp = (_geom_pdef_vals_vp, _geom_state_vals_vp)
                     _f2_ends_vp = (float(used_f2[0]), float(used_f2[-1])) if used_f2.size > 0 else ()
-                    _vec_plan_key_cur = (
+                    _vec_geom_key_cur = (
                         id(doc),
                         id(used_hkls),
-                        int(used_f2.size),
-                        _f2_ends_vp,
-                        float(phase_ctx.scale),
                         float(lam_ref),
                         _cell_sig_vp,
                         id(x_eval),
                         int(x_eval.size),
                         float(x_min),
                         float(x_max),
+                        float(grid_dx),
                         float(eff_lo),
                         float(eff_hi),
                         float(_eff_pk_vp),
@@ -8242,15 +8723,78 @@ class PatternSimulator:
                         _fpa_sp_vp.peak_buffer_step if _fpa_sp_vp is not None else None,
                         _base_pt_vp.peak_buffer_step if _base_pt_vp is not None else None,
                         _fpa_sp_vp.aberration_range_change_allowed if _fpa_sp_vp is not None else None,
-                        _non_pt_vals_vp,
+                        _fpa_sp_vp.peak_buffer_based_on if _fpa_sp_vp is not None else None,
+                        _fpa_sp_vp.peak_buffer_based_on_tol if _fpa_sp_vp is not None else None,
+                        _base_pt_vp.kind if _base_pt_vp is not None else None,
+                        bool(_base_pt_vp.numerical_area) if _base_pt_vp is not None else False,
+                        len(_fpa_sp_vp.ops) if _fpa_sp_vp is not None else 0,
+                        bool(phase_ctx.has_hkl_dependent_profile),
+                        bool(phase_ctx.wppm_ops),
+                        bool(phase_ctx.has_hkl_dependent_wppm),
+                        bool(getattr(phase_ctx, "_has_angle_dependent_wppm", False)),
+                        bool(em.absorption_edge is not None),
+                        _geom_dep_vals_vp,
                     )
+                    if not _plan_imp_vp:
+                        _all_plan_pdefs_vp = (
+                            (*_plan_pdefs_vp, *_extra_plan_pdefs_vp)
+                            if _extra_plan_pdefs_vp
+                            else _plan_pdefs_vp
+                        )
+                        _plan_pdef_vals_vp = tuple(
+                            base_state[pd.name]
+                            if (
+                                base_state
+                                and pd.name
+                                and pd.name in base_state
+                                and (not pd.is_local or _globals_map_vp is None or pd.name not in _globals_map_vp)
+                            )
+                            else float(pd.initial_value)
+                            for pd in _all_plan_pdefs_vp
+                        )
+                        _plan_state_vals_vp = tuple(base_state.get(nm) for nm in _plan_snames_vp)
+                        _vec_plan_key_cur = (
+                            id(doc),
+                            id(used_hkls),
+                            int(used_f2.size),
+                            _f2_ends_vp,
+                            float(phase_ctx.scale),
+                            float(lam_ref),
+                            _cell_sig_vp,
+                            id(x_eval),
+                            int(x_eval.size),
+                            float(x_min),
+                            float(x_max),
+                            float(grid_dx),
+                            float(eff_lo),
+                            float(eff_hi),
+                            float(_eff_pk_vp),
+                            float(phase_ctx.rs_mm),
+                            float(phase_ctx.rp_mm),
+                            float(phase_ctx.extra_x_left),
+                            float(phase_ctx.extra_x_right),
+                            _em_sig_vp,
+                            _fpa_sp_vp.peak_buffer_step if _fpa_sp_vp is not None else None,
+                            _base_pt_vp.peak_buffer_step if _base_pt_vp is not None else None,
+                            _fpa_sp_vp.aberration_range_change_allowed if _fpa_sp_vp is not None else None,
+                            _fpa_sp_vp.peak_buffer_based_on if _fpa_sp_vp is not None else None,
+                            _fpa_sp_vp.peak_buffer_based_on_tol if _fpa_sp_vp is not None else None,
+                            _geom_dep_vals_vp,
+                            _plan_pdef_vals_vp,
+                            _plan_state_vals_vp,
+                        )
                 _plan_cache_vp = getattr(self, "_vec_idl_plan_cache", None)
                 _plan_hit = (
                     _plan_cache_vp.get((id(idl_line_buffer_cache), id(doc)))
                     if (_plan_cache_vp is not None and _vec_plan_key_cur is not None)
                     else None
                 )
-                if _plan_hit is not None and _plan_hit[0] == _vec_plan_key_cur and (used_f2 is _plan_hit[8] or np.array_equal(used_f2, _plan_hit[8])):
+                if (
+                    _plan_hit is not None
+                    and _plan_hit[0] == _vec_plan_key_cur
+                    and not _has_dynamic_peak_calc_step(phase_ctx)
+                    and (used_f2 is _plan_hit[8] or np.array_equal(used_f2, _plan_hit[8]))
+                ):
                     from crystra.physics._native_bridge import get_native_physics as _get_native_physics_vp
                     _phys_vp = _get_native_physics_vp()
                     if _phys_vp is not None:
@@ -8371,6 +8915,296 @@ class PatternSimulator:
                                     phase_name=phase_ctx.phase_name,
                                     phase_kind=phase_ctx.phase_kind,
                                     y_calc=_y_calc_vp,
+                                    peaks=(),
+                                    hkls=used_hkls,
+                                    f2=used_f2,
+                                    scale_x=None,
+                                    used_peak_buffer=True,
+                                )
+
+                # Geometry-invariant fast path when only used_f2 / scale / PeakType / Convolutions changed.
+                _geom_cache_vp = getattr(self, "_vec_geom_cache", None)
+                _geom_hit = (
+                    _geom_cache_vp.get((id(idl_line_buffer_cache), id(doc)))
+                    if (_geom_cache_vp is not None and _vec_geom_key_cur is not None)
+                    else None
+                )
+                if (
+                    _geom_hit is not None
+                    and _geom_hit[0] == _vec_geom_key_cur
+                    and _geom_hit[1]() is doc
+                    and _geom_hit[2]() is used_hkls
+                    and phase_ctx.cell is not None
+                    and len(used_f2) == len(used_hkls)
+                    and doc is not None
+                    and not _has_dynamic_peak_calc_step(phase_ctx)
+                    and not (
+                        _fpa_sp_vp is not None
+                        and any(isinstance(op, (StackOp, ModifyPeakOp, UserDefinedConvOp, FtConvOp)) for op in _fpa_sp_vp.ops)
+                    )
+                ):
+                    from crystra.physics._native_bridge import get_native_physics as _get_native_physics_g
+                    _phys_g = _get_native_physics_g()
+                    if _phys_g is not None:
+                        (
+                            _g_key,
+                            _g_wdoc,
+                            _g_whkls,
+                            _g_bnames,
+                            _g_tol_raw,
+                            _g_in_idx_arr,
+                            _g_th2_in,
+                            _g_th_in,
+                            _g_d_in,
+                            _g_hkl_in,
+                            _g_mult_in,
+                            _g_em_th2,
+                            _g_em_w,
+                            _g_is_unif,
+                            _g_x0_g,
+                            _g_inv_dx,
+                            _g_n_x,
+                        ) = _geom_hit
+                        from crystra.modules.stacking_faults import StackingFaultEngine as _SfeG
+                        _i_no_sc_g = np.asarray(used_hkls.mult, dtype=np.float64) * np.asarray(used_f2, dtype=np.float64)
+                        _idl_all_g, _off_all_g = _SfeG.compute_hkl_I_d2Th_dL(
+                            used_hkls, phase_ctx.cell, lam_ref, _i_no_sc_g
+                        )
+                        _idl_arr_g = np.asarray(_idl_all_g, dtype=np.float64)
+                        _off_arr_g = np.asarray(_off_all_g, dtype=np.float64)
+                        _idl_max_g = float(np.max(_idl_arr_g)) if _idl_arr_g.size > 0 else 0.0
+                        _raw_step_g = max(_g_tol_raw, _idl_max_g / 64.0)
+                        if _raw_step_g <= _g_tol_raw * (1.0 + 1e-12):
+                            _bstep_g = _g_tol_raw
+                        else:
+                            _bstep_g = _g_tol_raw * (2.0 ** math.ceil(math.log2(_raw_step_g / _g_tol_raw)))
+                        _idl_arr_in_g = np.ascontiguousarray(_idl_arr_g[_g_in_idx_arr], dtype=np.float64)
+                        _off_arr_in_g = np.ascontiguousarray(_off_arr_g[_g_in_idx_arr], dtype=np.float64)
+                        _idl_extra_g = {_nm: _idl_arr_in_g for _nm in _g_bnames}
+                        _idl_extra_g["__hkl_I_d2Th_dL_offset__"] = _off_arr_in_g
+                        _phase_cache_g = phase_ctx._eval_cache if phase_ctx._eval_cache is not None else {}
+                        if phase_ctx.corr_spec is not None:
+                            _th2_off_g = evaluate_phase_th2_offset_batch(
+                                phase_ctx.corr_spec,
+                                doc,
+                                phase_node=phase_node,
+                                xdd_node=xdd_node,
+                                th_rad_arr=_g_th_in,
+                                hkl_arr=_g_hkl_in,
+                                d_spacing_arr=_g_d_in,
+                                cell=phase_ctx.cell,
+                                lam_a=lam_ref,
+                                state=base_state,
+                                callbacks=callbacks,
+                                eval_cache=_phase_cache_g,
+                                peak_calc_step=float(_eff_pk_vp),
+                                extra_array_vars=_idl_extra_g,
+                            )
+                            _spks_g = evaluate_phase_scale_pks_batch(
+                                phase_ctx.corr_spec,
+                                doc,
+                                phase_node=phase_node,
+                                xdd_node=xdd_node,
+                                th_rad_arr=_g_th_in,
+                                hkl_arr=_g_hkl_in,
+                                d_spacing_arr=_g_d_in,
+                                cell=phase_ctx.cell,
+                                lam_a=lam_ref,
+                                state=base_state,
+                                texture_values_batch=None,
+                                callbacks=callbacks,
+                                eval_cache=_phase_cache_g,
+                                peak_calc_step=float(_eff_pk_vp),
+                                extra_array_vars=_idl_extra_g,
+                            )
+                        else:
+                            _th2_off_g = np.zeros(_g_th_in.shape[0], dtype=np.float64)
+                            _spks_g = np.ones(_g_th_in.shape[0], dtype=np.float64)
+                        _f2_in_g = np.ascontiguousarray(used_f2[_g_in_idx_arr], dtype=np.float64)
+                        _int_in_g = float(phase_ctx.scale) * _g_mult_in * _f2_in_g * _spks_g
+                        _nz_m_g = _int_in_g != 0.0
+                        if not np.any(_nz_m_g):
+                            return PhaseProfile(
+                                phase_name=phase_ctx.phase_name,
+                                phase_kind=phase_ctx.phase_kind,
+                                y_calc=np.zeros_like(x_eval, dtype=np.float64),
+                                peaks=(),
+                                hkls=used_hkls,
+                                f2=used_f2,
+                                scale_x=None,
+                                used_peak_buffer=True,
+                            )
+                        _idl_buf_ckey_g = ("idl", idl_line_buffer_key, round(_bstep_g, 12), _g_bnames)
+                        _idl_bufs_g = idl_line_buffer_cache.get(_idl_buf_ckey_g)
+                        if not isinstance(_idl_bufs_g, dict):
+                            _idl_bufs_g = {}
+                            idl_line_buffer_cache[_idl_buf_ckey_g] = _idl_bufs_g
+                            if hasattr(idl_line_buffer_cache, "popitem") and len(idl_line_buffer_cache) > 32:
+                                idl_line_buffer_cache.popitem(last=False)
+                        elif hasattr(idl_line_buffer_cache, "move_to_end"):
+                            idl_line_buffer_cache.move_to_end(_idl_buf_ckey_g)
+                        _th2_off_nz_g = _th2_off_g[_nz_m_g]
+                        _int_nz_g = _int_in_g[_nz_m_g]
+                        _em_th2_nz_g = _g_em_th2[_nz_m_g]
+                        _q_idl_nz_g = np.rint(_idl_arr_in_g[_nz_m_g] / _bstep_g).astype(np.int64)
+                        _n_nz_qg = int(_q_idl_nz_g.size)
+                        if _n_nz_qg > 1:
+                            _ord_qg = np.argsort(_q_idl_nz_g, kind="mergesort")
+                            _q_sorted_g = _q_idl_nz_g[_ord_qg]
+                            _th2_off_so_g = _th2_off_nz_g[_ord_qg]
+                            _int_so_g = _int_nz_g[_ord_qg]
+                            _em_so_g = _em_th2_nz_g[_ord_qg]
+                            _split_pos_g = np.flatnonzero(_q_sorted_g[1:] != _q_sorted_g[:-1]) + 1
+                            _grp_starts_g = [0, *_split_pos_g.tolist()]
+                            _grp_ends_g = [*_split_pos_g.tolist(), _n_nz_qg]
+                            _uniq_qs_g = [_q_sorted_g[s_g] for s_g in _grp_starts_g]
+                        else:
+                            _th2_off_so_g = _th2_off_nz_g
+                            _int_so_g = _int_nz_g
+                            _em_so_g = _em_th2_nz_g
+                            _grp_starts_g = [0]
+                            _grp_ends_g = [_n_nz_qg]
+                            _uniq_qs_g = [_q_idl_nz_g[0]]
+                        _geom_g: list[Any] = []
+                        _queues_g: dict[tuple[int, int], tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = {}
+                        _meta_g: dict[int, tuple[PeakBuffer, int, dict[str, float]]] = {}
+                        _n_em_g = int(_g_em_w.size)
+                        _prev_b_g = next(iter(_idl_bufs_g.values()), None)
+                        for _gi_g, _q_np_g in enumerate(_uniq_qs_g):
+                            _qi_g = int(_q_np_g)
+                            _blist_g = _idl_bufs_g.get(_qi_g)
+                            if _blist_g is None:
+                                _idl_val_qg = _qi_g * _bstep_g
+                                _blist_g = _build_line_peak_buffers(
+                                    em=em,
+                                    phase_ctx=phase_ctx,
+                                    fpa_spec=_fpa_sp_vp,
+                                    base_pt=_base_pt_vp,
+                                    eff_pk_step=float(_eff_pk_vp),
+                                    grid_dx=grid_dx,
+                                    lam_ref=lam_ref,
+                                    base_state=base_state,
+                                    extra_state={_nm: _idl_val_qg for _nm in _g_bnames},
+                                    ignore_based_on=True,
+                                    x_min_grid=x_min,
+                                    x_max_grid=x_max,
+                                    geom_cache=_geom_g,
+                                    template_buffers=_prev_b_g,
+                                )
+                                _idl_bufs_g[_qi_g] = _blist_g
+                                if _prev_b_g is None:
+                                    _prev_b_g = _blist_g
+                            _glo_g = _grp_starts_g[_gi_g]
+                            _ghi_g = _grp_ends_g[_gi_g]
+                            _off_qg = _th2_off_so_g[_glo_g:_ghi_g]
+                            _int_qg = _int_so_g[_glo_g:_ghi_g]
+                            _em_qg = _em_so_g[_glo_g:_ghi_g]
+                            for _kl_g in range(_n_em_g):
+                                _pbk_g = _blist_g[_kl_g]
+                                if _pbk_g.is_noop:
+                                    continue
+                                _wk_g = float(_g_em_w[_kl_g])
+                                if _wk_g == 0.0:
+                                    continue
+                                _hw_g = float(_pbk_g.half_window_deg)
+                                _th2_l0_g = _em_qg[:, _kl_g]
+                                _tth_kg = _th2_l0_g + _off_qg
+                                _val_mg = np.isfinite(_th2_l0_g) & (_tth_kg + _hw_g >= x_min) & (_tth_kg - _hw_g <= x_max)
+                                if not np.any(_val_mg):
+                                    continue
+                                _th2_l0_sg = _th2_l0_g[_val_mg]
+                                _off_sg = _off_qg[_val_mg]
+                                _tth_sg = _tth_kg[_val_mg]
+                                _wt_sg = _int_qg[_val_mg] * _wk_g
+                                _tth_lo_sg = _tth_sg - _hw_g
+                                _tth_hi_sg = _tth_sg + _hw_g
+                                _cm_g = getattr(_pbk_g, "_cluster_members", None)
+                                if _cm_g is not None and len(_cm_g) > 1:
+                                    _em_sg = _em_qg[_val_mg]
+                                    for _jm_g in _cm_g:
+                                        _tj_g = _em_sg[:, _jm_g] + _off_sg
+                                        _fj_g = np.isfinite(_tj_g)
+                                        if np.any(_fj_g):
+                                            _tth_lo_sg = np.where(_fj_g, np.minimum(_tth_lo_sg, _tj_g - _hw_g), _tth_lo_sg)
+                                            _tth_hi_sg = np.where(_fj_g, np.maximum(_tth_hi_sg, _tj_g + _hw_g), _tth_hi_sg)
+                                if _g_is_unif:
+                                    _ilo_sg = np.ceil((_tth_lo_sg - _g_x0_g) * _g_inv_dx - 1e-12).astype(np.int64)
+                                    _ilo_sg[_ilo_sg < 0] = 0
+                                    _ilo_sg[_ilo_sg > _g_n_x] = _g_n_x
+                                    _ihi_sg = np.floor((_tth_hi_sg - _g_x0_g) * _g_inv_dx + 1e-12).astype(np.int64) + 1
+                                    _ihi_sg[_ihi_sg < 0] = 0
+                                    _ihi_sg[_ihi_sg > _g_n_x] = _g_n_x
+                                else:
+                                    _ilo_sg = np.searchsorted(x_eval, _tth_lo_sg, side="left")
+                                    _ihi_sg = np.searchsorted(x_eval, _tth_hi_sg, side="right")
+                                _keep_sg = _ihi_sg > _ilo_sg
+                                if np.any(_keep_sg):
+                                    _jkg = (_qi_g, _kl_g)
+                                    _new_tg = (
+                                        np.ascontiguousarray(_th2_l0_sg[_keep_sg], dtype=np.float64),
+                                        np.ascontiguousarray(_off_sg[_keep_sg], dtype=np.float64),
+                                        np.ascontiguousarray(_wt_sg[_keep_sg], dtype=np.float64),
+                                        np.ascontiguousarray(_ilo_sg[_keep_sg], dtype=np.int64),
+                                        np.ascontiguousarray(_ihi_sg[_keep_sg], dtype=np.int64),
+                                    )
+                                    _prev_tg = _queues_g.get(_jkg)
+                                    if _prev_tg is None:
+                                        _queues_g[_jkg] = _new_tg
+                                    else:
+                                        _queues_g[_jkg] = tuple(
+                                            np.concatenate((_pa, _na)) for _pa, _na in zip(_prev_tg, _new_tg)
+                                        )  # type: ignore[assignment]
+                                    _meta_g[id(_pbk_g)] = (
+                                        _pbk_g,
+                                        _kl_g,
+                                        {_nm: _qi_g * _bstep_g for _nm in _g_bnames},
+                                    )
+                        if len(_queues_g) >= 2:
+                            _pairs_g = [(_idl_bufs_g[_qg_k][_kl_k], *_at_g) for (_qg_k, _kl_k), _at_g in _queues_g.items()]
+                            from crystra.physics._native_bridge import (
+                                populate_and_synth_multi_pb_anchors_native as _pop_synth_multi_pb_g,
+                            )
+                            _y_calc_g = np.zeros_like(x_eval, dtype=np.float64)
+                            _x_eval_c_g = np.ascontiguousarray(x_eval, dtype=np.float64)
+                            if _pop_synth_multi_pb_g(
+                                phys=_phys_g,
+                                pb_pairs=_pairs_g,
+                                native_pb_meta=_meta_g,
+                                em=em,
+                                phase_ctx=phase_ctx,
+                                fpa_spec=_fpa_sp_vp,
+                                eff_pk_step=float(_eff_pk_vp),
+                                lam_ref=lam_ref,
+                                x_eval_c=_x_eval_c_g,
+                                y_calc=_y_calc_g,
+                            ):
+                                if (
+                                    _vec_plan_key_cur is not None
+                                    and _idl_bufs_g
+                                    and _geom_g
+                                    and len(_geom_g) == 6
+                                ):
+                                    _pc_map_g = getattr(self, "_vec_idl_plan_cache", None)
+                                    if _pc_map_g is None:
+                                        _pc_map_g = {}
+                                        self._vec_idl_plan_cache = _pc_map_g  # type: ignore[attr-defined]
+                                    elif len(_pc_map_g) > 16:
+                                        _pc_map_g.clear()
+                                    _pc_map_g[(id(idl_line_buffer_cache), id(doc))] = (
+                                        _vec_plan_key_cur,
+                                        float(_bstep_g),
+                                        _g_bnames,
+                                        float(_geom_g[4]),
+                                        list(_geom_g),
+                                        [int(_q_np) for _q_np in _uniq_qs_g],
+                                        _queues_g,
+                                        _prev_b_g,
+                                        used_f2,
+                                    )
+                                return PhaseProfile(
+                                    phase_name=phase_ctx.phase_name,
+                                    phase_kind=phase_ctx.phase_kind,
+                                    y_calc=_y_calc_g,
                                     peaks=(),
                                     hkls=used_hkls,
                                     f2=used_f2,
@@ -9597,6 +10431,7 @@ class PatternSimulator:
                     _uniq_qs_list = [_q_idl_nz[0]]
 
                 _idl_geom_cache: list[Any] = []
+                _prev_idl_blist = next(iter(idl_line_buffers.values()), None)
                 for _g_idx, _q_np in enumerate(_uniq_qs_list):
                     _q_i = int(_q_np)
                     _b_list = idl_line_buffers.get(_q_i)
@@ -9615,8 +10450,11 @@ class PatternSimulator:
                             ignore_based_on=True,
                             x_min_grid=(float(np.min(x_eval)) if x_eval.size > 0 else None),
                             geom_cache=_idl_geom_cache,
+                            template_buffers=_prev_idl_blist,
                         )
                         idl_line_buffers[_q_i] = _b_list
+                        if _prev_idl_blist is None:
+                            _prev_idl_blist = _b_list
                     _g_lo = _grp_starts[_g_idx]
                     _g_hi = _grp_ends[_g_idx]
                     _off_q = _th2_off_so[_g_lo:_g_hi]
@@ -10631,6 +11469,45 @@ class PatternSimulator:
                         dict(idl_pb_arr_queues),
                         next(iter(idl_line_buffers.values())),
                         used_f2,
+                    )
+                if (
+                    _vec_geom_key_cur is not None
+                    and _vec_idl_pb_done
+                    and _in_idx_arr is not None
+                    and _mult_a_saved is not None
+                    and doc is not None
+                    and used_hkls is not None
+                    and not need_pre_pk_step
+                    and (phase_node is None or del_val == 0.0)
+                    and not has_dyn_pk_step
+                    and em_batch_th2 is not None
+                    and em_batch_w is not None
+                    and idl_bucket_names
+                ):
+                    _gc_map = getattr(self, "_vec_geom_cache", None)
+                    if _gc_map is None:
+                        _gc_map = {}
+                        self._vec_geom_cache = _gc_map  # type: ignore[attr-defined]
+                    elif len(_gc_map) > 4:
+                        _gc_map.clear()
+                    _gc_map[(id(idl_line_buffer_cache), id(doc))] = (
+                        _vec_geom_key_cur,
+                        weakref.ref(doc),
+                        weakref.ref(used_hkls),
+                        tuple(idl_bucket_names),
+                        float(_tol_raw),
+                        _in_idx_arr,
+                        th2_in,
+                        th_in,
+                        d_in,
+                        hkl_in,
+                        np.ascontiguousarray(_mult_a_saved[_in_idx_arr], dtype=np.float64),
+                        em_batch_th2,
+                        em_batch_w,
+                        is_unif,
+                        x0_g,
+                        inv_dx,
+                        n_x,
                     )
                 _pb_arr_flush_pairs = []
 
@@ -12519,6 +13396,10 @@ def _build_line_peak_buffers(
             if (template_buffers is not None and k_line < len(template_buffers))
             else None
         )
+        _pb_t_key = (round(float(eff_pk_step), 12), round(float(buf_step), 12), round(float(half_win_deg), 12))
+        _pb_t_cached = _PB_REL_U_TEMPLATE_CACHE.get(_pb_t_key)
+        if _pb_t_cached is not None:
+            _PB_REL_U_TEMPLATE_CACHE.move_to_end(_pb_t_key)
         if (
             pb_t is not None
             and not pb_t.is_noop
@@ -12552,6 +13433,33 @@ def _build_line_peak_buffers(
                     "num_evaluations": 0,
                 }
             )
+        elif _pb_t_cached is not None:
+            _c_nhalf, _c_relu, _c_u0, _c_umax, _c_invdx = _pb_t_cached
+            pb_obj = object.__new__(PeakBuffer)
+            pb_obj.__dict__.update(
+                {
+                    "_evaluator": _make_eval(),
+                    "is_noop": False,
+                    "peak_calc_step": eff_pk_step,
+                    "peak_buffer_step": buf_step,
+                    "aberration_range_change_allowed": eff_arca,
+                    "peak_buffer_based_on": based_on,
+                    "peak_buffer_based_on_tol": based_on_tol,
+                    "half_window_deg": half_win_deg,
+                    "_span_estimator": span_est,
+                    "_n_half": _c_nhalf,
+                    "_rel_u": _c_relu,
+                    "_u0": _c_u0,
+                    "_u_max": _c_umax,
+                    "_inv_dx": _c_invdx,
+                    "_entries": [],
+                    "_entry_angles": [],
+                    "_grid_entries": {},
+                    "_prof_mat": None,
+                    "_entry_to_row": {},
+                    "num_evaluations": 0,
+                }
+            )
         else:
             pb_obj = PeakBuffer(
                 _make_eval(),
@@ -12563,6 +13471,16 @@ def _build_line_peak_buffers(
                 half_window_deg=half_win_deg,
                 span_estimator=span_est,
             )
+            if not pb_obj.is_noop and hasattr(pb_obj, "_rel_u"):
+                _PB_REL_U_TEMPLATE_CACHE[_pb_t_key] = (
+                    pb_obj._n_half,
+                    pb_obj._rel_u,
+                    pb_obj._u0,
+                    pb_obj._u_max,
+                    pb_obj._inv_dx,
+                )
+                if len(_PB_REL_U_TEMPLATE_CACHE) > 16:
+                    _PB_REL_U_TEMPLATE_CACHE.popitem(last=False)
         pb_obj._cluster_members = c_members  # type: ignore[attr-defined]
         buffers.append(pb_obj)
     return buffers

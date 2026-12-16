@@ -1,4 +1,4 @@
-# Crystra v0.2.0 — User Manual (English)
+# Crystra v0.3.0 — User Manual (English)
 
 > **Online Interactive Manual**: [https://louco999.github.io/crystra/manual/](https://louco999.github.io/crystra/manual/)  
 > **Bilingual Project Homepage (EN / 中文)**: [https://louco999.github.io/crystra/](https://louco999.github.io/crystra/)
@@ -14,7 +14,7 @@
 5. [Desktop Workbench (`crystra-gui`) Guide](#5-desktop-workbench-guide)
 6. [Declarative `.inp` Script & Macro Reference](#6-inp-script--macro-reference)
 7. [Worked Tutorials](#7-worked-tutorials)
-8. [v0.2.0 Feature Scope, Roadmap & FAQ](#8-feature-scope-roadmap--faq)
+8. [v0.3.0 Feature Scope, Roadmap & FAQ](#8-feature-scope-roadmap--faq)
 
 ---
 
@@ -37,9 +37,9 @@ Crystra supports **Python 3.11, 3.12, and 3.13** across **Windows**, **macOS (Ap
 ### 2.1 Windows (10 / 11 x64)
 
 #### Option A — Standalone Windows Desktop Installer (Recommended — No Python / No Command Line Needed)
-1. Download **`Crystra-0.2.0-Windows-x64-Setup.exe`** from the [GitHub Release page](https://github.com/louco999/crystra/releases/tag/v0.2.0).
+1. Download **`Crystra-0.3.0-Windows-x64-Setup.exe`** from the [GitHub Release page](https://github.com/louco999/crystra/releases/tag/v0.3.0).
 2. Double-click the installer and follow the setup wizard (per-user install by default, no Administrator privileges required). It creates Desktop and Start Menu shortcuts, registers `.inp` file associations, and bundles the complete PyQt6 + OpenGL desktop workbench, precompiled C++20/OpenMP native kernels, and all 37 categorized tutorials (`File -> Open Example`).
-3. Prefer a portable ZIP with no installer? Download **`Crystra-0.2.0-Windows-x64-Portable.zip`**, extract it anywhere, and double-click `Crystra.exe` (the standalone CLI `crystra-cli.exe` is included in the same folder).
+3. Prefer a portable ZIP with no installer? Download **`Crystra-0.3.0-Windows-x64-Portable.zip`**, extract it anywhere, and double-click `Crystra.exe` (the standalone CLI `crystra-cli.exe` is included in the same folder).
 
 #### Option B — Prebuilt Native C++20 Python Wheel (Python 3.12 x64)
 Includes precompiled C++20/OpenMP binaries (`_core.cp312-win_amd64.pyd`, `libc++.dll`, `libomp.dll`, `libunwind.dll`) — **no C++ compiler required**:
@@ -48,7 +48,7 @@ Includes precompiled C++20/OpenMP binaries (`_core.cp312-win_amd64.pyd`, `libc++
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install --upgrade pip
-pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-cp312-cp312-win_amd64.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.3.0/crystra-0.3.0-cp312-cp312-win_amd64.whl
 crystra info
 ```
 
@@ -56,7 +56,7 @@ crystra info
 Works out-of-the-box on any Python 3.11–3.13 environment using the pure-Python/NumPy/SciPy engine:
 
 ```powershell
-pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.3.0/crystra-0.3.0-py3-none-any.whl
 ```
 
 #### Option D — Build C++20 Native Extension from Source on Windows
@@ -87,7 +87,7 @@ python tools/build_native.py --msvc --eigen-dir C:\path\to\eigen3\cmake --verify
 python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
-pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.3.0/crystra-0.3.0-py3-none-any.whl
 crystra info
 ```
 
@@ -127,7 +127,7 @@ sudo pacman -S --needed mesa libxkbcommon xcb-util-cursor
 python3 -m venv .venv
 source .venv/bin/activate
 pip install --upgrade pip
-pip install https://github.com/louco999/crystra/releases/download/v0.2.0/crystra-0.2.0-py3-none-any.whl
+pip install https://github.com/louco999/crystra/releases/download/v0.3.0/crystra-0.3.0-py3-none-any.whl
 ```
 
 #### 3. Compile Optional C++20 / OpenMP Native Acceleration
@@ -203,7 +203,7 @@ print(f"Converged={res.converged}  Rwp={res.r_wp:.4f}%  GoF={res.gof:.4f}  Iters
 Crystra installs two command-line executables: `crystra` (headless engine) and `crystra-gui` (desktop workbench).
 
 ### `crystra --version`
-Print the installed Crystra version (`crystra 0.2.0`). You can also invoke the CLI via `python -m crystra`.
+Print the installed Crystra version (`crystra 0.3.0`). You can also invoke the CLI via `python -m crystra`.
 
 ### `crystra info`
 Print version, Python version, OS/CPU architecture, whether the C++20 native kernel is enabled or in pure-Python fallback, OpenMP thread cap, and active `v0.2.0` modalities.
@@ -292,7 +292,7 @@ xdd "sample.xye"
         site O1   x @ 0.3064  y 0  z 0.25  occ O-2 1  beq @ 0.5
 ```
 
-### 6.4 Supported Peak Profiles & Modalities (`v0.2.0`)
+### 6.4 Supported Peak Profiles & Modalities (`v0.3.0`)
 - **Fundamental Parameters Approach (FPA)**: `Simple_Axial_Model(...)`, `Full_Axial_Model(...)`, `Divergence(...)`, `Slit_Width(...)`, `Specimen_Displacement(...)`, `Absorption(...)`, `CuKa5(...)`, `CuKa2(...)`, `MoKa2(...)`
 - **Empirical Profiles**: `TCHZ_Peak_Type(...)`, `PV_Peak_Type(...)`, `SPV_Peak_Type(...)`, `P_VII_Peak_Type(...)`
 - **Microstructure & WPPM**: `CS_L(...)`, `CS_G(...)`, `Strain_L(...)`, `Strain_G(...)`, `LVol_FWHM_CS_G_L(...)`, Stephens anisotropic microstrain macros, `WPPM_Sphere_Ln_Normal(...)`
@@ -402,7 +402,7 @@ Demonstrates non-diffraction nonlinear least squares (`fit_obj`) on a Raman Lore
 `v0.2.0` removes the `v0.1.0` experimental feature gate and unlocks Crystra's full multi-modal crystallographic engine (PDF $G(r)$, Charge Flipping, `Auto_T` Simulated Annealing, GRS-MD, WPPM, all 1,651 Shubnikov magnetic space groups, Neutron TOF / Laue / EDXRD, Markov stacking faults, and >50-phase 3D parametric refinements) alongside the 10-category, 37-example library. See the [Roadmap](https://louco999.github.io/crystra/manual/roadmap.html) for upcoming `v1.0.0` plans.
 
 ### Troubleshooting FAQ
-- **`crystra info` shows `PURE-PYTHON FALLBACK`**: This is completely normal if you installed the universal `py3-none-any` wheel. All `v0.2.0` modalities run accurately; to unlock 2×–50× C++20 speedups, either install the Windows Desktop Installer / native wheel from GitHub Releases or run `python tools/build_native.py --verify`.
+- **`crystra info` shows `PURE-PYTHON FALLBACK`**: This is completely normal if you installed the universal `py3-none-any` wheel. All `v0.3.0` modalities run accurately; to unlock 2×–50× C++20 speedups, either install the Windows Desktop Installer / native wheel from GitHub Releases or run `python tools/build_native.py --verify`.
 - **Linux `crystra-gui` fails with `Could not load the Qt platform plugin "xcb"`**: Install `libxcb-cursor0`, `libxkbcommon0`, `libgl1`, and `libegl1` (see Section 2.3).
 - **macOS `build_native.py` cannot find OpenMP**: Run `brew install libomp eigen cmake ninja` and re-run `python tools/build_native.py --verify`, or pass `--no-openmp` for single-threaded native C++20 kernels.
 - **High CPU usage on laptops**: Set `OMP_NUM_THREADS=2` before launching `crystra` or `crystra-gui`.

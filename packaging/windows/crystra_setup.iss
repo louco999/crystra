@@ -3,7 +3,7 @@
 
 #define MyAppName "Crystra"
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.0"
+  #define MyAppVersion "0.3.0"
 #endif
 #define MyAppPublisher "Crystra Project"
 #define MyAppURL "https://github.com/louco999/crystra"

@@ -1646,6 +1646,65 @@ class OptimizationProblem:
         _dyn_pairs = _dyn_meta[1]
         if not _dyn_pairs:
             return
+        self._bounds_epoch = int(getattr(self, "_bounds_epoch", 0)) + 1  # type: ignore[attr-defined]
+        _vs_plan = getattr(self, "_val_shift_fast_plan", None)
+        if _vs_plan is not None and _vs_plan[0] is _dyn_pairs:
+            if _vs_plan[1] is not False:
+                for _j_v, _sp_v, _omin_v, _omax_v in _vs_plan[1]:
+                    _th_v = float(theta[_j_v])
+                    if _omin_v is not None:
+                        _sp_v.min_val = _th_v + _omin_v
+                    if _omax_v is not None:
+                        _sp_v.max_val = _th_v + _omax_v
+                return
+        else:
+            _can_vs = True
+            _vs_rows: list[tuple[int, ActiveParamSpec, float | None, float | None]] = []
+            for _j_v, _sp_v in _dyn_pairs:
+                _fbc_v = getattr(_sp_v, "_fast_bound_cache", None)
+                if _fbc_v is None:
+                    _can_vs = False
+                    break
+                _pmn_v, _pmx_v, _pdl_v, _pc_v = _fbc_v
+                if _pc_v or not (_pdl_v[0] and _pdl_v[1] is None):
+                    _can_vs = False
+                    break
+                if _pmn_v[0] and _pmn_v[1] is None:
+                    _omin_v: float | None = None
+                elif _pmn_v[0] and getattr(_pmn_v[1], "_val_shift_off", None) is not None:
+                    _omin_v = float(_pmn_v[1]._val_shift_off)
+                else:
+                    _can_vs = False
+                    break
+                if _pmx_v[0] and _pmx_v[1] is None:
+                    _omax_v: float | None = None
+                elif _pmx_v[0] and getattr(_pmx_v[1], "_val_shift_off", None) is not None:
+                    _omax_v = float(_pmx_v[1]._val_shift_off)
+                else:
+                    _can_vs = False
+                    break
+                if _omin_v is not None and _omax_v is not None and _omin_v > _omax_v:
+                    _can_vs = False
+                    break
+                _vs_rows.append((_j_v, _sp_v, _omin_v, _omax_v))
+            if _can_vs and _vs_rows:
+                _vs_plan = (_dyn_pairs, tuple(_vs_rows))
+                try:
+                    setattr(self, "_val_shift_fast_plan", _vs_plan)
+                except Exception:
+                    pass
+                for _j_v, _sp_v, _omin_v, _omax_v in _vs_plan[1]:
+                    _th_v = float(theta[_j_v])
+                    if _omin_v is not None:
+                        _sp_v.min_val = _th_v + _omin_v
+                    if _omax_v is not None:
+                        _sp_v.max_val = _th_v + _omax_v
+                return
+            elif all(getattr(sp_x, "_fast_bound_cache", None) is not None for _, sp_x in _dyn_pairs):
+                try:
+                    setattr(self, "_val_shift_fast_plan", (_dyn_pairs, False))
+                except Exception:
+                    pass
         _val_state = getattr(self, "_dyn_val_state", None)
         if _val_state is not None and _val_state[0] is _dyn_pairs:
             _, _v_idx_arr, _v_last_arr, _v_pairs, _o_pairs = _val_state
@@ -1708,7 +1767,9 @@ class OptimizationProblem:
                             _rv_lit = float(ex.right.value)
                             if math.isfinite(_rv_lit):
                                 _sh_lit = _rv_lit if ex.op == "+" else -_rv_lit
-                                return (True, (lambda args_b, _s=_sh_lit: args_b[0] + _s), ("Val",))
+                                _fn_lit = lambda args_b, _s=_sh_lit: args_b[0] + _s
+                                setattr(_fn_lit, "_val_shift_off", _sh_lit)
+                                return (True, _fn_lit, ("Val",))
                         try:
                             from crystra.inp._vm_bridge import VmActiveIndexMap, compile_expr_to_vm, get_native_vm
                             _vm_fb = get_native_vm()
@@ -1745,7 +1806,73 @@ class OptimizationProblem:
                                         _ok_r, _rv_r = _vm_fb.eval_scalar(_cr_fb.program, _bp_r, np.empty(0, dtype=np.float64), [])
                                         if _ok_r and math.isfinite(_rv_r):
                                             _sh_v = float(_rv_r) if ex.op == "+" else -float(_rv_r)
-                                            return (True, (lambda args_b, _s=_sh_v: args_b[0] + _s), ("Val",))
+                                            _fn_v = lambda args_b, _s=_sh_v: args_b[0] + _s
+                                            setattr(_fn_v, "_val_shift_off", _sh_v)
+                                            return (True, _fn_v, ("Val",))
+                        except Exception:
+                            pass
+                        # Fallback for Val +/- pure-static Get(...) expressions (e.g. Val - 1 / Get(a))
+                        try:
+                            _act_nms_fb = getattr(self, "_fb_act_names", None)
+                            if _act_nms_fb is None:
+                                _act_nms_fb = frozenset(sp_f.name for sp_f in self.params if sp_f.name)
+                                _act_pids_fb = frozenset(int(sp_f.param_id) for sp_f in self.params if sp_f.param_id is not None)
+                                _unref_dyn_fb = frozenset(
+                                    int(u_f.param_id)
+                                    for u_f in self.unrefined_params
+                                    if u_f.param_id is not None and (
+                                        u_f.val_on_continue_expr is not None or u_f.update_expr is not None or u_f.rand_xyz_expr is not None
+                                    )
+                                )
+                                setattr(self, "_fb_act_names", _act_nms_fb)
+                                setattr(self, "_fb_act_pids", _act_pids_fb)
+                                setattr(self, "_fb_unref_dyn_pids", _unref_dyn_fb)
+                            else:
+                                _act_pids_fb = getattr(self, "_fb_act_pids")
+                                _unref_dyn_fb = getattr(self, "_fb_unref_dyn_pids")
+
+                            def _expr_pure_static_sc(node_e: ExprNode, sc_e: AstNode | None) -> bool:
+                                if self.doc.expr_has_volatile_constant(node_e, sc_e):
+                                    return False
+                                _seen_pd: set[int] = set()
+                                _q_pd: list[tuple[ExprNode, AstNode | None]] = [(node_e, sc_e)]
+                                while _q_pd:
+                                    cur_ex, cur_sc = _q_pd.pop()
+                                    refs_c = _collect_all_expr_refs(cur_ex, doc_fns) if "_collect_all_expr_refs" in globals() else cur_ex.referenced_params(doc_fns)
+                                    for rn_c in refs_c:
+                                        if rn_c in ("Val", "Change", "Iter", "Cycle", "Cycle_Iter", "T", "r_wp", "gof", "Rand", "Lor", "Yobs", "Yobs_dx_at", "Bkg_at"):
+                                            return False
+                                        if rn_c in _act_nms_fb:
+                                            return False
+                                        pd_c = self.doc._lookup_param_in_scope(rn_c, cur_sc)
+                                        if pd_c is None:
+                                            if rn_c in ("Pi", "Deg", "Rad"):
+                                                continue
+                                            return False
+                                        pid_c = int(pd_c.id)
+                                        if pid_c in _act_pids_fb or pid_c in _unref_dyn_pids_fb or pd_c.is_refined:
+                                            return False
+                                        if pd_c.val_on_continue_expr is not None or pd_c.update_expr is not None or pd_c.rand_xyz_expr is not None:
+                                            return False
+                                        if pd_c.expr is not None and pid_c not in _seen_pd:
+                                            _seen_pd.add(pid_c)
+                                            _q_pd.append((pd_c.expr, pd_c.owner_node or pd_c.scope_node or cur_sc))
+                                return True
+
+                            if _expr_pure_static_sc(ex.right, spec.scope_node):
+                                _id_st_b, _nm_st_b = self.build_id_dict(theta)
+                                _ctx_st_b = build_scoped_eval_context(
+                                    self.doc,
+                                    _id_st_b,
+                                    scope_node=spec.scope_node,
+                                    name_overrides=_nm_st_b,
+                                )
+                                _rv_st = float(ex.right.eval_float(_ctx_st_b))
+                                if math.isfinite(_rv_st):
+                                    _sh_st = _rv_st if ex.op == "+" else -_rv_st
+                                    _fn_st = lambda args_b, _s=_sh_st: args_b[0] + _s
+                                    setattr(_fn_st, "_val_shift_off", _sh_st)
+                                    return (True, _fn_st, ("Val",))
                         except Exception:
                             pass
                     return (False, None, ())
@@ -2136,16 +2263,27 @@ class OptimizationProblem:
         """Clamp parameter vector to box bounds and optionally record _LIMIT_MIN/_LIMIT_MAX hits."""
         out = np.asarray(theta, dtype=np.float64).copy()
         hits: dict[int, tuple[str, float]] = {}
-        _ct_key = (bool(skip_default_step_guards), bool(rand_xyz_only), cfg_rand_xyz is not None, bool(wrap_xyz_mod_one))
+        _b_epoch = int(getattr(self, "_bounds_epoch", 0))
+        _ct_key = (
+            bool(skip_default_step_guards),
+            bool(rand_xyz_only),
+            cfg_rand_xyz is not None,
+            bool(wrap_xyz_mod_one),
+            _b_epoch,
+            id(self.params),
+        )
         _ct_cache = getattr(self, "_clamp_theta_plan_cache", None)
-        if _ct_cache is None:
-            _ct_plan = None
-        else:
-            _ct_plan = _ct_cache.get(_ct_key)
-        if _ct_plan is None:
+        _ct_entry = _ct_cache.get(_ct_key) if _ct_cache is not None else None
+        if _ct_entry is None:
             _step_guard_kws = self._CLAMP_STEP_GUARD_KWS
             _entries: list[tuple[int, Any, bool, bool, bool]] = []
             _can_cache_plan = True
+            _n_p_ct = len(self.params)
+            _lo_arr = np.full(_n_p_ct, -np.inf, dtype=np.float64)
+            _hi_arr = np.full(_n_p_ct, np.inf, dtype=np.float64)
+            _lo_hit_arr = np.full(_n_p_ct, -np.inf, dtype=np.float64)
+            _hi_hit_arr = np.full(_n_p_ct, np.inf, dtype=np.float64)
+            _wrap_idx_l: list[int] = []
             for j, spec in enumerate(self.params):
                 if spec.keyword == "z_matrix":
                     _can_cache_plan = False
@@ -2174,13 +2312,69 @@ class OptimizationProblem:
                     and spec.min_is_default
                     and spec.max_is_default
                 )
-                _entries.append((j, spec, do_wrap, not (allow_skip and spec.min_is_default), not (allow_skip and spec.max_is_default)))
+                may_lo = not (allow_skip and spec.min_is_default)
+                may_hi = not (allow_skip and spec.max_is_default)
+                _entries.append((j, spec, do_wrap, may_lo, may_hi))
+                if do_wrap:
+                    _wrap_idx_l.append(j)
+                if may_lo and math.isfinite(lo):
+                    _lo_arr[j] = lo
+                    _lo_hit_arr[j] = lo + max(1e-12, 1e-6 * max(1.0, abs(lo)))
+                if may_hi and math.isfinite(hi):
+                    _hi_arr[j] = hi
+                    _hi_hit_arr[j] = hi - max(1e-12, 1e-6 * max(1.0, abs(hi)))
             _ct_plan = tuple(_entries)
+            _wrap_arr = np.asarray(_wrap_idx_l, dtype=np.intp)
+            _ct_entry = (_ct_plan, _lo_arr, _hi_arr, _lo_hit_arr, _hi_hit_arr, _wrap_arr)
             if _can_cache_plan:
                 if _ct_cache is None:
                     _ct_cache = {}
                     self._clamp_theta_plan_cache = _ct_cache  # type: ignore[attr-defined]
-                _ct_cache[_ct_key] = _ct_plan
+                if len(_ct_cache) > 32:
+                    _ct_cache.clear()
+                _ct_cache[_ct_key] = _ct_entry
+        else:
+            _ct_plan, _lo_arr, _hi_arr, _lo_hit_arr, _hi_hit_arr, _wrap_arr = _ct_entry
+
+        if not getattr(self, "_has_zmat_ct", False) and _ct_entry is not None:
+            if _wrap_arr.size > 0:
+                _wvals = out[_wrap_arr]
+                _wf_m = np.isfinite(_wvals)
+                if bool(np.all(_wf_m)):
+                    out[_wrap_arr] = np.mod(_wvals, 1.0)
+                else:
+                    _wi_f = _wrap_arr[_wf_m]
+                    out[_wi_f] = np.mod(out[_wi_f], 1.0)
+            if record_hits:
+                _lo_mask = out <= _lo_hit_arr
+                _hi_mask = out >= _hi_hit_arr
+                np.clip(out, _lo_arr, _hi_arr, out=out)
+                _prev_hits = getattr(self, "_prev_ct_hit_specs", None)
+                if _prev_hits:
+                    for _ps_ct in _prev_hits:
+                        _ps_ct.limit_hit = None
+                    _prev_hits.clear()
+                if bool(np.any(_lo_mask)) or bool(np.any(_hi_mask)):
+                    if _prev_hits is None:
+                        _prev_hits = []
+                        self._prev_ct_hit_specs = _prev_hits  # type: ignore[attr-defined]
+                    for _j_lh in np.flatnonzero(_lo_mask):
+                        _j_i = int(_j_lh)
+                        _sp_lh = self.params[_j_i]
+                        _hit_lh = ("MIN", float(_lo_arr[_j_i]))
+                        _sp_lh.limit_hit = _hit_lh
+                        hits[_j_i] = _hit_lh
+                        _prev_hits.append(_sp_lh)
+                    for _j_hh in np.flatnonzero(_hi_mask):
+                        _j_i = int(_j_hh)
+                        _sp_hh = self.params[_j_i]
+                        _hit_hh = ("MAX", float(_hi_arr[_j_i]))
+                        _sp_hh.limit_hit = _hit_hh
+                        hits[_j_i] = _hit_hh
+                        _prev_hits.append(_sp_hh)
+            else:
+                np.clip(out, _lo_arr, _hi_arr, out=out)
+            return out, hits
 
         for j, spec, do_wrap, may_lo, may_hi in _ct_plan:
             lo = spec.min_val

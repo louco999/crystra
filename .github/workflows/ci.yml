@@ -61,7 +61,7 @@ jobs:
           pip install -e ".[dev,native]"
           python tools/build_native.py --no-avx2 --verify
 
-      - name: Run full v0.2.0 suite with native C++20
+      - name: Run full v0.3.0 suite with native C++20
         env:
           QT_QPA_PLATFORM: offscreen
           OMP_NUM_THREADS: "2"

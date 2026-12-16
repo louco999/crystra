@@ -1,0 +1,20 @@
+/*
+   Crystra 0.2.0 - Anisotropic Microstrain Broadening (Stephens 1999) Demo
+   Tetragonal Rutile (P4_2/mnm) with strong hkl-dependent S400, S004, S220, S202 strain
+*/
+r_wp 0.0
+do_errors
+
+xdd rutile_stephens.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.0001)
+   LP_Factor(27)
+   bkg @ 125.0 0.0 0.0
+
+   STR(P_42/M_N_M, Strained_Rutile)
+      Tetragonal(@ 4.590, @ 2.955)
+      scale @ 0.038
+      TCHZ_Peak_Type( , 0.003, , 0.0, , 0.004, , 0.0, , 0.008, , 0.0)
+      Stephens_tetragonal_high(eta_st, 0.30, s400, 0.80, s004, 0.80, s220, 0.30, s202, 0.30)
+      site Ti x 0.0000 y 0.0000 z 0.0000 occ Ti+4 1.0 beq 0.45
+      site O  x 0.3048 y 0.3048 z 0.0000 occ O-2  1.0 beq 0.60

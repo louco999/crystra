@@ -1,0 +1,32 @@
+/*
+   Crystra 0.2.0 - Real-Space Geometry Relaxation & Anti-Bump Energy Minimization
+   Uses only_penalties to relax a distorted SiO4 tetrahedron in a 10 A cubic box
+   solely under Distance_Restrain (Si-O = 1.610 A), Angle_Restrain (109.47 deg),
+   and AI_Anti_Bump (O...O >= 2.60 A). No diffraction file required!
+*/
+r_wp 0.0
+only_penalties
+iters 150
+do_errors
+
+STR(P_1, SiO4_Tetrahedron_Relaxation)
+   Cubic(10.0)
+   site Si1 x 0.500 y 0.500 z 0.500 occ Si 1.0 beq 0.5
+   site O1  x @ 0.640 y @ 0.570 z @ 0.560 occ O 1.0 beq 0.8
+   site O2  x @ 0.410 y @ 0.420 z @ 0.610 occ O 1.0 beq 0.8
+   site O3  x @ 0.430 y @ 0.620 z @ 0.420 occ O 1.0 beq 0.8
+   site O4  x @ 0.580 y @ 0.390 z @ 0.410 occ O 1.0 beq 0.8
+
+   Distance_Restrain(Si1 O1, 1.610, 0.0, 0.0, 100.0)
+   Distance_Restrain(Si1 O2, 1.610, 0.0, 0.0, 100.0)
+   Distance_Restrain(Si1 O3, 1.610, 0.0, 0.0, 100.0)
+   Distance_Restrain(Si1 O4, 1.610, 0.0, 0.0, 100.0)
+
+   Angle_Restrain(O1 Si1 O2, 109.47, 0.0, 0.0, 10.0)
+   Angle_Restrain(O1 Si1 O3, 109.47, 0.0, 0.0, 10.0)
+   Angle_Restrain(O1 Si1 O4, 109.47, 0.0, 0.0, 10.0)
+   Angle_Restrain(O2 Si1 O3, 109.47, 0.0, 0.0, 10.0)
+   Angle_Restrain(O2 Si1 O4, 109.47, 0.0, 0.0, 10.0)
+   Angle_Restrain(O3 Si1 O4, 109.47, 0.0, 0.0, 10.0)
+
+   AI_Anti_Bump(O*, O*, 2.55, 50.0)

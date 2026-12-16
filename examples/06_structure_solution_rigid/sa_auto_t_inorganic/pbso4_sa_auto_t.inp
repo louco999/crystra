@@ -1,0 +1,49 @@
+/*
+   Crystra 0.2.0 - Simulated Annealing (Auto_T) Inorganic Structure Solution Demo
+   Orthorhombic Anglesite PbSO4 (Pnma): solves ALL atoms from scratch â€?free Pb2+
+   cation (pb_x, pb_z) + rigid SO4(2-) tetrahedron (s_x, s_z, orientation) â€?from
+   completely scrambled starting positions using Auto_T + AI_Anti_Bump.
+*/
+r_wp 0.0
+iters 200
+seed 2026
+Auto_T(2)
+do_errors
+
+xdd pbso4_sa.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.0001)
+   LP_Factor(27)
+   bkg 90.0 -10.0
+
+   STR(P_n_m_a, Anglesite_PbSO4)
+      a 8.4820 b 5.3980 c 6.9590
+      scale @ 0.0018
+      peak_type pv pv_fwhm 0.14 pv_lor 0.40
+
+      ' Free Pb2+ cation on mirror plane y = 1/4, starting far from true (0.188, 0.25, 0.167)
+      site Pb x pb_x 0.44 min 0.0 max 0.5 y 0.2500 z pb_z 0.44 min 0.0 max 0.5 occ Pb+2 1.0 beq 0.90
+
+      ' Rigid SO4(2-) tetrahedron on mirror plane (O occ 0.5 for mirror multiplicity)
+      site S  x 0.0 y 0.0 z 0.0 occ S   1.0 beq 0.70
+      site O1 x 0.0 y 0.0 z 0.0 occ O-2 0.5 beq 1.10
+      site O2 x 0.0 y 0.0 z 0.0 occ O-2 0.5 beq 1.10
+      site O3 x 0.0 y 0.0 z 0.0 occ O-2 0.5 beq 1.10
+      site O4 x 0.0 y 0.0 z 0.0 occ O-2 0.5 beq 1.10
+
+      prm s_x  0.38 min -0.25 max 0.75
+      prm s_z  0.15 min 0.0   max 1.0
+      prm s_rx 0.0  min -90.0 max 90.0
+      prm s_ry 0.0  min -90.0 max 90.0
+      prm s_rz 0.0  min -90.0 max 90.0
+
+      rigid
+         z_matrix S
+         z_matrix O1 S  1.475
+         z_matrix O2 S  1.475 O1 109.47
+         z_matrix O3 S  1.475 O1 109.47 O2  120.0
+         z_matrix O4 S  1.475 O1 109.47 O2 -120.0
+         Rotate_about_axies(= s_rx;, = s_ry;, = s_rz;)
+         Translate(= s_x;, 0.2500, = s_z;)
+
+      AI_Anti_Bump(Pb, S, 2.8, 1.0)

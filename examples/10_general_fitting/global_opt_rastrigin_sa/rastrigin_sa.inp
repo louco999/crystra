@@ -1,0 +1,16 @@
+/*
+   Crystra 0.2.0 - Manual-Temperature Simulated Annealing Global Optimization Demo
+   Minimizes the classic multimodal 2D Rastrigin function (dozens of local minima,
+   global minimum f(0, 0) = 0) using explicit temperature + val_on_continue SA.
+*/
+r_wp 0.0
+only_penalties
+iters 800
+seed 42
+temperature 3.5
+continue_after_convergence
+
+prm x1 3.4 min -5.12 max 5.12 val_on_continue = Val + T * Rand(-1, 1);
+prm x2 -2.8 min -5.12 max 5.12 val_on_continue = Val + T * Rand(-1, 1);
+
+penalty = 20 + (x1^2 - 10 * Cos(2 * Pi * x1)) + (x2^2 - 10 * Cos(2 * Pi * x2));

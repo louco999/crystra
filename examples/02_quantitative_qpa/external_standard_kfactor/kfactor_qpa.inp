@@ -1,0 +1,40 @@
+/*
+   Crystra 0.2.0 - External-Standard K-Factor Absolute QPA Demo (O'Connor & Raven)
+   Sample: 45 wt% Corundum + 30 wt% Rutile + 25 wt% Amorphous SiO2 (no internal spike!)
+   Calibrated instrument constant K = 1500.0, known bulk MAC = 61.306 cm^2/g
+*/
+r_wp 0.0
+do_errors
+
+xdd kfactor_sample.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.0001)
+   LP_Factor(27)
+   bkg @ 150.0 0.0 0.0
+
+   K_Factor_MAC_K(61.306, 1500.0, 0)
+
+   ' Amorphous silica halo modeled as an unconstrained broad Gaussian peak
+   xo_Is
+      xo @ 23.0
+      I  @ 2400.0
+      peak_type pv pv_fwhm @ 9.4 pv_lor 0.0
+
+   STR(R_-3_c, Corundum_Al2O3)
+      Hexagonal(@ 4.756, @ 12.985)
+      scale @ 0.0035
+      peak_type pv pv_fwhm @ 0.13 pv_lor @ 0.40
+      site Al x 0.0000 y 0.0000 z 0.3522 occ Al+3 1.0 beq 0.40
+      site O  x 0.3064 y 0.0000 z 0.2500 occ O-2  1.0 beq 0.50
+      K_Factor_WP(0)
+      prm wp_corundum = 1.6605402 * Get(smv) * 61.306 / 1500.0; : 0
+
+   STR(P_42/M_N_M, Rutile_TiO2)
+      Tetragonal(@ 4.590, @ 2.956)
+      scale @ 0.036
+      peak_type pv pv_fwhm @ 0.14 pv_lor @ 0.45
+      site Ti x 0.0000 y 0.0000 z 0.0000 occ Ti+4 1.0 beq 0.45
+      site O  x 0.3048 y 0.3048 z 0.0000 occ O-2  1.0 beq 0.60
+      K_Factor_WP(0)
+      prm wp_rutile = 1.6605402 * Get(smv) * 61.306 / 1500.0; : 0
+   prm wp_amorphous = 100 - wp_corundum - wp_rutile; : 0

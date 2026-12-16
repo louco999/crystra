@@ -1,0 +1,44 @@
+/*
+   Crystra 0.2.0 - Simulated Annealing (Auto_T) Organic Rigid-Body Structure Solution
+   Solves 3D molecular orientation (rx, ry, rz) & centroid position (tx, ty, tz)
+   of a Z-matrix aromatic ring in orthorhombic P2_1 2_1 2_1 from a scrambled pose.
+*/
+r_wp 0.0
+iters 140
+seed 2027
+Auto_T(2)
+do_errors
+
+xdd organic_rigid_sa.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.0001)
+   LP_Factor(27)
+   bkg 60.0 -8.0
+
+   STR(P_21_21_21, Planar_Ring_Crystal)
+      a 7.460 b 9.660 c 7.030
+      scale @ 0.0022
+      peak_type pv pv_fwhm 0.16 pv_lor 0.35
+      site C1 x 0 y 0 z 0 occ C 1.0 beq 2.5
+      site C2 x 0 y 0 z 0 occ C 1.0 beq 2.5
+      site C3 x 0 y 0 z 0 occ C 1.0 beq 2.5
+      site C4 x 0 y 0 z 0 occ C 1.0 beq 2.5
+      site C5 x 0 y 0 z 0 occ C 1.0 beq 2.5
+      site C6 x 0 y 0 z 0 occ C 1.0 beq 2.5
+
+      prm rx  5.0  min -90.0 max 90.0
+      prm ry  10.0 min -90.0 max 90.0
+      prm rz  5.0  min -90.0 max 90.0
+      prm tx  0.10 min 0.0   max 0.5
+      prm ty  0.35 min 0.0   max 0.5
+      prm tz  0.12 min 0.0   max 0.5
+
+      rigid
+         z_matrix C1
+         z_matrix C2 C1 1.395
+         z_matrix C3 C2 1.395 C1 120.0
+         z_matrix C4 C3 1.395 C2 120.0 C1 0.0
+         z_matrix C5 C4 1.395 C3 120.0 C2 0.0
+         z_matrix C6 C5 1.395 C4 120.0 C3 0.0
+         Rotate_about_axies(= rx;, = ry;, = rz;)
+         Translate(= tx;, = ty;, = tz;)

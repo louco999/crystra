@@ -2,7 +2,9 @@
 
 Verifies:
   1. Package version, CLI metadata, and CRYSTRA_DISABLE_NATIVE flag handling.
-  2. All 17 categorized Apache-2.0 examples across all 9 crystallographic categories.
+  2. All 37 categorized Apache-2.0 examples across all 10 crystallographic categories
+     (including full Simulated Annealing, PDF SA, Joint X-Ray/Neutron, Laue, Parametric,
+     K-Factor QPA, Stephens strain, ADPs, Stacking Faults, and fit_obj suites).
   3. Headless GUI boot, categorized File -> Open Example catalog integrity,
      refinement workbench loading, and rigid-body editor dialog smoke test.
 """
@@ -24,23 +26,53 @@ EXAMPLES_DIR = REPO_ROOT / "examples"
 
 # (rel_path, expected_mode, max_rwp_or_None)
 CATEGORIZED_EXAMPLES: list[tuple[str, str, float | None]] = [
+    # 01 Rietveld
     ("01_rietveld/corundum_fpa/corundum_fpa.inp", "rietveld", 6.0),
     ("01_rietveld/quartz_tchz/quartz_tchz.inp", "rietveld", 7.5),
+    ("01_rietveld/preferred_orientation_brucite/brucite_po.inp", "rietveld", 9.0),
+    ("01_rietveld/synchrotron_capillary_ceo2/ceo2_synchrotron.inp", "rietveld", 4.0),
+    ("01_rietveld/parametric_thermal_expansion/srtio3_parametric.inp", "rietveld", 8.5),
+    # 02 Quantitative QPA
     ("02_quantitative_qpa/multiphase_qpa/multiphase_quant.inp", "rietveld", 6.0),
     ("02_quantitative_qpa/amorphous_internal_standard/amorphous_qpa.inp", "rietveld", 6.5),
+    ("02_quantitative_qpa/external_standard_kfactor/kfactor_qpa.inp", "rietveld", 6.0),
+    # 03 Pawley, Le Bail & Peaks
     ("03_pawley_lebail/corundum_pawley/corundum_pawley.inp", "pawley", 8.0),
     ("03_pawley_lebail/rutile_lebail/rutile_lebail.inp", "lebail", 6.5),
+    ("03_pawley_lebail/single_peak_fitting/single_peak_fitting.inp", "xo_is", 6.0),
+    # 04 Microstructure & WPPM
     ("04_microstructure_wppm/nanocrystalline_ceo2/ceo2_size_strain.inp", "rietveld", 5.0),
     ("04_microstructure_wppm/wppm_lognormal_spheres/ceo2_wppm.inp", "rietveld", 5.0),
+    ("04_microstructure_wppm/anisotropic_stephens_strain/rutile_stephens.inp", "rietveld", 7.0),
+    # 05 Indexing & Single Crystal
     ("05_indexing_single_crystal/silicon_indexing/silicon_indexing.inp", "indexing", None),
+    ("05_indexing_single_crystal/tetragonal_rutile_indexing/rutile_indexing.inp", "indexing", None),
     ("05_indexing_single_crystal/corundum_single_crystal/corundum_sc.inp", "single_crystal", 2.5),
+    ("05_indexing_single_crystal/single_crystal_aniso_adp/rutile_aniso_adp.inp", "single_crystal", 3.5),
+    # 06 Structure Solution, Simulated Annealing & Rigid Bodies
+    ("06_structure_solution_rigid/sa_auto_t_inorganic/pbso4_sa_auto_t.inp", "rietveld", 5.0),
+    ("06_structure_solution_rigid/sa_rigid_body_molecule/organic_rigid_sa.inp", "rietveld", 9.0),
+    ("06_structure_solution_rigid/sa_decompose_fast/quartz_decompose_sa.inp", "rietveld", 5.0),
+    ("06_structure_solution_rigid/sa_occ_merge/rutile_occ_merge_sa.inp", "rietveld", 8.0),
     ("06_structure_solution_rigid/charge_flipping_rutile/rutile_cf.inp", "charge_flipping", 35.0),
     ("06_structure_solution_rigid/rigid_body_restraints/quartz_restraints.inp", "rietveld", 7.5),
     ("06_structure_solution_rigid/molecular_rigid_body/rigid_body_zmatrix.inp", "rietveld", 2.5),
+    ("06_structure_solution_rigid/energy_min_anti_bump/sio4_energy_min.inp", "rietveld", 0.5),
+    # 07 PDF Total Scattering
     ("07_pdf_total_scattering/ceo2_pdf_gr/ceo2_pdf.inp", "pdf", 6.0),
+    ("07_pdf_total_scattering/pdf_structure_solution_sa/rutile_pdf_sa.inp", "pdf", 5.0),
+    ("07_pdf_total_scattering/pdf_nanoparticle_size/ceo2_nano_pdf.inp", "pdf", 5.0),
+    # 08 Magnetic, Neutron & Laue
     ("08_magnetic_and_tof/neutron_tof_ceo2/ceo2_tof.inp", "tof", 9.0),
     ("08_magnetic_and_tof/magnetic_antiferromagnet/afm_pnma_magnetic.inp", "magnetic", 10.0),
+    ("08_magnetic_and_tof/joint_xray_neutron_rietveld/batio3_joint_xr_nd.inp", "rietveld", 8.5),
+    ("08_magnetic_and_tof/laue_single_crystal/rutile_laue.inp", "laue", 6.0),
+    # 09 Stacking Faults
     ("09_stacking_faults/fcc_hcp_stacking_faults/fcc_sf.inp", "rietveld", 10.0),
+    ("09_stacking_faults/hcp_deformation_faults/hcp_faulted.inp", "rietveld", 12.0),
+    # 10 General Fitting & Global Optimization
+    ("10_general_fitting/fit_obj_spectroscopy/raman_fit_obj.inp", "fit_obj", 7.0),
+    ("10_general_fitting/global_opt_rastrigin_sa/rastrigin_sa.inp", "generic", 0.5),
 ]
 
 
@@ -89,8 +121,16 @@ def test_categorized_example_runs(
         assert res.r_wp is not None and math.isfinite(res.r_wp)
         assert res.r_wp < max_rwp, f"{rel_path}: Rwp={res.r_wp:.3f}% >= {max_rwp}%"
 
-    # Scientific accuracy spot-checks on key modalities
-    if rel_path.endswith("multiphase_quant.inp"):
+    # Scientific accuracy spot-checks across key modalities
+    if rel_path.endswith("brucite_po.inp"):
+        assert abs(res.params["po_001"].value - 0.62) < 0.03
+        assert abs(res.params["o_z"].value - 0.2216) < 0.005
+    elif rel_path.endswith("ceo2_synchrotron.inp"):
+        assert abs(res.params["mu_r"].value - 1.85) < 0.08
+    elif rel_path.endswith("srtio3_parametric.inp"):
+        assert abs(res.params["a_300K"].value - 3.905) < 0.003
+        assert abs(res.params["alpha_ppm"].value - 10.8) < 0.8
+    elif rel_path.endswith("multiphase_quant.inp"):
         assert res.quant_summary is not None
         wps = {ph.phase_name: ph.weight_percent for ph in res.quant_summary.phases}
         assert abs(wps["Corundum"] - 48.0) < 1.0
@@ -100,6 +140,14 @@ def test_categorized_example_runs(
         assert res.quant_summary is not None
         assert res.quant_summary.weight_percent_amorphous is not None
         assert abs(res.quant_summary.weight_percent_amorphous - 30.0) < 1.5
+    elif rel_path.endswith("kfactor_qpa.inp"):
+        assert abs(res.params["wp_corundum"].value - 45.0) < 1.5
+        assert abs(res.params["wp_rutile"].value - 30.0) < 1.5
+        assert abs(res.params["wp_amorphous"].value - 25.0) < 2.0
+    elif rel_path.endswith("single_peak_fitting.inp"):
+        assert abs(res.params["pk1_pos"].value - 28.45) < 0.03
+        assert abs(res.params["pk2_pos"].value - 29.10) < 0.03
+        assert abs(res.params["pk3_pos"].value - 30.85) < 0.03
     elif rel_path.endswith("ceo2_size_strain.inp"):
         assert abs(res.params["cs_l"].value - 180.0) < 10.0
         assert abs(res.params["strain_g"].value - 0.25) < 0.02
@@ -114,6 +162,17 @@ def test_categorized_example_runs(
         assert abs(top.a - 5.4309) < 0.01
         assert abs(top.volume - 160.18) < 1.0
         assert top.gof > 50.0
+    elif rel_path.endswith("rutile_indexing.inp"):
+        ir = res.extra_state.get("indexing_result")
+        sols = getattr(ir, "solutions", []) if ir is not None else []
+        assert len(sols) >= 1
+        top = sols[0]
+        assert abs(top.a - 4.5937) < 0.01
+        assert abs(top.c - 2.9587) < 0.01
+        assert top.gof > 50.0
+    elif rel_path.endswith("rutile_aniso_adp.inp"):
+        assert abs(res.params["ti_u11"].value - 0.0068) < 0.0008
+        assert abs(res.params["o_x"].value - 0.3048) < 0.002
     elif rel_path.endswith("rutile_cf.inp"):
         assert res.cf_result is not None
         assert res.cf_result.n_obs_above_d_min >= 50
@@ -123,15 +182,33 @@ def test_categorized_example_runs(
     elif rel_path.endswith("ceo2_pdf.inp"):
         assert abs(res.params["a_ceo2"].value - 5.4112) < 0.005
         assert abs(res.params["damp_fwhm"].value - 62.0) < 4.0
+    elif rel_path.endswith("rutile_pdf_sa.inp"):
+        assert abs(res.params["o_x"].value - 0.3048) < 0.005
+    elif rel_path.endswith("ceo2_nano_pdf.inp"):
+        assert abs(res.params["d_np_angstrom"].value - 32.0) < 1.0
     elif rel_path.endswith("ceo2_tof.inp"):
         assert abs(res.params["a_ceo2"].value - 5.4112) < 0.005
     elif rel_path.endswith("afm_pnma_magnetic.inp"):
         assert abs(abs(res.params["mx"].value) - 3.80) < 0.25
+    elif rel_path.endswith("batio3_joint_xr_nd.inp"):
+        assert abs(res.params["a_bto"].value - 3.9945) < 0.003
+        assert abs(res.params["c_bto"].value - 4.0335) < 0.003
+        assert abs(res.params["z_o1"].value - 0.9760) < 0.008
+    elif rel_path.endswith("rutile_laue.inp"):
+        assert abs(res.params["o_x"].value - 0.3048) < 0.003
+        assert abs(res.params["laue_alpha"].value - 0.45) < 0.05
+    elif rel_path.endswith("raman_fit_obj.inp"):
+        assert abs(res.params["x_lor"].value - 464.5) < 0.5
+        assert abs(res.params["x_gau"].value - 520.2) < 0.5
+    elif rel_path.endswith("rastrigin_sa.inp"):
+        assert abs(res.params["x1"].value) < 0.05
+        assert abs(res.params["x2"].value) < 0.05
 
 
 def test_cli_check_command_on_sample_examples() -> None:
     for rel_path in (
         "01_rietveld/corundum_fpa/corundum_fpa.inp",
+        "06_structure_solution_rigid/sa_auto_t_inorganic/pbso4_sa_auto_t.inp",
         "07_pdf_total_scattering/ceo2_pdf_gr/ceo2_pdf.inp",
         "08_magnetic_and_tof/neutron_tof_ceo2/ceo2_tof.inp",
     ):
@@ -153,9 +230,9 @@ def test_gui_headless_smoke_and_example_menu() -> None:
     app, win = create_app()
     try:
         assert "0.2.0" in win.windowTitle()
-        # Verify categorized File -> Open Example submenus exist (9 categories, 17 items)
+        # Verify categorized File -> Open Example submenus exist (10 categories, 37 items)
         submenus = [act.menu() for act in win.menu_examples.actions() if act.menu() is not None]
-        assert len(submenus) == 9
+        assert len(submenus) == 10
         total_items = sum(len(m.actions()) for m in submenus)
         assert total_items == len(CATEGORIZED_EXAMPLES)
 

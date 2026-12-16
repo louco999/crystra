@@ -1,0 +1,28 @@
+/*
+   Crystra 0.2.0 - Real-Space PDF Simulated Annealing Structure Solution Demo
+   Solves the O (x, x, 0) coordinate and unit cell of Rutile TiO2 directly from
+   its real-space Pair Distribution Function G(r) using Auto_T!
+*/
+r_wp 0.0
+iters 100
+seed 2030
+Auto_T(2)
+do_errors
+
+xdd rutile_pdf_sa.xy
+   start_X 1.4
+   finish_X 15.0
+   weighting 1
+   pdf_data
+   pdf_scale_simple
+   pdf_ymin_on_ymax 0.001
+   prm z0 @ 0.0 min -0.15 max 0.15
+   pdf_zero = z0;
+   scale_phase_X = Exp(-0.5 * (X / 18.0)^2);
+
+   STR(P_42/M_N_M, Rutile_PDF)
+      Tetragonal(@ 4.585, @ 2.952)
+      scale @ 0.85
+      site Ti x 0.0000 y 0.0000 z 0.0000 occ Ti 1.0 beq @ 0.45
+      ' Start O far from true x = 0.3048 to demonstrate real-space global search
+      site O  x o_x 0.14 min 0.05 max 0.48 y = o_x; z 0.0000 occ O 1.0 beq @ 0.65

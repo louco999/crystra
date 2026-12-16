@@ -1,0 +1,21 @@
+/*
+   Crystra 0.2.0 - High-Resolution Synchrotron Capillary + Absorption Demo
+   Wavelength: lambda = 0.4132 A (30 keV), Sabine cylindrical absorption mu*R = 1.85
+*/
+r_wp 0.0
+do_errors
+
+xdd ceo2_synchrotron.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   lam ymin_on_ymax 1e-5 la 1.0 lo 0.413200 lh 0.00005
+   LP_Factor(90)
+   bkg @ 140.0 0.0 0.0
+   ZE(@, 0.0)
+   Cylindrical_I_Correction(mu_r, 0.60)
+
+   STR(F_m_-3_m, CeO2_Capillary)
+      Cubic(@ 5.408)
+      scale @ 0.0040
+      TCHZ_Peak_Type(@, 0.0020, , 0.0, @, 0.0012, , 0.0, @, 0.0035, , 0.0)
+      site Ce x 0.00 y 0.00 z 0.00 occ Ce+4 1.0 beq 0.42
+      site O  x 0.25 y 0.25 z 0.25 occ O-2  1.0 beq 0.68

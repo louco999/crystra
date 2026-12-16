@@ -1,0 +1,26 @@
+/*
+   Crystra 0.2.0 - Nanoparticle Real-Space PDF Diameter Refinement Demo
+   Refines a 3.2 nm (D = 32.0 A) CeO2 nanoparticle PDF G(r) directly via the exact
+   spherical nanoparticle envelope f(r, D) = 1 - 1.5*(r/D) + 0.5*(r/D)^3 (r < D).
+*/
+r_wp 0.0
+do_errors
+
+xdd ceo2_nano_pdf.xy
+   start_X 1.5
+   finish_X 36.0
+   weighting 1
+   pdf_data
+   pdf_scale_simple
+   pdf_ymin_on_ymax 0.001
+   prm z0 @ 0.0 min -0.15 max 0.15
+   pdf_zero = z0;
+
+   prm d_np_angstrom 18.0 min 8.0 max 80.0
+   scale_phase_X = If(X < d_np_angstrom, (1 - 1.5 * (X / d_np_angstrom) + 0.5 * (X / d_np_angstrom)^3), 0);
+
+   STR(F_m_-3_m, Nano_CeO2_3p2nm)
+      Cubic(a_np 5.405)
+      scale @ 0.90
+      site Ce x 0.00 y 0.00 z 0.00 occ Ce 1.0 beq @ 0.55
+      site O  x 0.25 y 0.25 z 0.25 occ O  1.0 beq @ 0.90

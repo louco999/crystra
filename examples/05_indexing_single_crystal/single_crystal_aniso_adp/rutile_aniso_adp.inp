@@ -1,0 +1,17 @@
+/*
+   Crystra 0.2.0 - Single-Crystal Anisotropic Thermal Ellipsoids (ADPs Uij) Demo
+   Phase: Rutile TiO2 (P4_2/mnm), refining anisotropic U11=U22, U33, U12 tensors
+*/
+r_wp 0.0
+do_errors
+
+xdd_scr rutile_adp.hkl
+   MoKa2(0.0001)
+   STR(P_42/M_N_M, Rutile_ADP)
+      Tetragonal(4.5937, 2.9587)
+      scale @ 1.00
+      site Ti x 0.0000 y 0.0000 z 0.0000 occ Ti+4 1.0
+         adps u11 ti_u11 0.0050 u22 = ti_u11; u33 ti_u33 0.0050 u12 ti_u12 0.0000 u13 0.0 u23 0.0
+      site O  x o_x 0.295 y = o_x; z 0.0000 occ O-2 1.0
+         adps u11 o_u11 0.0060 u22 = o_u11; u33 o_u33 0.0060 u12 o_u12 0.0000 u13 0.0 u23 0.0
+      ADPs_Keep_PD

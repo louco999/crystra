@@ -1,0 +1,28 @@
+/*
+   Crystra 0.2.0 - Tetragonal Ab-Initio LSI Powder Indexing Demo
+   Rutile TiO2 (P4_2/mnm, a = 4.5937 A, c = 2.9587 A, V = 62.43 A^3), zero shift = -0.025 deg
+*/
+seed
+index_lam 1.540596
+index_zero_error
+Bravais_Tetragonal_sgs
+load index_th2 {
+   27.4110
+   36.0547
+   39.1653
+   41.2144
+   44.0183
+   54.2955
+   56.6009
+   62.7335
+   64.0223
+   65.4847
+   68.9790
+   69.7768
+   72.3933
+   74.3751
+   76.5134
+   79.8057
+   82.3115
+   84.2239
+}

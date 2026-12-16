@@ -1,0 +1,27 @@
+/*
+   Crystra 0.2.0 - Fast Bragg-Intensity Decomposition Simulated Annealing Demo
+   Uses Decompose(0.05) (yobs_to_xo_posn_yobs) to collapse the powder profile onto
+   Bragg positions and solve ALL atomic coordinates of alpha-Quartz (Si x, O x/y/z)
+   from scrambled starting positions using Auto_T(4)!
+*/
+r_wp 0.0
+iters 360
+seed 42
+Auto_T(5)
+do_errors
+
+xdd quartz_decompose.xy
+   CuKa2(0.0001)
+   LP_Factor(27)
+   bkg 90.0 -10.0
+   Decompose(0.05)
+
+   STR(P_32_2_1, Quartz_Decompose_SA)
+      Hexagonal(4.9134, 5.4052)
+      scale @ 0.0085
+      peak_type pv pv_fwhm 0.14 pv_lor 0.40
+
+      site Si1 x si_x 0.18 min 0.0 max 0.5 y 0.0000 z 0.0000 occ Si+4 1.0 beq 0.45
+      site O1  x o_x  0.15 min 0.0 max 0.5 y o_y 0.08 min 0.0 max 0.5 z o_z 0.35 min 0.0 max 0.5 occ O-2 1.0 beq 0.85
+
+      AI_Anti_Bump(Si1, O1, 1.45, 1.0)

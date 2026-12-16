@@ -12,7 +12,7 @@
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square)](#installation)
 [![Docs](https://img.shields.io/badge/manual-English%20Docs-0ea5e9?style=flat-square)](https://louco999.github.io/crystra/manual/)
 
-**English** · [简体中文](./README_ZH.md) · [🌐 Bilingual Website (EN / 中文)](https://louco999.github.io/crystra/) · [📘 User Manual (EN)](https://louco999.github.io/crystra/manual/) · [📂 Categorized Examples (17)](./examples/README.md) · [🗺️ Roadmap](./ROADMAP.md)
+**English** · [简体中文](./README_ZH.md) · [🌐 Bilingual Website (EN / 中文)](https://louco999.github.io/crystra/) · [📘 User Manual (EN)](https://louco999.github.io/crystra/manual/) · [📂 Categorized Examples (37)](./examples/README.md) · [🗺️ Roadmap](./ROADMAP.md)
 
 <br/>
 
@@ -28,7 +28,7 @@
 
 Identical `.inp` scripts run interchangeably from the command line (`crystra` or `python -m crystra`), Python API, or desktop GUI (`crystra-gui`). When the optional C++20 native extension is present, Crystra accelerates core laboratory Rietveld and QPA refinements by **2.3×–50.4×** relative to pure-Python and GSAS-II baselines; on machines without a C++ compiler, Crystra automatically falls back to its pure-Python / NumPy / SciPy backend with full numerical parity.
 
-> **New in `v0.2.0` — Full Multi-Modal Engine Unlocked + Categorized Examples Library**: All advanced crystallographic modalities previously deferred from `v0.1.0` are now unlocked and live — including **Real-Space PDF *G*(*r*)**, **Ab-Initio Charge Flipping & Simulated Annealing (`Auto_T`) / GRS-MD**, **WPPM**, **Shubnikov Magnetic Structures**, **Neutron TOF / Laue / EDXRD**, **Markov Stacking Faults**, and **Large-Scale Parametric 3D Refinements** — accompanied by a **9-category, 17-example Apache-2.0 library** integrated directly into `File → Open Example`.
+> **New in `v0.2.0` — Full Multi-Modal Engine Unlocked + Categorized Examples Library**: All advanced crystallographic modalities previously deferred from `v0.1.0` are now unlocked and live — including **Real-Space PDF *G*(*r*)**, **Ab-Initio Charge Flipping & Simulated Annealing (`Auto_T`) / GRS-MD**, **WPPM**, **Shubnikov Magnetic Structures**, **Neutron TOF / Laue / EDXRD**, **Markov Stacking Faults**, and **Large-Scale Parametric 3D Refinements** — accompanied by a **10-category, 37-example Apache-2.0 library** integrated directly into `File → Open Example`.
 
 ---
 
@@ -46,27 +46,28 @@ Identical `.inp` scripts run interchangeably from the command line (`crystra` or
 - **Interactive Desktop Workbench (`crystra-gui`)**:
   - Live dynamic Rietveld fit animation with zero extra solver evaluations
   - Syntax-highlighted `.inp` editor with one-click **Send & Run** and lossless span-mapped `.out` writeback
-  - Categorized **File → Open Example** menu spanning all 9 crystallographic categories
+  - Categorized **File → Open Example** menu spanning all 10 crystallographic categories (37 verified examples)
   - Synchronized Parameter Tree & Grid, Peak Search, CIF Import & New-Run Wizards, Rigid-Body Editor
   - Real-time PyOpenGL 3D crystal structure & coordination-polyhedra viewer, 2D Waterfall, Correlation Matrix, Weight-% Pie Chart, and publication SVG / PDF / 300-DPI PNG / DOCX / CIF / FCF export
 
 ---
 
-## Categorized Examples Library (9 Categories · 17 Verified Examples)
+## Categorized Examples Library (10 Categories · 37 Verified Examples)
 
 All examples under [`examples/`](./examples/README.md) are **100% original Apache-2.0 datasets** verified in both Native C++20 and Pure-Python CI. Open any category directly inside the desktop GUI (**File → Open Example**) or run from the CLI:
 
 | Category | Directory | Bundled Examples |
 | :--- | :--- | :--- |
-| **01. Rietveld** | [`examples/01_rietveld/`](./examples/01_rietveld/) | Corundum FPA ($\alpha\text{-Al}_2\text{O}_3$), $\alpha$-Quartz TCHZ ($\alpha\text{-SiO}_2$) |
-| **02. Quantitative QPA** | [`examples/02_quantitative_qpa/`](./examples/02_quantitative_qpa/) | 3-Phase FPA QPA (48/32/20 wt%), Internal-Standard Amorphous QPA (30 wt% amorphous) |
-| **03. Pawley & Le Bail** | [`examples/03_pawley_lebail/`](./examples/03_pawley_lebail/) | Corundum Pawley (`hkl_Is`), Rutile Le Bail (`lebail 1`) |
-| **04. Microstructure & WPPM** | [`examples/04_microstructure_wppm/`](./examples/04_microstructure_wppm/) | Nanocrystalline $\text{CeO}_2$ Size–Strain, WPPM Lognormal Spheres ($\text{CeO}_2$) |
-| **05. Indexing & Single Crystal** | [`examples/05_indexing_single_crystal/`](./examples/05_indexing_single_crystal/) | Silicon LSI Indexing (+zero shift), Corundum Single-Crystal HKLF4 |
-| **06. Structure Solution & Restraints** | [`examples/06_structure_solution_rigid/`](./examples/06_structure_solution_rigid/) | Charge Flipping Ab-Initio (Rutile), $\alpha$-Quartz Distance Restraints, Molecular Rigid Body (Z-Matrix) |
-| **07. PDF Total Scattering** | [`examples/07_pdf_total_scattering/`](./examples/07_pdf_total_scattering/) | Fluorite $\text{CeO}_2$ Real-Space $G(r)$ ($1.5\text{–}20\text{ \AA}$) |
-| **08. Magnetic & Neutron TOF** | [`examples/08_magnetic_and_tof/`](./examples/08_magnetic_and_tof/) | 2-Bank Neutron TOF ($\text{CeO}_2$), $Pnma$ Antiferromagnet (BNS `62.441`) |
-| **09. Stacking Faults** | [`examples/09_stacking_faults/`](./examples/09_stacking_faults/) | Markov-Chain Close-Packed Stacking-Fault Disorder |
+| **01. Rietveld** | [`examples/01_rietveld/`](./examples/01_rietveld/) | Corundum FPA, $\alpha$-Quartz TCHZ, Preferred Orientation (Brucite MD), Synchrotron Capillary $+\mu R$, Parametric Multi-T Thermal Expansion ($\text{SrTiO}_3$, 5 temps) |
+| **02. Quantitative QPA** | [`examples/02_quantitative_qpa/`](./examples/02_quantitative_qpa/) | 3-Phase FPA QPA (48/32/20 wt%), Internal-Standard Amorphous QPA, External-Standard $K$-Factor Absolute QPA |
+| **03. Pawley, Le Bail & Peaks** | [`examples/03_pawley_lebail/`](./examples/03_pawley_lebail/) | Corundum Pawley (`hkl_Is`), Rutile Le Bail (`lebail 1`), Single-Peak Fitting (`xo_Is` Triplet) |
+| **04. Microstructure & WPPM** | [`examples/04_microstructure_wppm/`](./examples/04_microstructure_wppm/) | Nanocrystalline $\text{CeO}_2$ Size–Strain, WPPM Lognormal Spheres, Anisotropic Microstrain (`Stephens`) |
+| **05. Indexing & Single Crystal** | [`examples/05_indexing_single_crystal/`](./examples/05_indexing_single_crystal/) | Silicon Cubic LSI Indexing, Rutile Tetragonal LSI Indexing, Corundum HKLF4, Single-Crystal Anisotropic ADPs ($U_{ij}$) |
+| **06. Solution, SA & Rigid Bodies** | [`examples/06_structure_solution_rigid/`](./examples/06_structure_solution_rigid/) | **Simulated Annealing** (`Auto_T` Inorganic $\text{PbSO}_4$, Organic Rigid-Body Z-Matrix, Fast `Decompose`, `occ_merge`), Charge Flipping, Restraints, Z-Matrix Rigid Body, `only_penalties` Energy Minimization |
+| **07. PDF Total Scattering** | [`examples/07_pdf_total_scattering/`](./examples/07_pdf_total_scattering/) | Bulk $\text{CeO}_2$ $G(r)$, **Real-Space PDF Simulated Annealing (`Auto_T`)**, Nanoparticle Spherical Envelope ($3.2\text{ nm}$ $\text{CeO}_2$) |
+| **08. Magnetic, Neutron & Laue** | [`examples/08_magnetic_and_tof/`](./examples/08_magnetic_and_tof/) | 2-Bank Neutron TOF ($\text{CeO}_2$), $Pnma$ Antiferromagnet (`62.441`), Joint X-Ray + Neutron CW ($\text{BaTiO}_3$), White-Beam Neutron Laue (`.hkl-lam`) |
+| **09. Stacking Faults** | [`examples/09_stacking_faults/`](./examples/09_stacking_faults/) | FCC/HCP Stacking-Fault Disorder, HCP Deformation Stacking Faults (2H-Co) |
+| **10. General Fitting & Global Opt** | [`examples/10_general_fitting/`](./examples/10_general_fitting/) | General Curve Fitting (`fit_obj` Raman Doublet), Manual-Temperature SA Global Optimization (2D Rastrigin) |
 
 See [`examples/README.md`](./examples/README.md) for the complete parameter & expected-$R_{\text{wp}}$ catalog.
 
@@ -82,7 +83,7 @@ Crystra supports **Windows**, **macOS (Apple Silicon & Intel)**, and **Linux** o
 
 **Option A — One-Click Desktop Installer (Recommended — No Python / No Command Line Needed):**
 1. Download **[`Crystra-0.2.0-Windows-x64-Setup.exe`](https://github.com/louco999/crystra/releases/download/v0.2.0/Crystra-0.2.0-Windows-x64-Setup.exe)** from [GitHub Releases](https://github.com/louco999/crystra/releases/tag/v0.2.0).
-2. Double-click to install — no Administrator rights required; creates Desktop & Start Menu shortcuts, associates `.inp` files, and bundles the PyQt6 + OpenGL GUI, C++20/OpenMP native engine, and all 17 categorized examples (`File -> Open Example`).
+2. Double-click to install — no Administrator rights required; creates Desktop & Start Menu shortcuts, associates `.inp` files, and bundles the PyQt6 + OpenGL GUI, C++20/OpenMP native engine, and all 37 categorized examples (`File -> Open Example`).
 3. Prefer a no-install portable folder? Download **[`Crystra-0.2.0-Windows-x64-Portable.zip`](https://github.com/louco999/crystra/releases/download/v0.2.0/Crystra-0.2.0-Windows-x64-Portable.zip)**, unzip anywhere, and double-click `Crystra.exe` (also includes `crystra-cli.exe`).
 
 **Option B — Prebuilt Native C++20 Python Wheel (Python 3.12 x64, zero compiler needed):**

@@ -397,37 +397,59 @@ class MainWindow(QMainWindow):
             ("01 Rietveld", (
                 ("Corundum FPA (alpha-Al2O3)", "01_rietveld/corundum_fpa/corundum_fpa.inp"),
                 ("Quartz TCHZ (alpha-SiO2)", "01_rietveld/quartz_tchz/quartz_tchz.inp"),
+                ("Preferred Orientation (Brucite MD)", "01_rietveld/preferred_orientation_brucite/brucite_po.inp"),
+                ("Synchrotron Capillary + muR (CeO2)", "01_rietveld/synchrotron_capillary_ceo2/ceo2_synchrotron.inp"),
+                ("Parametric Multi-T Thermal Expansion (SrTiO3)", "01_rietveld/parametric_thermal_expansion/srtio3_parametric.inp"),
             )),
             ("02 Quantitative QPA", (
                 ("3-Phase QPA (Al2O3 + TiO2 + ZrSiO4)", "02_quantitative_qpa/multiphase_qpa/multiphase_quant.inp"),
                 ("Internal-Standard Amorphous QPA", "02_quantitative_qpa/amorphous_internal_standard/amorphous_qpa.inp"),
+                ("External-Standard K-Factor QPA", "02_quantitative_qpa/external_standard_kfactor/kfactor_qpa.inp"),
             )),
-            ("03 Pawley & Le Bail", (
+            ("03 Pawley, Le Bail & Peaks", (
                 ("Corundum Pawley (hkl_Is)", "03_pawley_lebail/corundum_pawley/corundum_pawley.inp"),
                 ("Rutile Le Bail Extraction", "03_pawley_lebail/rutile_lebail/rutile_lebail.inp"),
+                ("Single-Peak Fitting (xo_Is Triplet)", "03_pawley_lebail/single_peak_fitting/single_peak_fitting.inp"),
             )),
             ("04 Microstructure & WPPM", (
                 ("Nanocrystalline CeO2 Size-Strain", "04_microstructure_wppm/nanocrystalline_ceo2/ceo2_size_strain.inp"),
                 ("WPPM Lognormal Spheres (CeO2)", "04_microstructure_wppm/wppm_lognormal_spheres/ceo2_wppm.inp"),
+                ("Anisotropic Microstrain (Stephens)", "04_microstructure_wppm/anisotropic_stephens_strain/rutile_stephens.inp"),
             )),
             ("05 Indexing & Single Crystal", (
-                ("Silicon LSI Powder Indexing", "05_indexing_single_crystal/silicon_indexing/silicon_indexing.inp"),
+                ("Silicon LSI Powder Indexing (Cubic)", "05_indexing_single_crystal/silicon_indexing/silicon_indexing.inp"),
+                ("Rutile LSI Powder Indexing (Tetragonal)", "05_indexing_single_crystal/tetragonal_rutile_indexing/rutile_indexing.inp"),
                 ("Corundum Single-Crystal HKLF4", "05_indexing_single_crystal/corundum_single_crystal/corundum_sc.inp"),
+                ("Single-Crystal Anisotropic ADPs (Uij)", "05_indexing_single_crystal/single_crystal_aniso_adp/rutile_aniso_adp.inp"),
             )),
-            ("06 Structure Solution & Restraints", (
+            ("06 Structure Solution, SA & Rigid Bodies", (
+                ("Simulated Annealing Auto_T (PbSO4 Inorganic)", "06_structure_solution_rigid/sa_auto_t_inorganic/pbso4_sa_auto_t.inp"),
+                ("Simulated Annealing Organic Rigid-Body (Z-Matrix)", "06_structure_solution_rigid/sa_rigid_body_molecule/organic_rigid_sa.inp"),
+                ("Fast Decompose Simulated Annealing (Quartz)", "06_structure_solution_rigid/sa_decompose_fast/quartz_decompose_sa.inp"),
+                ("Simulated Annealing + occ_merge (Rutile)", "06_structure_solution_rigid/sa_occ_merge/rutile_occ_merge_sa.inp"),
                 ("Charge Flipping Ab-Initio (Rutile)", "06_structure_solution_rigid/charge_flipping_rutile/rutile_cf.inp"),
                 ("Distance Restraints (alpha-Quartz)", "06_structure_solution_rigid/rigid_body_restraints/quartz_restraints.inp"),
                 ("Molecular Rigid Body (Z-Matrix)", "06_structure_solution_rigid/molecular_rigid_body/rigid_body_zmatrix.inp"),
+                ("Energy Minimization (only_penalties + Anti-Bump)", "06_structure_solution_rigid/energy_min_anti_bump/sio4_energy_min.inp"),
             )),
             ("07 PDF Total Scattering", (
                 ("Fluorite CeO2 Real-Space G(r)", "07_pdf_total_scattering/ceo2_pdf_gr/ceo2_pdf.inp"),
+                ("Real-Space PDF Simulated Annealing (Rutile)", "07_pdf_total_scattering/pdf_structure_solution_sa/rutile_pdf_sa.inp"),
+                ("Nanoparticle PDF Envelope (3.2 nm CeO2)", "07_pdf_total_scattering/pdf_nanoparticle_size/ceo2_nano_pdf.inp"),
             )),
-            ("08 Magnetic & Neutron TOF", (
-                ("Neutron TOF Powder (CeO2)", "08_magnetic_and_tof/neutron_tof_ceo2/ceo2_tof.inp"),
+            ("08 Magnetic, Neutron & Laue", (
+                ("Neutron TOF Powder (CeO2, 2 Banks)", "08_magnetic_and_tof/neutron_tof_ceo2/ceo2_tof.inp"),
                 ("Magnetic Structure (Pnma Antiferromagnet)", "08_magnetic_and_tof/magnetic_antiferromagnet/afm_pnma_magnetic.inp"),
+                ("Joint X-Ray + Neutron CW (BaTiO3)", "08_magnetic_and_tof/joint_xray_neutron_rietveld/batio3_joint_xr_nd.inp"),
+                ("White-Beam Neutron Laue (.hkl-lam)", "08_magnetic_and_tof/laue_single_crystal/rutile_laue.inp"),
             )),
             ("09 Stacking Faults", (
                 ("FCC/HCP Stacking-Fault Disorder", "09_stacking_faults/fcc_hcp_stacking_faults/fcc_sf.inp"),
+                ("HCP Deformation Stacking Faults (2H-Co)", "09_stacking_faults/hcp_deformation_faults/hcp_faulted.inp"),
+            )),
+            ("10 General Fitting & Global Opt", (
+                ("General Curve Fitting (fit_obj Raman)", "10_general_fitting/fit_obj_spectroscopy/raman_fit_obj.inp"),
+                ("Global Optimization SA (2D Rastrigin)", "10_general_fitting/global_opt_rastrigin_sa/rastrigin_sa.inp"),
             )),
         )
         ex_idx = 0

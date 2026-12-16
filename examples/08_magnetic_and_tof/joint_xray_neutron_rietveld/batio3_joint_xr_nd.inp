@@ -1,0 +1,41 @@
+/*
+   Crystra 0.2.0 - Joint X-Ray + Constant-Wavelength Neutron Co-Refinement Demo
+   Ferroelectric Tetragonal BaTiO3 (P4mm): X-rays pin heavy Ba/Ti lattice & Ti z,
+   while neutrons (negative b_Ti, strong b_O) pinpoint polar O1/O2 displacements!
+*/
+r_wp 0.0
+do_errors
+
+prm a_bto  3.990 min 3.90 max 4.10
+prm c_bto  4.028 min 3.95 max 4.15
+prm z_ti   0.506 min 0.45 max 0.58
+prm z_o1   0.985 min 0.92 max 1.05
+prm z_o2   0.495 min 0.44 max 0.56
+
+xdd batio3_xray.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.0001)
+   LP_Factor(27)
+   bkg @ 140.0 0.0 0.0
+   STR(P_4_m_m, BaTiO3_Xray)
+      Tetragonal(= a_bto;, = c_bto;)
+      scale @ 0.0045
+      peak_type pv pv_fwhm @ 0.13 pv_lor @ 0.40
+      site Ba x 0.0 y 0.0 z 0.0000   occ Ba+2 1.0 beq 0.45
+      site Ti x 0.5 y 0.5 z = z_ti;  occ Ti+4 1.0 beq 0.40
+      site O1 x 0.5 y 0.5 z = z_o1;  occ O-2  1.0 beq 0.65
+      site O2 x 0.5 y 0.0 z = z_o2;  occ O-2  1.0 beq 0.65
+
+xdd batio3_neutron.xy
+   neutron_data
+   x_calculation_step = Yobs_dx_at(Xo);
+   lam ymin_on_ymax 1e-5 la 1.0 lo 1.5400 lh 0.0001
+   bkg @ 200.0 0.0
+   STR(P_4_m_m, BaTiO3_Neutron)
+      Tetragonal(= a_bto;, = c_bto;)
+      scale @ 9.0
+      peak_type pv pv_fwhm @ 0.26 pv_lor @ 0.25
+      site Ba x 0.0 y 0.0 z 0.0000   occ Ba 1.0 beq 0.45
+      site Ti x 0.5 y 0.5 z = z_ti;  occ Ti 1.0 beq 0.40
+      site O1 x 0.5 y 0.5 z = z_o1;  occ O  1.0 beq 0.65
+      site O2 x 0.5 y 0.0 z = z_o2;  occ O  1.0 beq 0.65

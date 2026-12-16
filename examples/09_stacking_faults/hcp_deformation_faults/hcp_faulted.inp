@@ -1,0 +1,39 @@
+/*
+   Crystra 0.2.0 - HCP Deformation Stacking-Fault Disorder Demo (2H-Co)
+   Models 85% HCP (ABAB) + 15% deformation stacking faults via Markov supercells,
+   capturing selective h-k != 3n reflection broadening.
+*/
+r_wp 0.0
+iters 25
+seed 1901
+
+xdd hcp_faulted.xy
+   lam ymin_on_ymax 0.0001 la 1.0 lo 1.540596 lh 1e-5
+   bkg @ 120.0 0.0
+
+   str
+      phase_name HCP_Deformation_Faults
+      space_group P1
+      prm !p_hcp 0.85
+      prm s @ 0.010 min 1e-8
+      scale = s / (Nseq Nv);
+      generate_stack_sequences {
+         number_of_sequences Nseq 8
+         number_of_stacks_per_sequence Nv 40
+         match_transition_matrix_stats 1
+         Transition(1, lpc)
+            to 2 = p_hcp;     a_add = 2/3;  b_add = 1/3;  n !n1 0
+            to 1 = 1 - p_hcp; a_add = 1/3;  b_add = 2/3;  n !n2 0
+         Transition(2, lpc)
+            to 1 = p_hcp;     a_add = -2/3; b_add = -1/3; n !n3 0
+            to 2 = 1 - p_hcp; a_add = 1/3;  b_add = 2/3;  n !n4 0
+      }
+      prm !p_hcp_achieved = (n1 + n3) / Max(n1 + n2 + n3 + n4, 1); : 0
+      a 2.507
+      b 2.507
+      prm !lpc 2.0345
+      c = Get(generated_c); : 81.38
+      ga 120
+      site Co1 x 0 y 0 z 0 occ Co 1.0 beq 0.45 layer 1
+      site Co2 x 0 y 0 z 0 occ Co 1.0 beq 0.45 layer 2
+      peak_type pv pv_fwhm @ 0.20 pv_lor @ 0.35

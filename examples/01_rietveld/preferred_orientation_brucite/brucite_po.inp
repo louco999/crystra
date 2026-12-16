@@ -1,0 +1,22 @@
+/*
+   Crystra 0.2.0 - Preferred Orientation (March-Dollase Texture) Demo
+   Phase: Platy Brucite Mg(OH)2 (P-3m1) with strong [001] basal texture (r_MD = 0.62)
+*/
+r_wp 0.0
+do_errors
+
+xdd brucite_po.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.0001)
+   LP_Factor(27)
+   bkg @ 120.0 0.0 0.0
+   ZE(@, 0.0)
+
+   STR(P_-3_m_1, Brucite_MgOH2)
+      Hexagonal(@ 3.142, @ 4.762)
+      scale @ 0.030
+      TCHZ_Peak_Type(@, 0.010, , 0.0, @, 0.012, , 0.0, @, 0.022, , 0.0)
+      PO(po_001, 0.95, , 0 0 1)
+      site Mg x 0.0000 y 0.0000 z 0.0000 occ Mg+2 1.0 beq @ 0.55 min 0.05 max 4.0
+      site O  x = 1/3; y = 2/3; z o_z 0.205 occ O-2 1.0 beq @ 0.75 min 0.05 max 4.0
+      site H  x = 1/3; y = 2/3; z 0.4300 occ H 1.0 beq 1.60

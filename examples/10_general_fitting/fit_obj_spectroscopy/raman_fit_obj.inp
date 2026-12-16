@@ -1,0 +1,24 @@
+/*
+   Crystra 0.2.0 - General Non-Diffraction Nonlinear Curve Fitting (fit_obj) Demo
+   Fits a synthetic Raman spectrum (Lorentzian + Gaussian doublet + linear baseline)
+   using custom analytical equations and full covariance ESD reporting.
+*/
+r_wp 0.0
+do_errors
+
+xdd raman_doublet.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+
+   prm b0    100.0
+   prm b1    0.05
+   prm a_lor 1400.0 min 10 max 10000
+   prm x_lor 460.0  min 430 max 490
+   prm w_lor 12.0   min 1.0 max 40.0
+   prm a_gau 900.0  min 10 max 10000
+   prm x_gau 525.0  min 490 max 560
+   prm s_gau 15.0   min 1.0 max 40.0
+
+   fit_obj =
+      b0 + b1 * (X - 400.0)
+      + a_lor / (1 + ((X - x_lor) / w_lor)^2)
+      + a_gau * Exp(-0.5 * ((X - x_gau) / s_gau)^2);

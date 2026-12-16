@@ -1,0 +1,28 @@
+/*
+   Crystra 0.2.0 - Dynamical Occupancy Merging (occ_merge) + Simulated Annealing Demo
+   Starts with general-position Ti and O atoms off their special Wyckoff sites;
+   occ_merge automatically scales down overlapping symmetry-equivalent sites as
+   Auto_T drives atoms smoothly onto the true Rutile (P4_2/mnm) structure!
+*/
+r_wp 0.0
+iters 120
+seed 2029
+Auto_T(4)
+do_errors
+
+xdd rutile_occ_merge.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.0001)
+   LP_Factor(27)
+   bkg 120.0 -15.0
+
+   STR(P_42/M_N_M, Rutile_OccMerge)
+      Tetragonal(4.5937, 2.9587)
+      scale @ 0.042
+      peak_type pv pv_fwhm 0.14 pv_lor 0.40
+
+      occ_merge Ti* occ_merge_radius 0.85
+      occ_merge O*  occ_merge_radius 0.85
+
+      site Ti1 x @ 0.11 min -0.25 max 0.25 y @ 0.09 min -0.25 max 0.25 z @ 0.08 min -0.25 max 0.25 occ Ti+4 1.0 beq 0.45
+      site O1  x @ 0.22 min  0.10 max 0.45 y @ 0.38 min  0.10 max 0.45 z @ 0.07 min -0.25 max 0.25 occ O-2  1.0 beq 0.60

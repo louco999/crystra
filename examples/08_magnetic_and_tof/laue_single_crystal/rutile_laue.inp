@@ -1,0 +1,17 @@
+/*
+   Crystra 0.2.0 - Polychromatic White-Beam Neutron Laue Diffraction Demo
+   Refines Rutile TiO2 oxygen coordinate x and wavelength-dependent incident
+   flux normalization using Laue_Lam across 0.85 - 2.20 A reflections.
+*/
+r_wp 0.0
+do_errors
+
+xdd_scr rutile_laue.hkl-lam
+   neutron_data
+   STR(P_42/M_N_M, Rutile_Laue)
+      Tetragonal(4.5937, 2.9587)
+      scale laue_s0 1.20 min 0.1 max 10.0
+      prm laue_alpha 0.20 min 0.0 max 3.0
+      scale_pks = Exp(-laue_alpha * (Laue_Lam - 1.35)^2);
+      site Ti x 0.0000 y 0.0000 z 0.0000 occ Ti 1.0 beq @ 0.45
+      site O  x o_x 0.292 y = o_x; z 0.0000 occ O 1.0 beq @ 0.60

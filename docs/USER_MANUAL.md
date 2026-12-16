@@ -38,7 +38,7 @@ Crystra supports **Python 3.11, 3.12, and 3.13** across **Windows**, **macOS (Ap
 
 #### Option A — Standalone Windows Desktop Installer (Recommended — No Python / No Command Line Needed)
 1. Download **`Crystra-0.2.0-Windows-x64-Setup.exe`** from the [GitHub Release page](https://github.com/louco999/crystra/releases/tag/v0.2.0).
-2. Double-click the installer and follow the setup wizard (per-user install by default, no Administrator privileges required). It creates Desktop and Start Menu shortcuts, registers `.inp` file associations, and bundles the complete PyQt6 + OpenGL desktop workbench, precompiled C++20/OpenMP native kernels, and all 17 categorized tutorials (`File -> Open Example`).
+2. Double-click the installer and follow the setup wizard (per-user install by default, no Administrator privileges required). It creates Desktop and Start Menu shortcuts, registers `.inp` file associations, and bundles the complete PyQt6 + OpenGL desktop workbench, precompiled C++20/OpenMP native kernels, and all 37 categorized tutorials (`File -> Open Example`).
 3. Prefer a portable ZIP with no installer? Download **`Crystra-0.2.0-Windows-x64-Portable.zip`**, extract it anywhere, and double-click `Crystra.exe` (the standalone CLI `crystra-cli.exe` is included in the same folder).
 
 #### Option B — Prebuilt Native C++20 Python Wheel (Python 3.12 x64)
@@ -303,78 +303,103 @@ xdd "sample.xye"
 
 ---
 
-## 7. Worked Tutorials (9 Categories · 17 Verified Examples)
+## 7. Worked Tutorials (10 Categories · 37 Verified Examples)
 
-All 17 tutorial inputs are organized into 9 numbered crystallographic categories under `examples/` (see [`examples/README.md`](../examples/README.md)) and accessible via **File → Open Example** in `crystra-gui`.
+All 37 tutorial inputs are organized into 10 numbered crystallographic categories under `examples/` (see [`examples/README.md`](../examples/README.md)) and accessible via **File → Open Example** in `crystra-gui`.
 
 ### Category 01 — Rietveld Refinement (`examples/01_rietveld/`)
 ```bash
 crystra run examples/01_rietveld/corundum_fpa/corundum_fpa.inp
 crystra run examples/01_rietveld/quartz_tchz/quartz_tchz.inp
+crystra run examples/01_rietveld/preferred_orientation_brucite/brucite_po.inp
+crystra run examples/01_rietveld/synchrotron_capillary_ceo2/ceo2_synchrotron.inp
+crystra run examples/01_rietveld/parametric_thermal_expansion/srtio3_parametric.inp
 ```
-Refines $\alpha\text{-}\mathrm{Al}_2\mathrm{O}_3$ ($R\bar{3}c$) with FPA optics and $\alpha$-Quartz ($P3_221$) with empirical TCHZ profiles.
+Covers FPA optics ($\alpha\text{-Al}_2\text{O}_3$), empirical TCHZ ($\alpha$-Quartz), March–Dollase basal texture (Brucite), synchrotron capillary $\mu R$ absorption ($\lambda = 0.4132\text{ \AA}$), and simultaneous 5-temperature (`300–700 K`) parametric thermal-expansion refinement of $\mathrm{SrTiO}_3$.
 
 ### Category 02 — Quantitative Phase Analysis (`examples/02_quantitative_qpa/`)
 ```bash
 crystra run examples/02_quantitative_qpa/multiphase_qpa/multiphase_quant.inp
 crystra run examples/02_quantitative_qpa/amorphous_internal_standard/amorphous_qpa.inp
+crystra run examples/02_quantitative_qpa/external_standard_kfactor/kfactor_qpa.inp
 ```
-Covers 3-phase FPA Hill–Howard QPA (Corundum 48% + Rutile 32% + Zircon 20%, $R_\mathrm{wp} = 3.84\%$) and internal-standard spiked amorphous QPA (50% Rutile + 20% Si spike + 30% amorphous silica glass).
+Covers 3-phase FPA Hill–Howard QPA (48/32/20 wt%), internal-standard spiked amorphous QPA (30 wt% amorphous), and O'Connor–Raven external-standard $K$-factor absolute QPA (45/30/25 wt%, no spiking required).
 
-### Category 03 — Pawley & Le Bail (`examples/03_pawley_lebail/`)
+### Category 03 — Pawley, Le Bail & Single-Peak Decomposition (`examples/03_pawley_lebail/`)
 ```bash
 crystra run examples/03_pawley_lebail/corundum_pawley/corundum_pawley.inp
 crystra run examples/03_pawley_lebail/rutile_lebail/rutile_lebail.inp
+crystra run examples/03_pawley_lebail/single_peak_fitting/single_peak_fitting.inp
 ```
-Demonstrates both Pawley (`hkl_Is`) and iterative Le Bail (`lebail 1`) structure-free extractions.
+Demonstrates Pawley (`hkl_Is`), iterative Le Bail (`lebail 1`), and overlapping individual peak decomposition (`xo_Is`).
 
 ### Category 04 — Microstructure & WPPM (`examples/04_microstructure_wppm/`)
 ```bash
 crystra run examples/04_microstructure_wppm/nanocrystalline_ceo2/ceo2_size_strain.inp
 crystra run examples/04_microstructure_wppm/wppm_lognormal_spheres/ceo2_wppm.inp
+crystra run examples/04_microstructure_wppm/anisotropic_stephens_strain/rutile_stephens.inp
 ```
-Recovers Double-Voigt crystallite size / microstrain (`CS_L = 180 Å`, `Strain_G = 0.25`) and lognormal sphere size distributions via `WPPM_Sphere_Ln_Normal` ($\mu = 2.15$, $\sigma = 0.30$).
+Recovers Double-Voigt crystallite size / microstrain (`CS_L = 180 Å`, `Strain_G = 0.25`), lognormal sphere size distributions (`WPPM_Sphere_Ln_Normal`), and Stephens $hkl$-dependent anisotropic microstrain (`Stephens_tetragonal_high`).
 
 ### Category 05 — Powder Indexing & Single Crystal (`examples/05_indexing_single_crystal/`)
 ```bash
 crystra run examples/05_indexing_single_crystal/silicon_indexing/silicon_indexing.inp
+crystra run examples/05_indexing_single_crystal/tetragonal_rutile_indexing/rutile_indexing.inp
 crystra run examples/05_indexing_single_crystal/corundum_single_crystal/corundum_sc.inp
+crystra run examples/05_indexing_single_crystal/single_crystal_aniso_adp/rutile_aniso_adp.inp
 ```
-Performs LSI cubic indexing with zero-shift refinement and Mo $K\alpha$ SHELX HKLF4 single-crystal refinement.
+Performs cubic and tetragonal LSI powder indexing with zero-shift recovery, Mo $K\alpha$ SHELX HKLF4 refinement, and full anisotropic thermal ellipsoid (`adps u11..u23`) refinement.
 
-### Category 06 — Structure Solution, Restraints & Rigid Bodies (`examples/06_structure_solution_rigid/`)
+### Category 06 — Structure Solution, Simulated Annealing & Rigid Bodies (`examples/06_structure_solution_rigid/`)
 ```bash
+crystra run examples/06_structure_solution_rigid/sa_auto_t_inorganic/pbso4_sa_auto_t.inp
+crystra run examples/06_structure_solution_rigid/sa_rigid_body_molecule/organic_rigid_sa.inp
+crystra run examples/06_structure_solution_rigid/sa_decompose_fast/quartz_decompose_sa.inp
+crystra run examples/06_structure_solution_rigid/sa_occ_merge/rutile_occ_merge_sa.inp
 crystra run examples/06_structure_solution_rigid/charge_flipping_rutile/rutile_cf.inp
 crystra run examples/06_structure_solution_rigid/rigid_body_restraints/quartz_restraints.inp
 crystra run examples/06_structure_solution_rigid/molecular_rigid_body/rigid_body_zmatrix.inp
+crystra run examples/06_structure_solution_rigid/energy_min_anti_bump/sio4_energy_min.inp
 ```
-Demonstrates ab-initio Charge Flipping, soft Si–O distance restraints, and Z-matrix rigid-body refinement.
+Demonstrates the complete Simulated Annealing suite (`Auto_T` inorganic $\mathrm{PbSO}_4$, 6-DOF organic rigid-body Z-matrix, fast Bragg-intensity `Decompose`, dynamical occupancy merging `occ_merge`), dual-space Charge Flipping, soft restraints, Z-matrix rigid bodies, and `only_penalties` real-space energy minimization.
 
 ### Category 07 — Pair Distribution Function / Total Scattering (`examples/07_pdf_total_scattering/`)
 ```bash
 crystra run examples/07_pdf_total_scattering/ceo2_pdf_gr/ceo2_pdf.inp
+crystra run examples/07_pdf_total_scattering/pdf_structure_solution_sa/rutile_pdf_sa.inp
+crystra run examples/07_pdf_total_scattering/pdf_nanoparticle_size/ceo2_nano_pdf.inp
 ```
-Refines real-space $G(r)$ ($1.5\text{–}20.0\text{ \AA}$) for fluorite $\mathrm{CeO}_2$ including lattice edge $a$, `pdf_zero`, and instrumental $Q_{\text{damp}}$ envelope.
+Refines bulk fluorite $\mathrm{CeO}_2$ $G(r)$, solves atomic coordinates directly from real-space $G(r)$ via `Auto_T` Simulated Annealing, and extracts nanoparticle diameter ($3.2\text{ nm}$) using the spherical damping envelope.
 
-### Category 08 — Magnetic Diffraction & Neutron TOF (`examples/08_magnetic_and_tof/`)
+### Category 08 — Magnetic Diffraction, Neutron & Laue (`examples/08_magnetic_and_tof/`)
 ```bash
 crystra run examples/08_magnetic_and_tof/neutron_tof_ceo2/ceo2_tof.inp
 crystra run examples/08_magnetic_and_tof/magnetic_antiferromagnet/afm_pnma_magnetic.inp
+crystra run examples/08_magnetic_and_tof/joint_xray_neutron_rietveld/batio3_joint_xr_nd.inp
+crystra run examples/08_magnetic_and_tof/laue_single_crystal/rutile_laue.inp
 ```
-Demonstrates joint 2-bank Neutron Time-of-Flight (`TOF_XYE`) refinement and joint nuclear + Shubnikov magnetic space group (`62.441`) antiferromagnetic moment refinement.
+Demonstrates 2-bank Neutron TOF (`TOF_XYE`), joint nuclear + Shubnikov magnetic refinement (`62.441`), simultaneous Cu $K\alpha$ X-ray + CW neutron co-refinement of ferroelectric $\mathrm{BaTiO}_3$, and white-beam neutron Laue (`.hkl-lam`) refinement.
 
 ### Category 09 — Stacking-Fault Disorder (`examples/09_stacking_faults/`)
 ```bash
 crystra run examples/09_stacking_faults/fcc_hcp_stacking_faults/fcc_sf.inp
+crystra run examples/09_stacking_faults/hcp_deformation_faults/hcp_faulted.inp
 ```
-Models planar stacking disorder via Markov-chain layer transition matrices (`generate_stack_sequences`).
+Models FCC/HCP and 2H-Co deformation planar stacking disorder via Markov-chain layer transition matrices (`generate_stack_sequences`).
+
+### Category 10 — General Scientific Curve Fitting & Global Optimization (`examples/10_general_fitting/`)
+```bash
+crystra run examples/10_general_fitting/fit_obj_spectroscopy/raman_fit_obj.inp
+crystra run examples/10_general_fitting/global_opt_rastrigin_sa/rastrigin_sa.inp
+```
+Demonstrates non-diffraction nonlinear least squares (`fit_obj`) on a Raman Lorentzian + Gaussian doublet and manual-temperature Simulated Annealing on the multimodal 2D Rastrigin global optimization benchmark.
 
 ---
 
 ## 8. Feature Scope, Roadmap & FAQ
 
 ### What changed between `v0.1.0` and `v0.2.0`?
-`v0.2.0` removes the `v0.1.0` experimental feature gate and unlocks Crystra's full multi-modal crystallographic engine (PDF $G(r)$, Charge Flipping, `Auto_T` Simulated Annealing, GRS-MD, WPPM, all 1,651 Shubnikov magnetic space groups, Neutron TOF / Laue / EDXRD, Markov stacking faults, and >50-phase 3D parametric refinements) alongside the 9-category, 17-example library. See the [Roadmap](https://louco999.github.io/crystra/manual/roadmap.html) for upcoming `v1.0.0` plans.
+`v0.2.0` removes the `v0.1.0` experimental feature gate and unlocks Crystra's full multi-modal crystallographic engine (PDF $G(r)$, Charge Flipping, `Auto_T` Simulated Annealing, GRS-MD, WPPM, all 1,651 Shubnikov magnetic space groups, Neutron TOF / Laue / EDXRD, Markov stacking faults, and >50-phase 3D parametric refinements) alongside the 10-category, 37-example library. See the [Roadmap](https://louco999.github.io/crystra/manual/roadmap.html) for upcoming `v1.0.0` plans.
 
 ### Troubleshooting FAQ
 - **`crystra info` shows `PURE-PYTHON FALLBACK`**: This is completely normal if you installed the universal `py3-none-any` wheel. All `v0.2.0` modalities run accurately; to unlock 2×–50× C++20 speedups, either install the Windows Desktop Installer / native wheel from GitHub Releases or run `python tools/build_native.py --verify`.

@@ -1,0 +1,15 @@
+/*
+   Crystra 0.2.0 - Single-Peak Profile Decomposition (xo_Is) Demo
+   Fits three overlapping pseudo-Voigt Bragg peaks for position, area, FWHM, and mixing
+*/
+r_wp 0.0
+do_errors
+
+xdd overlapping_peaks.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   bkg @ 160.0 0.0
+
+   xo_Is
+      xo pk1_pos  28.38 I pk1_area 1100.0 peak_type pv pv_fwhm pk1_fwhm 0.20 pv_lor @ 0.40
+      xo pk2_pos  29.18 I pk2_area 1800.0 peak_type pv pv_fwhm pk2_fwhm 0.30 pv_lor @ 0.50
+      xo pk3_pos  30.78 I pk3_area 1400.0 peak_type pv pv_fwhm pk3_fwhm 0.22 pv_lor @ 0.40

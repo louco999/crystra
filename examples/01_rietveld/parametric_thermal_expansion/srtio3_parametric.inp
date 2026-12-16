@@ -1,0 +1,79 @@
+/*
+   Crystra 0.2.0 - Parametric Multi-Temperature Rietveld Refinement Demo
+   5 datasets (300-700 K) of Perovskite SrTiO3 (Pm-3m) refined simultaneously
+   Directly refines linear thermal expansion alpha_L (true = 10.8 ppm/K)
+*/
+r_wp 0.0
+do_errors
+
+prm a_300K     3.9000 min 3.80 max 4.00
+prm alpha_ppm  5.0    min 0.0  max 40.0
+prm b0         0.35   min 0.05 max 2.0
+prm b_slope    0.0005 min 0.0  max 0.01
+prm pv_fwhm_shared 0.10 min 0.04 max 0.50
+prm pv_lor_shared  0.35 min 0.0  max 1.0
+
+xdd srtio3_300K.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.0001)
+   LP_Factor(27)
+   bkg @ 130.0 0.0
+   STR(P_m_-3_m, SrTiO3_300K)
+      Cubic(= a_300K * (1 + alpha_ppm * 1e-6 * 0);)
+      scale @ 0.0070
+      peak_type pv pv_fwhm = pv_fwhm_shared; pv_lor = pv_lor_shared;
+      site Sr x 0.0 y 0.0 z 0.0 occ Sr+2 1.0 beq = b0 + b_slope * 0;
+      site Ti x 0.5 y 0.5 z 0.5 occ Ti+4 1.0 beq = b0 + b_slope * 0;
+      site O  x 0.5 y 0.5 z 0.0 occ O-2  1.0 beq = b0 + 0.25 + b_slope * 0;
+
+xdd srtio3_400K.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.0001)
+   LP_Factor(27)
+   bkg @ 130.0 0.0
+   STR(P_m_-3_m, SrTiO3_400K)
+      Cubic(= a_300K * (1 + alpha_ppm * 1e-6 * 100);)
+      scale @ 0.0070
+      peak_type pv pv_fwhm = pv_fwhm_shared; pv_lor = pv_lor_shared;
+      site Sr x 0.0 y 0.0 z 0.0 occ Sr+2 1.0 beq = b0 + b_slope * 100;
+      site Ti x 0.5 y 0.5 z 0.5 occ Ti+4 1.0 beq = b0 + b_slope * 100;
+      site O  x 0.5 y 0.5 z 0.0 occ O-2  1.0 beq = b0 + 0.25 + b_slope * 100;
+
+xdd srtio3_500K.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.0001)
+   LP_Factor(27)
+   bkg @ 130.0 0.0
+   STR(P_m_-3_m, SrTiO3_500K)
+      Cubic(= a_300K * (1 + alpha_ppm * 1e-6 * 200);)
+      scale @ 0.0070
+      peak_type pv pv_fwhm = pv_fwhm_shared; pv_lor = pv_lor_shared;
+      site Sr x 0.0 y 0.0 z 0.0 occ Sr+2 1.0 beq = b0 + b_slope * 200;
+      site Ti x 0.5 y 0.5 z 0.5 occ Ti+4 1.0 beq = b0 + b_slope * 200;
+      site O  x 0.5 y 0.5 z 0.0 occ O-2  1.0 beq = b0 + 0.25 + b_slope * 200;
+
+xdd srtio3_600K.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.0001)
+   LP_Factor(27)
+   bkg @ 130.0 0.0
+   STR(P_m_-3_m, SrTiO3_600K)
+      Cubic(= a_300K * (1 + alpha_ppm * 1e-6 * 300);)
+      scale @ 0.0070
+      peak_type pv pv_fwhm = pv_fwhm_shared; pv_lor = pv_lor_shared;
+      site Sr x 0.0 y 0.0 z 0.0 occ Sr+2 1.0 beq = b0 + b_slope * 300;
+      site Ti x 0.5 y 0.5 z 0.5 occ Ti+4 1.0 beq = b0 + b_slope * 300;
+      site O  x 0.5 y 0.5 z 0.0 occ O-2  1.0 beq = b0 + 0.25 + b_slope * 300;
+
+xdd srtio3_700K.xy
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.0001)
+   LP_Factor(27)
+   bkg @ 130.0 0.0
+   STR(P_m_-3_m, SrTiO3_700K)
+      Cubic(= a_300K * (1 + alpha_ppm * 1e-6 * 400);)
+      scale @ 0.0070
+      peak_type pv pv_fwhm = pv_fwhm_shared; pv_lor = pv_lor_shared;
+      site Sr x 0.0 y 0.0 z 0.0 occ Sr+2 1.0 beq = b0 + b_slope * 400;
+      site Ti x 0.5 y 0.5 z 0.5 occ Ti+4 1.0 beq = b0 + b_slope * 400;
+      site O  x 0.5 y 0.5 z 0.0 occ O-2  1.0 beq = b0 + 0.25 + b_slope * 400;

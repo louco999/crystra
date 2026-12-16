@@ -246,3 +246,55 @@ def test_gui_headless_smoke_and_example_menu() -> None:
     finally:
         win.close()
         app.processEvents()
+
+
+def test_continuous_sa_gui_responsive_and_keeps_best_on_stop(tmp_path: Path) -> None:
+    """Verify unbounded continuous Simulated Annealing never freezes the GUI and keeps global best on Stop."""
+    pytest.importorskip("PyQt6")
+    import re
+    import time
+    from PyQt6.QtCore import QTimer
+
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from crystra.gui.app import create_app
+
+    src_dir = EXAMPLES_DIR / "06_structure_solution_rigid" / "sa_occ_merge"
+    (tmp_path / "rutile_occ_merge.xy").write_bytes((src_dir / "rutile_occ_merge.xy").read_bytes())
+    raw_txt = (src_dir / "rutile_occ_merge_sa.inp").read_text(encoding="utf-8")
+    # Remove explicit `iters` so GUI enters continuous interactive SA mode
+    unbounded_txt = re.sub(r"(?m)^iters\s+\d+\s*$", "'iters omitted for continuous SA", raw_txt)
+    inp = tmp_path / "rutile_sa_continuous.inp"
+    inp.write_text(unbounded_txt, encoding="utf-8")
+
+    app, win = create_app()
+    try:
+        win.load_inp(inp)
+        win.fit_panel.chk_animate.setChecked(True)
+        ticks: list[float] = []
+        last_t = [time.perf_counter()]
+
+        def _hb() -> None:
+            now = time.perf_counter()
+            ticks.append((now - last_t[0]) * 1000.0)
+            last_t[0] = now
+
+        hb = QTimer()
+        hb.setInterval(50)
+        hb.timeout.connect(_hb)
+        hb.start()
+
+        win.register_result_callback(lambda _res: (hb.stop(), app.quit()))
+        assert win.send_and_run()
+        QTimer.singleShot(2500, win.stop_fit)
+        QTimer.singleShot(15000, app.quit)
+        app.exec()
+
+        assert win.state.last_result is not None
+        assert win.state.last_result.r_wp is not None and math.isfinite(win.state.last_result.r_wp)
+        assert win.state.last_result.r_wp < 25.0
+        assert len(win.fit_panel._iters) <= 2000
+        assert win.console_log.blockCount() <= 1005
+        assert len(ticks) >= 10
+    finally:
+        win.close()
+        app.processEvents()

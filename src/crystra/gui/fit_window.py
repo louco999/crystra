@@ -47,6 +47,9 @@ class FitControlPanel(QWidget):
 
         self._iters: list[int] = []
         self._rwps: list[float] = []
+        self._total_plot_steps: int = 0
+        self._best_rwp: float = math.inf
+        self._symbols_enabled: bool = True
         self._init_ui()
 
     def _init_ui(self) -> None:
@@ -169,6 +172,7 @@ class FitControlPanel(QWidget):
         self.console_log = QPlainTextEdit(splitter)
         self.console_log.setObjectName("console_log")
         self.console_log.setReadOnly(True)
+        self.console_log.setMaximumBlockCount(1000)
 
         splitter.addWidget(self.rwp_plot)
         splitter.addWidget(self.console_log)
@@ -178,6 +182,12 @@ class FitControlPanel(QWidget):
     def reset(self) -> None:
         self._iters.clear()
         self._rwps.clear()
+        self._total_plot_steps = 0
+        self._best_rwp = math.inf
+        if not self._symbols_enabled:
+            self.rwp_curve.setSymbol("o")
+            self.rwp_curve.setSymbolSize(5)
+            self._symbols_enabled = True
         self.rwp_curve.setData([], [])
         self.rwp_label.setText("Rwp: --")
         self.rp_label.setText("Rp: --")
@@ -186,16 +196,51 @@ class FitControlPanel(QWidget):
         self.iter_label.setText("Iter: 0")
 
     def on_iteration(self, event: IterationEvent) -> None:
-        self.rwp_label.setText(f"Rwp: {event.r_wp:.3f}%")
-        self.rp_label.setText(f"Rp: {event.r_p:.3f}%")
-        self.rexp_label.setText(f"Rexp: {event.r_exp:.3f}%")
-        self.gof_label.setText(f"GoF: {event.gof:.3f}")
-        self.iter_label.setText(f"Iter: {event.iteration}")
+        rwp_val = float(event.r_wp)
+        pts = [(int(event.iteration), rwp_val)] if math.isfinite(rwp_val) else []
+        if math.isfinite(rwp_val) and rwp_val < self._best_rwp:
+            self._best_rwp = rwp_val
+        self.on_telemetry_batch(event, pts, self._best_rwp)
 
-        step_x = len(self._iters) + 1
-        if math.isfinite(float(event.r_wp)):
-            self._iters.append(step_x)
-            self._rwps.append(float(event.r_wp))
+    def on_telemetry_batch(
+        self,
+        event: IterationEvent | None,
+        rwp_points: list[tuple[int, float]],
+        best_rwp: float = math.inf,
+    ) -> None:
+        """Update metrics and rolling live Rwp plot in O(1) bounded memory/time."""
+        if math.isfinite(best_rwp) and best_rwp < self._best_rwp:
+            self._best_rwp = best_rwp
+
+        if event is not None:
+            rwp_txt = f"Rwp: {event.r_wp:.3f}%"
+            if math.isfinite(self._best_rwp) and self._total_plot_steps > 5:
+                rwp_txt += f" (Best: {self._best_rwp:.3f}%)"
+            self.rwp_label.setText(rwp_txt)
+            self.rp_label.setText(f"Rp: {event.r_p:.3f}%")
+            self.rexp_label.setText(f"Rexp: {event.r_exp:.3f}%")
+            self.gof_label.setText(f"GoF: {event.gof:.3f}")
+            cyc = int(getattr(event, "cycle", 0) or 0)
+            if cyc > 0:
+                self.iter_label.setText(f"Cyc {cyc} · Iter {event.iteration}")
+            else:
+                self.iter_label.setText(f"Iter: {event.iteration}")
+
+        if rwp_points:
+            for _, rv in rwp_points:
+                if math.isfinite(rv):
+                    self._total_plot_steps += 1
+                    self._iters.append(self._total_plot_steps)
+                    self._rwps.append(rv)
+            # Keep a bounded 2,000-point rolling window so continuous SA runs forever in O(1) RAM
+            max_pts = 2000
+            if len(self._iters) > max_pts:
+                self._iters = self._iters[-max_pts:]
+                self._rwps = self._rwps[-max_pts:]
+            # Drop per-point scatter markers once > 120 points to avoid O(N^2) Qt paint stalls
+            if self._symbols_enabled and len(self._iters) > 120:
+                self.rwp_curve.setSymbol(None)
+                self._symbols_enabled = False
             self.rwp_curve.setData(self._iters, self._rwps)
 
     def on_finished(self, result: RefinementResult) -> None:
@@ -206,10 +251,14 @@ class FitControlPanel(QWidget):
         self.iter_label.setText(f"Iter: {result.iters_run}")
 
         if not self._rwps and result.rwp_history:
-            xs = list(range(1, len(result.rwp_history) + 1))
-            ys = [float(v) for v in result.rwp_history]
+            hist = result.rwp_history[-2000:]
+            xs = list(range(1, len(hist) + 1))
+            ys = [float(v) for v in hist]
             self._iters = xs
             self._rwps = ys
+            if self._symbols_enabled and len(self._iters) > 120:
+                self.rwp_curve.setSymbol(None)
+                self._symbols_enabled = False
             self.rwp_curve.setData(self._iters, self._rwps)
         elif not self._rwps and math.isfinite(float(result.r_wp)):
             self._iters = [max(1, int(result.iters_run))]
@@ -218,6 +267,10 @@ class FitControlPanel(QWidget):
 
     def append_log(self, msg: str) -> None:
         self.console_log.appendPlainText(msg)
+
+    def append_logs(self, msgs: list[str]) -> None:
+        if msgs:
+            self.console_log.appendPlainText("\n".join(msgs))
 
     def set_button_states(
         self,

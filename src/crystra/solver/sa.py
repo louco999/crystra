@@ -397,11 +397,13 @@ def run_simulated_annealing(
     global_best_chi2_rwp = cur_rwp
     global_best_chi2_kp = res0_kp
     global_best_chi2_unrefined = list(cur_unrefined)
+    global_best_chi2_metrics = (res0.r_p, res0.r_exp, res0.gof, res0.weighted_dw)
     global_best_rwp = cur_rwp
     global_best_rwp_theta = cur_theta.copy()
     global_best_rwp_chi2 = cur_chi2
     global_best_rwp_kp = res0_kp
     global_best_rwp_unrefined = list(cur_unrefined)
+    global_best_rwp_metrics = (res0.r_p, res0.r_exp, res0.gof, res0.weighted_dw)
 
     all_history = list(res0.history)
     all_prm_history = list(res0.prm_history)
@@ -600,14 +602,21 @@ def run_simulated_annealing(
         pert_unrefined = [float(u.value) for u in problem.unrefined_params]
 
         if step_spec.save_best_after_rand:
-            r_rand, w_rand, st_rand, kp_rand = _eval_objective_consistent(
-                problem,
-                cfg,
-                pert_theta,
-                weights_cached=weights_cached,
-                y_obs_cached=y_obs_cached,
-                bkg_cached=bkg_cached,
-            )
+            if problem.should_stop is not None and problem.should_stop():
+                cancelled = True
+                break
+            try:
+                r_rand, w_rand, st_rand, kp_rand = _eval_objective_consistent(
+                    problem,
+                    cfg,
+                    pert_theta,
+                    weights_cached=weights_cached,
+                    y_obs_cached=y_obs_cached,
+                    bkg_cached=bkg_cached,
+                )
+            except SolverCancelled:
+                cancelled = True
+                break
             last_eval_state = (pert_theta.copy(), r_rand, w_rand, st_rand)
             best_chi2 = st_rand.chi2_total
             best_chi2_theta = pert_theta.copy()
@@ -668,6 +677,14 @@ def run_simulated_annealing(
         all_history.extend(cyc_res.history)
         all_prm_history.extend(cyc_res.prm_history)
         all_rwp_history.extend(cyc_res.rwp_history[1:] if len(cyc_res.rwp_history) > 1 else [])
+        # Bound history arrays in unbounded interactive continuous SA so RAM stays O(1) forever
+        if interactive_loop:
+            if len(all_history) > 400:
+                del all_history[:-400]
+            if len(all_prm_history) > 400:
+                del all_prm_history[:-400]
+            if len(all_rwp_history) > 2000:
+                del all_rwp_history[:-2000]
 
         if cyc_res.stop_reason == "cancelled":
             cancelled = True
@@ -690,6 +707,8 @@ def run_simulated_annealing(
             else:
                 revisit_boost = max(1.0, revisit_boost * 0.85)
                 recent_basins.append(cand_theta.copy())
+                if len(recent_basins) > 32:
+                    del recent_basins[:-32]
 
         _improved_working = False
         if cand_chi2 < best_chi2:
@@ -700,18 +719,23 @@ def run_simulated_annealing(
             best_chi2_kp = cand_kp
             best_chi2_unrefined = list(cand_unrefined)
             if cfg.randomize_on_errors:
-                esd_scale = _estimate_param_scale(
-                    best_chi2_theta,
-                    jac_hint=last_exact_jac,
-                    eval_hint=last_eval_state,
-                    allow_approx_jac=(not _exact_auto_t_jac),
-                )
+                try:
+                    esd_scale = _estimate_param_scale(
+                        best_chi2_theta,
+                        jac_hint=last_exact_jac,
+                        eval_hint=last_eval_state,
+                        allow_approx_jac=(not _exact_auto_t_jac),
+                    )
+                except SolverCancelled:
+                    cancelled = True
+                    break
         if cand_chi2 < global_best_chi2:
             global_best_chi2 = cand_chi2
             global_best_chi2_theta = cand_theta.copy()
             global_best_chi2_rwp = cand_rwp
             global_best_chi2_kp = cand_kp
             global_best_chi2_unrefined = list(cand_unrefined)
+            global_best_chi2_metrics = (cyc_res.r_p, cyc_res.r_exp, cyc_res.gof, cyc_res.weighted_dw)
         if cand_rwp < best_rwp:
             _improved_working = True
             best_rwp = cand_rwp
@@ -730,6 +754,7 @@ def run_simulated_annealing(
             global_best_rwp_chi2 = cand_chi2
             global_best_rwp_kp = cand_kp
             global_best_rwp_unrefined = list(cand_unrefined)
+            global_best_rwp_metrics = (cyc_res.r_p, cyc_res.r_exp, cyc_res.gof, cyc_res.weighted_dw)
 
         # Metropolis / rewind acceptance rule (move_regardless takes precedence over on_best_rewind)
         if step_spec.move_regardless:
@@ -851,21 +876,42 @@ def run_simulated_annealing(
     )
     if not np.allclose(final_theta, pre_clamp_theta, rtol=0.0, atol=1e-15):
         final_kp = None
-    r_final, w_final, stats_final, final_kp = _eval_objective_consistent(
-        problem,
-        cfg,
-        final_theta,
-        weights_cached=weights_cached,
-        y_obs_cached=y_obs_cached,
-        bkg_cached=bkg_cached,
-        kp_override=final_kp,
-    )
+    try:
+        r_final, w_final, stats_final, final_kp = _eval_objective_consistent(
+            problem,
+            cfg,
+            final_theta,
+            weights_cached=weights_cached,
+            y_obs_cached=y_obs_cached,
+            bkg_cached=bkg_cached,
+            kp_override=final_kp,
+        )
+    except SolverCancelled:
+        # Graceful user Stop during continuous SA: preserve the exact global-best
+        # parameters so downstream `_finalize_refinement_result` (which clears
+        # `_should_stop`) evaluates and displays the best structure found so far.
+        r_final = np.zeros(0, dtype=np.float64)
+        w_final = np.zeros(0, dtype=np.float64)
+        best_rwp_out = float(global_best_chi2_rwp if use_chi2_metric else global_best_rwp)
+        best_chi2_out = float(global_best_chi2 if use_chi2_metric else global_best_rwp_chi2)
+        best_rp_out, best_rexp_out, best_gof_out, best_dw_out = (
+            global_best_chi2_metrics if use_chi2_metric else global_best_rwp_metrics
+        )
+        stats_final = FitStats(
+            chi2_data=best_chi2_out,
+            chi2_total=best_chi2_out,
+            r_wp=best_rwp_out,
+            r_p=float(best_rp_out),
+            r_exp=float(best_rexp_out),
+            gof=float(best_gof_out),
+            weighted_dw=float(best_dw_out),
+        )
 
-    # Post-SA error analysis
+    # Post-SA error analysis (skip on graceful cancel for instant <50 ms Stop response)
     err_res: ErrorAnalysisResult | None = None
     suppress_c_norm = False
     last_a_dense: np.ndarray | None = None
-    if total_iters > 0:
+    if total_iters > 0 and not cancelled:
         if cfg.bootstrap_errors is not None and not cfg.only_penalties:
             err_res = compute_bootstrap_errors(
                 problem,

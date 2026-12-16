@@ -308,6 +308,7 @@ class MainWindow(QMainWindow):
         self.output_log_mirror = QPlainTextEdit(self)
         self.output_log_mirror.setObjectName("output_log_mirror")
         self.output_log_mirror.setReadOnly(True)
+        self.output_log_mirror.setMaximumBlockCount(1000)
 
         self.console_dock = QDockWidget("Output Log", self)
         self.console_dock.setObjectName("console_dock")
@@ -1172,6 +1173,9 @@ class MainWindow(QMainWindow):
             parent=self,
         )
         worker.iteration_updated.connect(self._on_worker_iteration)
+        worker.telemetry_ready.connect(
+            self._on_worker_telemetry, Qt.ConnectionType.QueuedConnection
+        )
         worker.fit_frame_ready.connect(
             self._on_worker_fit_frame, Qt.ConnectionType.QueuedConnection
         )
@@ -1182,6 +1186,7 @@ class MainWindow(QMainWindow):
 
         self._worker = worker
         self._worker_busy = True
+        self._stopping_gracefully = False
         self._update_fit_actions()
         worker.start()
 
@@ -1267,8 +1272,9 @@ class MainWindow(QMainWindow):
         if worker is None:
             return
         worker.clear_pending_frame()
+        worker.clear_pending_telemetry()
         if worker.isRunning():
-            worker.stop()
+            worker.stop(keep_best=False)
             worker.wait(wait_ms)
         self._disconnect_worker_signals(worker)
         if worker.isRunning():
@@ -1293,9 +1299,18 @@ class MainWindow(QMainWindow):
 
     def stop_fit(self) -> None:
         if self._worker is not None and (self._worker.isRunning() or self._worker_busy):
+            # First Stop press: gracefully stop and keep the best structure found so far (TOPAS SA UX).
+            # Second Stop press (if already stopping): hard-retire immediately.
+            if not getattr(self, "_stopping_gracefully", False) and self._worker.isRunning():
+                self._stopping_gracefully = True
+                self._worker.stop(keep_best=True)
+                self._log_info("Stopping refinement (keeping best solution found so far)...")
+                self._update_fit_actions()
+                return
             w = self._worker
             self._worker = None
             self._worker_busy = False
+            self._stopping_gracefully = False
             self._retire_worker(w, wait_ms=1500)
             self.scan_plot.end_live_fit()
             self._log_info("Stopped refinement.")
@@ -1319,6 +1334,7 @@ class MainWindow(QMainWindow):
             return
         for sig, slot in (
             (worker.iteration_updated, self._on_worker_iteration),
+            (worker.telemetry_ready, self._on_worker_telemetry),
             (worker.fit_frame_ready, self._on_worker_fit_frame),
             (worker.finished_ok, self._on_worker_finished_ok),
             (worker.failed, self._on_worker_failed),
@@ -1347,22 +1363,49 @@ class MainWindow(QMainWindow):
             return
         self._log_info(msg)
 
+    def _on_worker_telemetry(self) -> None:
+        if self._worker is None or self.sender() is not self._worker:
+            return
+        event, rwp_points, logs, best_rwp = self._worker.consume_telemetry()
+        if rwp_points:
+            self.state.rwp_history.extend(rwp_points)
+            if len(self.state.rwp_history) > 5000:
+                self.state.rwp_history = self.state.rwp_history[-5000:]
+        if event is not None or rwp_points:
+            self.fit_panel.on_telemetry_batch(event, rwp_points, best_rwp)
+        if logs:
+            joined = "\n".join(logs)
+            self.console_log.appendPlainText(joined)
+            if hasattr(self, "output_log_mirror"):
+                self.output_log_mirror.appendPlainText(joined)
+            self.statusBar().showMessage(logs[-1])
+        if event is not None and self._iteration_callbacks:
+            for cb in self._iteration_callbacks:
+                try:
+                    cb(event)
+                except Exception:
+                    pass
+
     def _on_worker_iteration(self, event: IterationEvent) -> None:
         if self._worker is None or self.sender() is not self._worker:
             return
         self.state.rwp_history.append((int(event.iteration), float(event.r_wp)))
+        if len(self.state.rwp_history) > 5000:
+            self.state.rwp_history = self.state.rwp_history[-5000:]
         self.fit_panel.on_iteration(event)
         for cb in self._iteration_callbacks:
             try:
                 cb(event)
             except Exception:
                 pass
-        self._update_fit_actions()
 
     def _on_worker_finished_ok(self, result: RefinementResult) -> None:
         if self._worker is None or self.sender() is not self._worker:
             return
+        self._stopping_gracefully = False
         self._worker.clear_pending_frame()
+        self._worker.clear_pending_telemetry()
+        self.scan_plot.end_live_fit()
         self.state.last_result = result
         self._apply_post_run_inp_writeback(result)
         self.fit_panel.on_finished(result)
@@ -1467,13 +1510,16 @@ class MainWindow(QMainWindow):
     def _on_worker_failed(self, err_msg: str) -> None:
         if self._worker is None or self.sender() is not self._worker:
             return
+        self._stopping_gracefully = False
         self._worker.clear_pending_frame()
+        self._worker.clear_pending_telemetry()
         self.scan_plot.end_live_fit()
         self._log_error(f"Refinement failed: {err_msg}")
 
     def _on_worker_thread_finished(self) -> None:
         if self._worker is None or self.sender() is not self._worker:
             return
+        self._stopping_gracefully = False
         self._worker_busy = False
         self._update_fit_actions()
 

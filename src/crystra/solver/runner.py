@@ -1564,13 +1564,14 @@ class RefinementSession:
                         result.corr_matrix is not None
                         or any(getattr(pr, "esd", None) is not None for pr in result.params.values())
                     )
-                    validate_param_equations(
-                        self._doc,
-                        _get_post_ctx,
-                        allow_deferred_callbacks=False,
-                        has_covariance=has_cov,
-                        should_stop=lambda: self._control_token.is_stopped,
-                    )
+                    if result.stop_reason != "cancelled":
+                        validate_param_equations(
+                            self._doc,
+                            _get_post_ctx,
+                            allow_deferred_callbacks=False,
+                            has_covariance=has_cov,
+                            should_stop=lambda: self._control_token.is_stopped,
+                        )
                     if _has_fourier_map_directives(self._doc):
                         from crystra.solver.fourier import apply_fourier_maps
 
@@ -1604,6 +1605,10 @@ class RefinementSession:
                 self._last_result = result
             return result
         except SolverCancelled:
+            if result is not None:
+                with self._state_lock:
+                    self._last_result = result
+                return result
             cancelled_res = RefinementResult(
                 converged=False,
                 stop_reason="cancelled",

@@ -2,9 +2,9 @@ name: Cross-Platform CI
 
 on:
   push:
-    branches: ["main"]
+    branches: ["main", "ai"]
   pull_request:
-    branches: ["main"]
+    branches: ["main", "ai"]
 
 jobs:
   test-pure-python:

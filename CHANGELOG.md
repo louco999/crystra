@@ -2,6 +2,23 @@
 
 All notable changes to Crystra will be documented in this file.
 
+## [AI-0.3.0] - 2026-12-17 (AI Edition Branch `ai`, Synced with Classic `v0.3.0`)
+
+### Highlights
+First release of **Crystra AI Edition (`AI-0.3.0`)**, published alongside Classic `v0.3.0` (`main` branch, untouched) with a side-by-side Windows installer (`Crystra-AI-0.3.0-Windows-x64-Setup.exe` / `Portable.zip`) and dual-branch sync tooling (`tools/sync_ai_from_main.py`).
+
+### Physics-Grounded AI Coach, Multi-API Operator & Skill Pack
+- **Model-Agnostic Pure-Stdlib LLM Client (`crystra.ai.providers`)**: Native function calling + text-JSON `crystra-tool` fallback across **Google Gemini**, **OpenAI**, **DeepSeek**, **Alibaba Qwen (DashScope)**, **Anthropic Claude**, **Custom OpenAI-Compatible** (Kimi / GLM / OpenRouter / vLLM), and **Local Ollama** (`AI -> API Provider & Mode Settings...` with live `Test Connection`).
+- **Deterministic Physical Sanity & BVS Monitor (`crystra.ai.sanity`, 100% Offline)**: Real-time verification of ambient `Beq` bounds, site occupancy & simultaneous `occ + beq` co-refinement guard, `Zero_Error` / specimen displacement / background polynomial order, symmetry-expanded interatomic distances, **Shannon (1976) ionic radii**, **Brown–Altermatt (1985) BVS**, and positive residual unindexed peak spikes (`2theta` & `d`-spacing).
+- **Three Modes & JCE Guardrails (`crystra.ai.tools`, `crystra.ai.agent`)**:
+  - **Socratic Coach** (read-only tool boundary enforcing all 4 JCE pedagogical guardrails)
+  - **Explainer & Q&A** (explains Crystra menus, `.inp` directives, and errors with exact source-line snippets)
+  - **AI Operator** (syntax-checked `.inp` patch preview/apply with undo history, parameter flag toggle, refinement execution, view switching, export, and automatic post-fit sanity audit)
+- **Built-in & Exportable Crystra AI Skill Pack (`src/crystra/ai/skills/`, `skills/crystra/SKILL.md`)**: 5 compact modular skills injected automatically into any LLM plus `crystra skill export` & GUI Skill Viewer for external coding agents.
+- **CLI & Pedagogical Teaching Case**: Added `crystra ai check|diagnose|ask`, `crystra skill list|export`, and `examples/11_ai_coach_demo/corundum_ai_coach_trap/corundum_ai_trap.inp` under `File -> Open Example`.
+
+---
+
 ## [0.3.0] - 2026-12-16
 
 ### Highlights

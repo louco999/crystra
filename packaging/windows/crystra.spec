@@ -12,12 +12,16 @@ REPO_ROOT = SPEC_DIR.parent.parent
 SRC_DIR = REPO_ROOT / "src"
 
 datas = []
-datas += collect_data_files("crystra", includes=["data/**/*"])
+datas += collect_data_files("crystra", includes=["data/**/*", "ai/skills/**/*"])
 datas.append((str(REPO_ROOT / "examples"), "examples"))
 datas.append((str(REPO_ROOT / "LICENSE"), "."))
 datas.append((str(REPO_ROOT / "THIRD_PARTY_NOTICES.md"), "."))
 if (REPO_ROOT / "docs" / "USER_MANUAL.md").is_file():
     datas.append((str(REPO_ROOT / "docs" / "USER_MANUAL.md"), "docs"))
+if (REPO_ROOT / "docs" / "AI_COACH_GUIDE.md").is_file():
+    datas.append((str(REPO_ROOT / "docs" / "AI_COACH_GUIDE.md"), "docs"))
+if (REPO_ROOT / "skills" / "crystra").is_dir():
+    datas.append((str(REPO_ROOT / "skills" / "crystra"), "skills/crystra"))
 if (SPEC_DIR / "crystra_icon.ico").is_file():
     datas.append((str(SPEC_DIR / "crystra_icon.ico"), "."))
 

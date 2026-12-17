@@ -859,10 +859,10 @@ def _cmd_batch(args: argparse.Namespace) -> int:
 
 def _cmd_info(_args: argparse.Namespace) -> int:
     import platform
-    from crystra import __version__
+    from crystra import __edition__, __release_tag__, __version__
     from crystra._native import capabilities, is_available, is_disabled_by_env, unavailable_reason
 
-    print(f"Crystra {__version__}")
+    print(f"Crystra {__version__} ({__release_tag__}, edition={__edition__})")
     print(f"Python:   {platform.python_version()} ({platform.machine()})")
     print(f"Platform: {platform.platform()}")
     if is_available():
@@ -880,17 +880,115 @@ def _cmd_info(_args: argparse.Namespace) -> int:
         "Microstructure & WPPM, Indexing, Single-Crystal, Rigid Bodies & Continuous SA, Charge Flipping, "
         "PDF G(r), Magnetic, TOF/Laue/EDXRD, Stacking Faults, Parametric 3D, fit_obj"
     )
+    print(
+        "AI Coach: ENABLED (Physics-grounded Sanity/BVS monitor + Multi-API Coach/Explainer/Operator; "
+        "CLI: `crystra ai check|diagnose|ask`, `crystra skill list|export`)"
+    )
+    return 0
+
+
+def _cmd_ai_check(args: argparse.Namespace) -> int:
+    import json
+    from crystra.ai.sanity import evaluate_physical_sanity
+    from crystra.ai.tools import HeadlessWorkspaceAdapter
+
+    inp_path = Path(args.inp_path).resolve()
+    if not inp_path.is_file():
+        return _err(f"Input file not found: {inp_path}")
+
+    ws = HeadlessWorkspaceAdapter(inp_path=inp_path)
+    if args.run:
+        ok, msg, _res = ws.run_refinement(iters=args.iters)
+        if not ok:
+            return _err(msg)
+    rep = evaluate_physical_sanity(ws.get_doc(), ws.get_last_result())
+    if args.json:
+        print(json.dumps(rep.to_compact_dict(), indent=2, ensure_ascii=False))
+    else:
+        print(rep.to_markdown())
+    return 0 if rep.overall_status != "FAIL" or not args.strict else 2
+
+
+def _cmd_ai_diagnose(args: argparse.Namespace) -> int:
+    from crystra.ai.agent import CrystraAIAgent
+    from crystra.ai.config import AIMode, load_ai_config
+    from crystra.ai.providers import ProviderError
+    from crystra.ai.tools import HeadlessWorkspaceAdapter
+
+    inp_path = Path(args.inp_path).resolve() if args.inp_path else None
+    if inp_path is not None and not inp_path.is_file():
+        return _err(f"Input file not found: {inp_path}")
+
+    ws = HeadlessWorkspaceAdapter(inp_path=inp_path)
+    if inp_path is not None and args.run:
+        ws.run_refinement(iters=args.iters)
+
+    cfg = load_ai_config()
+    if args.provider:
+        cfg.provider_id = args.provider
+    if args.model:
+        cfg.model = args.model
+    if args.base_url:
+        cfg.base_url = args.base_url
+    if args.mode:
+        cfg.mode = AIMode(args.mode).value
+    if args.auto_apply:
+        cfg.auto_apply_edits = True
+
+    agent = CrystraAIAgent(ws, cfg)
+    if args.offline or not cfg.safe_summary()["api_key_configured"]:
+        if ws.get_last_error():
+            print(agent.offline_error_summary())
+        print(agent.offline_sanity_summary())
+        if not args.offline:
+            print(
+                "\n[Note] Configure an API key in GUI `AI -> API Settings` or environment variable "
+                f"({cfg.preset().env_var or 'CRYSTRA_AI_API_KEY'}) for full LLM coaching.",
+                file=sys.stderr,
+            )
+        return 0
+
+    prompt = args.prompt or (
+        "Diagnose this Crystra workspace: explain any errors or physical sanity issues "
+        "(Beq, occ-Beq correlation, zero shift, bonds/BVS, unindexed peaks) and recommend the next step."
+    )
+    try:
+        turn = agent.send_message(prompt)
+    except ProviderError as exc:
+        msg = f"{exc}\nHint: {exc.hint}" if exc.hint else str(exc)
+        return _err(msg)
+    if turn.tool_traces:
+        for tr in turn.tool_traces:
+            print(f"[tool {'OK' if tr.ok else 'ERR'}] {tr.name}: {tr.summary}", file=sys.stderr)
+    print(turn.text)
+    return 0
+
+
+def _cmd_skill_list(_args: argparse.Namespace) -> int:
+    from crystra.ai.skill_registry import list_skills
+
+    for sk in list_skills():
+        print(f"- {sk.topic:20s} ({sk.filename}): {sk.title}")
+        print(f"    {sk.summary}")
+    return 0
+
+
+def _cmd_skill_export(args: argparse.Namespace) -> int:
+    from crystra.ai.skill_registry import export_external_skill
+
+    out = export_external_skill(Path(args.dest_dir))
+    print(f"Exported standalone Crystra Agent Skill to: {out}")
     return 0
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    from crystra import __version__
+    from crystra import __release_tag__
 
     parser = argparse.ArgumentParser(
         prog="crystra",
-        description="Crystra open-source crystallographic refinement CLI.",
+        description="Crystra AI Edition open-source crystallographic refinement & AI Coach CLI.",
     )
-    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__release_tag__}")
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_info = sub.add_parser("info", help="Print Crystra version, environment, and native backend status.")
@@ -920,6 +1018,44 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Disable system_before_save_OUT / system_after_save_OUT shell execution.",
     )
     p_batch.set_defaults(func=_cmd_batch)
+
+    # AI Coach & Operator CLI subcommands
+    p_ai = sub.add_parser("ai", help="Physics-grounded AI sanity checks, error diagnosis, and LLM coaching.")
+    ai_sub = p_ai.add_subparsers(dest="ai_command", required=True)
+
+    p_ai_chk = ai_sub.add_parser("check", help="Run offline deterministic physical sanity & BVS check on an .inp file.")
+    p_ai_chk.add_argument("inp_path", help="Path to input .inp file.")
+    p_ai_chk.add_argument("--run", action="store_true", help="Run refinement first before evaluating BVS & residuals.")
+    p_ai_chk.add_argument("--iters", type=int, default=None, help="Optional iteration override when using --run.")
+    p_ai_chk.add_argument("--json", action="store_true", help="Emit structured JSON report.")
+    p_ai_chk.add_argument("--strict", action="store_true", help="Exit with code 2 if overall sanity status is FAIL.")
+    p_ai_chk.set_defaults(func=_cmd_ai_check)
+
+    for sub_name, help_txt in (
+        ("diagnose", "Diagnose an .inp script/fit using offline physics checks or configured LLM API."),
+        ("ask", "Ask the Crystra AI Coach / Explainer / Operator a question about an .inp file."),
+    ):
+        p_ai_ask = ai_sub.add_parser(sub_name, help=help_txt)
+        p_ai_ask.add_argument("inp_path", nargs="?", default=None, help="Optional .inp file path.")
+        p_ai_ask.add_argument("-p", "--prompt", default=None, help="Question or task for the AI Coach/Operator.")
+        p_ai_ask.add_argument("--mode", choices=["coach", "explain", "operator"], default=None)
+        p_ai_ask.add_argument("--provider", default=None, help="Override provider preset (e.g. google_gemini, openai, deepseek, qwen, anthropic, ollama).")
+        p_ai_ask.add_argument("--model", default=None, help="Override model ID.")
+        p_ai_ask.add_argument("--base-url", default=None, help="Override API base URL.")
+        p_ai_ask.add_argument("--run", action="store_true", help="Run refinement before coaching.")
+        p_ai_ask.add_argument("--iters", type=int, default=None, help="Optional iteration override when using --run.")
+        p_ai_ask.add_argument("--auto-apply", action="store_true", help="Allow AI Operator to apply syntax-verified edits directly.")
+        p_ai_ask.add_argument("--offline", action="store_true", help="Use offline deterministic sanity & error diagnostics only.")
+        p_ai_ask.set_defaults(func=_cmd_ai_diagnose)
+
+    # Built-in & External Skill Pack subcommands
+    p_skill = sub.add_parser("skill", help="List bundled Crystra AI skills or export standalone SKILL.md pack.")
+    sk_sub = p_skill.add_subparsers(dest="skill_command", required=True)
+    p_sk_list = sk_sub.add_parser("list", help="List bundled Crystra AI skill modules.")
+    p_sk_list.set_defaults(func=_cmd_skill_list)
+    p_sk_exp = sk_sub.add_parser("export", help="Export standalone SKILL.md + references for external AI agents.")
+    p_sk_exp.add_argument("dest_dir", help="Destination directory (e.g. ./crystra-ai-skill).")
+    p_sk_exp.set_defaults(func=_cmd_skill_export)
 
     return parser
 

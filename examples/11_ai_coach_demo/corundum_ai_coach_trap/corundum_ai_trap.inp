@@ -1,0 +1,31 @@
+/*
+   Crystra AI-0.3.0 — Pedagogical AI Coach Diagnostic Case (Corundum Trap)
+   Intentional physical defects for demonstrating the Physics-Grounded AI Coach:
+     1. Unphysical negative thermal parameter (Al beq = -0.80 A^2)
+     2. Simultaneous occ + beq co-refinement on the Al site (occ-Beq correlation trap)
+     3. Excessive initial instrument zero-point shift (ZE = +0.12 deg)
+   Open the AI Coach & Operator dock to observe automatic offline Physical Sanity flags
+   and practice Socratic diagnosis or validated AI Operator repair.
+*/
+r_wp 0.0
+do_errors
+
+xdd corundum_fpa.xye
+   x_calculation_step = Yobs_dx_at(Xo);
+   CuKa2(0.001)
+   Radius(173)
+   LP_Factor(17)
+   Full_Axial_Model(12, 20, 12, 2.3, 2.3)
+   Divergence(1)
+   Slit_Width(.2)
+   One_on_X(@, 1200.0)
+
+   bkg @ 150.0 0.0 0.0 0.0 0.0
+   ZE(@, 0.12)
+
+   STR(R_-3_c, Corundum_Al2O3)
+      Hexagonal(@ 4.752, @ 12.980)
+      site Al  z @ 0.350  occ Al+3 @ 1.0  beq @ -0.80
+      site O   x @ 0.304  z 0.25  occ O-2 1  beq @ 0.45
+      scale @ 0.0045
+      CS_L(@, 180.0)

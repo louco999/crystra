@@ -1,21 +1,22 @@
 <div align="center">
 
-# Crystra
+# Crystra AI 专版 (`AI-0.3.0`)
 
-**开源晶体衍射全谱精修引擎与跨平台交互式桌面工作台**
+**开源晶体衍射全谱精修引擎、交互式桌面工作台与物理约束 AI Coach**
 
-*声明式 `.inp` 脚本建模 · 符号自动微分 · C++20 / OpenMP 原生加速 · PyQt6 + OpenGL 桌面端*
+*声明式 `.inp` 脚本建模 · C++20 / OpenMP 原生加速 · PyQt6 + OpenGL 桌面端 · 多厂商 API AI Coach 与智能操作员*
 
-[![Release](https://img.shields.io/badge/release-v0.3.0-4f46e5?style=flat-square)](https://github.com/louco999/crystra/releases/tag/v0.3.0)
+[![AI Release](https://img.shields.io/badge/AI%20%E7%89%88%E6%9C%AC-AI--0.3.0-7c3aed?style=flat-square)](https://github.com/louco999/crystra/releases/tag/AI-0.3.0)
+[![Classic Release](https://img.shields.io/badge/%E7%BB%8F%E5%85%B8%E7%89%88-v0.3.0-4f46e5?style=flat-square)](https://github.com/louco999/crystra/releases/tag/v0.3.0)
 [![License](https://img.shields.io/badge/license-Apache--2.0-10b981?style=flat-square)](./LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3b82f6?style=flat-square)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square)](#多系统安装指南)
 
-[English](./README.md) · **简体中文** · [🌐 中英双语主页 (GitHub Pages)](https://louco999.github.io/crystra/?lang=zh) · [📘 完整用户说明书 (English)](https://louco999.github.io/crystra/manual/) · [📂 分类示例库 (10大类 37例)](./examples/README.md) · [🗺️ 路线图](./ROADMAP.md)
+[English](./README.md) · **简体中文** · [🤖 AI Coach 使用指南](./docs/AI_COACH_GUIDE.md) · [🧠 独立 AI Skill 包 (`SKILL.md`)](./skills/crystra/SKILL.md) · [📘 完整用户说明书 (English)](https://louco999.github.io/crystra/manual/) · [📂 分类示例库 (38例)](./examples/README.md)
 
 <br/>
 
-<img src="site/assets/images/workbench.png" alt="Crystra 交互式晶体学精修桌面工作台" width="92%"/>
+<img src="site/assets/images/workbench_ai.png" alt="Crystra AI-0.3.0 交互式晶体学精修桌面工作台与物理约束 AI Coach" width="94%"/>
 
 </div>
 
@@ -27,8 +28,11 @@
 
 同一份 `.inp` 精修脚本可在命令行（`crystra` / `python -m crystra`）、Python API 与桌面端（`crystra-gui`）之间无缝复用。启用 C++20 原生扩展后，常见实验室 Rietveld 与定量相分析算例相比纯 Python 与 GSAS-II 可提速 **2.3×–50.4×**；在未安装 C++ 编译器的环境中，软件自动回退到纯 Python / NumPy / SciPy 引擎并保持数值一致。
 
-> **`v0.3.0` 正式版 — 终局验证全模态核心 + 连续模拟退火防卡顿 + 10 大类 37 个示例库**：`v0.3.0` 整合终局验证（Victory-Confirmed）后的 C++20/OpenMP 高性能核心与桌面端全面加固，支持 **PDF 对分布函数 *G*(*r*)**、**电荷翻转与连续防卡顿模拟退火（`Auto_T` / 刚体 / `Decompose` / `occ_merge` / PDF SA）**、**WPPM 全粉末图谱建模**、**1,651 个 Shubnikov 磁空间群**、**多银行中子 TOF / 联合 X-射线+中子 / Laue / EDXRD**、**Markov 堆垛层错**以及**参数化变温与 3D 多相曲面精修**，并内置按 10 大晶体学专题分类的 37 个 Apache-2.0 原创示例（桌面端 **`File → Open Example`** 一键打开）。
-> 完整使用手册目前统一提供英文版，请参阅 👉 **[User Manual (English)](https://louco999.github.io/crystra/manual/)**。
+> **`AI-0.3.0` AI 专版 — 物理约束 AI Coach + 多厂商 API 直接操控 + 内置/可导出 Crystra Skill**（与经典版 [`v0.3.0`](https://github.com/louco999/crystra/releases/tag/v0.3.0) 双轨并行维护，互不覆盖，Windows 端支持并行共存安装）：
+> - **多厂商大模型 API 即插即用**：支持 **Google Gemini**、**OpenAI**、**DeepSeek**、**通义千问 Qwen (DashScope)**、**Anthropic Claude**、**自定义 OpenAI 兼容接口**（Kimi / 智谱 GLM / OpenRouter / vLLM）及**本地 Ollama**（纯 Python 标准库实现，零重依赖）。
+> - **确定性物理合理性与键价和（BVS）实时监视器（完全离线可用）**：每次同步或精修后自动检验 `Beq` 合理范围、`occ`–`Beq` 同步精修陷阱、零点偏移/背景阶数、对称展开原子间距、**Shannon 离子半径**、**Brown–Altermatt 键价和（BVS）**及残差未指标化杂相峰。
+> - **三大工作模式**：**Socratic Coach**（严格遵循 JCE 论文四条确定性护栏，只读引导不盲目一键全精修）、**Explainer & Q&A**（解释报错、界面菜单与 `.inp` 语法）、**AI Operator**（经语法校验的 `.inp` 补丁预览/应用与撤销、直接运行精修、打开视图与精修后自动物理复检）。
+> - **内置与可导出 Crystra Skill 知识包**：内置 5 个紧凑晶体学 Skill 模块并附带独立 [`skills/crystra/SKILL.md`](./skills/crystra/SKILL.md)（支持 `crystra skill export` 导出给外部 AI 智能体使用）。详见 👉 **[AI Coach 完整指南](./docs/AI_COACH_GUIDE.md)**。
 
 ---
 
@@ -80,9 +84,9 @@ Crystra 支持 **Windows**、**macOS（Apple Silicon M 系列与 Intel）** 和 
 ### Windows（10 / 11 x64）
 
 **方式一：图形化一键安装包（最推荐 — 无需 Python、无需命令行，双击即用）**
-1. 前往 [GitHub Releases](https://github.com/louco999/crystra/releases/tag/v0.3.0) 下载 **[`Crystra-0.3.0-Windows-x64-Setup.exe`](https://github.com/louco999/crystra/releases/download/v0.3.0/Crystra-0.3.0-Windows-x64-Setup.exe)**。
-2. 双击按向导一路下一步即可安装（默认当前用户安装，无需管理员权限），自动创建**桌面与开始菜单快捷方式**、关联 `.inp` 文件，并完整内置 PyQt6 + OpenGL 桌面端、C++20 / OpenMP 原生加速引擎与全套 10 大类 37 个分类示例（打开软件后点击 **`File → Open Example`** 即可一键运行精修）。
-3. 如偏好免安装绿色版，也可下载 **[`Crystra-0.3.0-Windows-x64-Portable.zip`](https://github.com/louco999/crystra/releases/download/v0.3.0/Crystra-0.3.0-Windows-x64-Portable.zip)**，解压后直接双击 `Crystra.exe` 运行（同目录亦附带命令行版 `crystra-cli.exe`）。
+1. **AI 专版（`AI-0.3.0`，可与经典版并存安装）**：前往 [AI-0.3.0 Release](https://github.com/louco999/crystra/releases/tag/AI-0.3.0) 下载 **[`Crystra-AI-0.3.0-Windows-x64-Setup.exe`](https://github.com/louco999/crystra/releases/download/AI-0.3.0/Crystra-AI-0.3.0-Windows-x64-Setup.exe)** 或免安装绿色版 **[`Crystra-AI-0.3.0-Windows-x64-Portable.zip`](https://github.com/louco999/crystra/releases/download/AI-0.3.0/Crystra-AI-0.3.0-Windows-x64-Portable.zip)**。
+2. **经典版（`v0.3.0`，不含 AI Coach 侧边栏）**：前往 [v0.3.0 Release](https://github.com/louco999/crystra/releases/tag/v0.3.0) 下载。
+3. 双击安装无需管理员权限，自动创建快捷方式，内置 PyQt6 + OpenGL 桌面端、AI Coach 物理监视器、C++20/OpenMP 原生核心及全部示例（打开软件后点击 **`File → Open Example`** 或 **`AI → Open AI Coach Teaching Case`**）。
 
 **方式二：Python 预编译 C++20 原生 Wheel（适合习惯命令行 / Python 自动化脚本的用户，Python 3.12 x64）**
 ```powershell

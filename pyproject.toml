@@ -87,6 +87,8 @@ include = [
     "/src",
     "/tools",
     "/examples",
+    "/skills",
+    "/docs",
     "/tests",
     "/README.md",
     "/README_ZH.md",

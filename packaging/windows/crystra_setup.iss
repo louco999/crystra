@@ -1,7 +1,21 @@
 ; Inno Setup 6 installer script for Crystra Desktop Workbench (Windows x64)
-; Produces Crystra-0.2.0-Windows-x64-Setup.exe (zero command-line / zero Python required)
+; Supports both Classic (`Crystra-0.3.0-...`) and AI Edition (`/DMyEdition=AI` -> `Crystra-AI-0.3.0-...`)
+; Side-by-side installable via distinct AppId, install directory, and Start Menu group.
 
-#define MyAppName "Crystra"
+#ifndef MyEdition
+  #define MyEdition "AI"
+#endif
+#if MyEdition == "AI"
+  #define MyAppName "Crystra AI"
+  #define MyAppId "{{4A9B3F22-6D1C-4E81-9F53-C8A1B7E20301}"
+  #define MyBasePrefix "Crystra-AI"
+  #define MyProgId "CrystraAI.InpFile"
+#else
+  #define MyAppName "Crystra"
+  #define MyAppId "{{8E7C4E91-9A2B-4D7F-A3C4-91D4C5B6A101}"
+  #define MyBasePrefix "Crystra"
+  #define MyProgId "Crystra.InpFile"
+#endif
 #ifndef MyAppVersion
   #define MyAppVersion "0.3.0"
 #endif
@@ -16,7 +30,7 @@
 #endif
 
 [Setup]
-AppId={{8E7C4E91-9A2B-4D7F-A3C4-91D4C5B6A101}
+AppId={#MyAppId}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppVerName={#MyAppName} {#MyAppVersion}
@@ -33,7 +47,7 @@ PrivilegesRequiredOverridesAllowed=dialog
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputInstallerDir}
-OutputBaseFilename=Crystra-{#MyAppVersion}-Windows-x64-Setup
+OutputBaseFilename={#MyBasePrefix}-{#MyAppVersion}-Windows-x64-Setup
 SetupIconFile=crystra_icon.ico
 UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/ultra64
@@ -60,10 +74,10 @@ Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: de
 
 [Registry]
 ; Per-user / per-machine .inp file association (uses HKA so it works cleanly with non-admin installs)
-Root: HKA; Subkey: "Software\Classes\.inp"; ValueType: string; ValueName: ""; ValueData: "Crystra.InpFile"; Flags: uninsdeletevalue; Tasks: assoc_inp
-Root: HKA; Subkey: "Software\Classes\Crystra.InpFile"; ValueType: string; ValueName: ""; ValueData: "Crystra Input File"; Flags: uninsdeletekey; Tasks: assoc_inp
-Root: HKA; Subkey: "Software\Classes\Crystra.InpFile\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"; Tasks: assoc_inp
-Root: HKA; Subkey: "Software\Classes\Crystra.InpFile\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: assoc_inp
+Root: HKA; Subkey: "Software\Classes\.inp"; ValueType: string; ValueName: ""; ValueData: "{#MyProgId}"; Flags: uninsdeletevalue; Tasks: assoc_inp
+Root: HKA; Subkey: "Software\Classes\{#MyProgId}"; ValueType: string; ValueName: ""; ValueData: "{#MyAppName} Input File"; Flags: uninsdeletekey; Tasks: assoc_inp
+Root: HKA; Subkey: "Software\Classes\{#MyProgId}\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#MyAppExeName},0"; Tasks: assoc_inp
+Root: HKA; Subkey: "Software\Classes\{#MyProgId}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""; Tasks: assoc_inp
 
 [Run]
 Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchProgram,{#StringChange(MyAppName, '&', '&&')}}"; Flags: nowait postinstall skipifsilent

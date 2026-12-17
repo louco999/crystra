@@ -24,6 +24,7 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from crystra import __release_tag__
 from crystra.crystal.io_formats import cif_to_str_ast, read_cif
 from crystra.gui.corr_matrix import CorrelationMatrixWidget
 from crystra.gui.exporters import (
@@ -66,8 +67,8 @@ class MainWindow(QMainWindow):
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Crystra 0.3.0 — Crystallographic Refinement & Analysis")
-        self.resize(1360, 860)
+        self.setWindowTitle(f"Crystra {__release_tag__} — Crystallographic Refinement & Analysis")
+        self.resize(1480, 880)
 
         self.state = ProjectState()
         self._worker: RefinementWorker | None = None
@@ -87,6 +88,7 @@ class MainWindow(QMainWindow):
         self._sync_callbacks: list[Callable[[ProjectState], None]] = []
         self._iteration_callbacks: list[Callable[[IterationEvent], None]] = []
         self._result_callbacks: list[Callable[[RefinementResult], None]] = []
+        self._error_callbacks: list[Callable[[str], None]] = []
         self._phase_visibility: dict[str, bool] = {}
 
         self._peak_dialog: PeakSearchDialog | None = None
@@ -106,6 +108,7 @@ class MainWindow(QMainWindow):
 
         self._init_docks()
         self._init_actions_and_menus()
+        self._init_ai_coach()
         self._update_fit_actions()
         self.statusBar().showMessage("Ready")
 
@@ -141,6 +144,18 @@ class MainWindow(QMainWindow):
     def register_result_callback(self, cb: Callable[[RefinementResult], None]) -> None:
         if callable(cb) and cb not in self._result_callbacks:
             self._result_callbacks.append(cb)
+
+    def register_error_callback(self, cb: Callable[[str], None]) -> None:
+        if callable(cb) and cb not in self._error_callbacks:
+            self._error_callbacks.append(cb)
+
+    def _init_ai_coach(self) -> None:
+        try:
+            from crystra.ai.dock_widget import attach_ai_coach
+
+            attach_ai_coach(self)
+        except Exception as exc:
+            self._log_warning(f"AI Coach dock unavailable: {exc}")
 
     def open_mdi_widget(self, key: str, title: str, widget: QWidget) -> QMdiSubWindow:
         """Show or focus an MDI subwindow keyed by `key`."""
@@ -703,6 +718,11 @@ class MainWindow(QMainWindow):
         if hasattr(self, "output_log_mirror"):
             self.output_log_mirror.appendPlainText(line)
         self.statusBar().showMessage(message)
+        for cb in list(self._error_callbacks):
+            try:
+                cb(message)
+            except Exception:
+                pass
 
     def _on_editor_text_changed(self) -> None:
         if getattr(self, "_is_closing", False):
@@ -1864,8 +1884,8 @@ class MainWindow(QMainWindow):
 
     def _on_about(self, _checked: bool = False) -> None:
         about_lbl = QLabel(
-            "Crystra 0.1.0\n"
-            "Independent Crystallographic Refinement & Diffraction Workbench",
+            f"Crystra {__release_tag__}\n"
+            "Independent Crystallographic Refinement & Physics-Grounded AI Coach Workbench",
             self,
         )
         about_lbl.setObjectName("about_label")
@@ -1892,6 +1912,11 @@ class MainWindow(QMainWindow):
         ):
             if dlg is not None:
                 dlg.close()
+        if getattr(self, "ai_coach_widget", None) is not None:
+            try:
+                self.ai_coach_widget.shutdown_workers()
+            except Exception:
+                pass
         if self._worker is not None:
             w = self._worker
             self._worker = None

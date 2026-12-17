@@ -1,22 +1,23 @@
 <div align="center">
 
-# Crystra
+# Crystra AI Edition (`AI-0.3.0`)
 
-**Open-Source Crystallographic Refinement Engine & Interactive Desktop Workbench**
+**Open-Source Crystallographic Refinement Engine, Interactive Workbench & Physics-Grounded AI Coach**
 
-*Declarative `.inp` Modeling · Symbolic Automatic Differentiation · C++20 / OpenMP Acceleration · PyQt6 + OpenGL Workbench*
+*Declarative `.inp` Modeling · C++20 / OpenMP Acceleration · PyQt6 + OpenGL Workbench · Multi-API AI Coach & Operator*
 
-[![Release](https://img.shields.io/badge/release-v0.3.0-4f46e5?style=flat-square)](https://github.com/louco999/crystra/releases/tag/v0.3.0)
+[![AI Release](https://img.shields.io/badge/AI%20Edition-AI--0.3.0-7c3aed?style=flat-square)](https://github.com/louco999/crystra/releases/tag/AI-0.3.0)
+[![Classic Release](https://img.shields.io/badge/Classic-v0.3.0-4f46e5?style=flat-square)](https://github.com/louco999/crystra/releases/tag/v0.3.0)
 [![License](https://img.shields.io/badge/license-Apache--2.0-10b981?style=flat-square)](./LICENSE)
 [![Python](https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3b82f6?style=flat-square)](https://www.python.org/)
 [![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-64748b?style=flat-square)](#installation)
-[![Docs](https://img.shields.io/badge/manual-English%20Docs-0ea5e9?style=flat-square)](https://louco999.github.io/crystra/manual/)
+[![AI Guide](https://img.shields.io/badge/guide-AI%20Coach%20Docs-0ea5e9?style=flat-square)](./docs/AI_COACH_GUIDE.md)
 
-**English** · [简体中文](./README_ZH.md) · [🌐 Bilingual Website (EN / 中文)](https://louco999.github.io/crystra/) · [📘 User Manual (EN)](https://louco999.github.io/crystra/manual/) · [📂 Categorized Examples (37)](./examples/README.md) · [🗺️ Roadmap](./ROADMAP.md)
+**English** · [简体中文](./README_ZH.md) · [🤖 AI Coach Guide](./docs/AI_COACH_GUIDE.md) · [🧠 External Agent Skill (`SKILL.md`)](./skills/crystra/SKILL.md) · [📘 User Manual (EN)](https://louco999.github.io/crystra/manual/) · [📂 Categorized Examples (38)](./examples/README.md)
 
 <br/>
 
-<img src="site/assets/images/workbench.png" alt="Crystra PyQt6 + OpenGL Desktop Workbench" width="92%"/>
+<img src="site/assets/images/workbench_ai.png" alt="Crystra AI-0.3.0 PyQt6 + OpenGL Desktop Workbench with Physics-Grounded AI Coach" width="94%"/>
 
 </div>
 
@@ -28,7 +29,11 @@
 
 Identical `.inp` scripts run interchangeably from the command line (`crystra` or `python -m crystra`), Python API, or desktop GUI (`crystra-gui`). When the optional C++20 native extension is present, Crystra accelerates core laboratory Rietveld and QPA refinements by **2.3×–50.4×** relative to pure-Python and GSAS-II baselines; on machines without a C++ compiler, Crystra automatically falls back to its pure-Python / NumPy / SciPy backend with full numerical parity.
 
-> **New in `v0.3.0` — Victory-Confirmed Production Core + Freeze-Free Continuous SA + 37 Examples**: All advanced crystallographic modalities previously deferred from `v0.1.0` are now unlocked and live — including **Real-Space PDF *G*(*r*)**, **Ab-Initio Charge Flipping & Simulated Annealing (`Auto_T`) / GRS-MD**, **WPPM**, **Shubnikov Magnetic Structures**, **Neutron TOF / Laue / EDXRD**, **Markov Stacking Faults**, and **Large-Scale Parametric 3D Refinements** — accompanied by a **10-category, 37-example Apache-2.0 library** integrated directly into `File → Open Example`.
+> **New in `AI-0.3.0` — Physics-Grounded AI Coach, Multi-API Software Operator & Crystra Skill Pack** (maintained in parallel with Classic [`v0.3.0`](https://github.com/louco999/crystra/releases/tag/v0.3.0) on `main`, side-by-side installable!):
+> - **Model-Agnostic Multi-API Connector**: Connect **Google Gemini**, **OpenAI**, **DeepSeek**, **Alibaba Qwen (DashScope)**, **Anthropic Claude**, **Custom OpenAI-Compatible** (Kimi/GLM/OpenRouter/vLLM), or **Local Ollama** via `AI -> API Provider & Mode Settings...` (pure-stdlib HTTP, zero heavy dependencies).
+> - **Deterministic Physical Sanity & BVS Monitor (100% Offline)**: Automatically checks `Beq` bounds, `occ`–`Beq` co-refinement traps, `Zero_Error`/displacement/background order, symmetry-expanded interatomic distances, **Shannon ionic radii**, **Brown–Altermatt BVS**, and positive residual unindexed peak spikes on every `.inp` sync and refinement.
+> - **Three Modes**: **Socratic Coach** (4 JCE pedagogical guardrails, read-only), **Explainer & Q&A** (errors, menus & `.inp` syntax), and **AI Operator** (syntax-checked `.inp` patch preview/apply with undo, refinement execution, view control, and post-fit physical verification).
+> - **Built-in & Exportable Agent Skill**: 5 modular runtime skills (`src/crystra/ai/skills/`) plus standalone [`skills/crystra/SKILL.md`](./skills/crystra/SKILL.md) (`crystra skill export`) so any LLM or external AI agent learns Crystra accurately. See **[AI Coach Guide](./docs/AI_COACH_GUIDE.md)**.
 
 ---
 
@@ -82,9 +87,9 @@ Crystra supports **Windows**, **macOS (Apple Silicon & Intel)**, and **Linux** o
 ### Windows (10 / 11 x64)
 
 **Option A — One-Click Desktop Installer (Recommended — No Python / No Command Line Needed):**
-1. Download **[`Crystra-0.3.0-Windows-x64-Setup.exe`](https://github.com/louco999/crystra/releases/download/v0.3.0/Crystra-0.3.0-Windows-x64-Setup.exe)** from [GitHub Releases](https://github.com/louco999/crystra/releases/tag/v0.3.0).
-2. Double-click to install — no Administrator rights required; creates Desktop & Start Menu shortcuts, associates `.inp` files, and bundles the PyQt6 + OpenGL GUI, C++20/OpenMP native engine, and all 37 categorized examples (`File -> Open Example`).
-3. Prefer a no-install portable folder? Download **[`Crystra-0.3.0-Windows-x64-Portable.zip`](https://github.com/louco999/crystra/releases/download/v0.3.0/Crystra-0.3.0-Windows-x64-Portable.zip)**, unzip anywhere, and double-click `Crystra.exe` (also includes `crystra-cli.exe`).
+1. **AI Edition (`AI-0.3.0`, side-by-side installable with Classic):** Download **[`Crystra-AI-0.3.0-Windows-x64-Setup.exe`](https://github.com/louco999/crystra/releases/download/AI-0.3.0/Crystra-AI-0.3.0-Windows-x64-Setup.exe)** or **[`Crystra-AI-0.3.0-Windows-x64-Portable.zip`](https://github.com/louco999/crystra/releases/download/AI-0.3.0/Crystra-AI-0.3.0-Windows-x64-Portable.zip)** from [AI-0.3.0 Release](https://github.com/louco999/crystra/releases/tag/AI-0.3.0).
+2. **Classic Edition (`v0.3.0`, without AI Coach dock):** Download from [v0.3.0 Release](https://github.com/louco999/crystra/releases/tag/v0.3.0).
+3. Double-click to install — no Administrator rights required; creates Desktop & Start Menu shortcuts and bundles the PyQt6 + OpenGL GUI, AI Coach & Physical Sanity Monitor, C++20/OpenMP native engine, and all categorized examples (`File -> Open Example`).
 
 **Option B — Prebuilt Native C++20 Python Wheel (Python 3.12 x64, zero compiler needed):**
 ```powershell
